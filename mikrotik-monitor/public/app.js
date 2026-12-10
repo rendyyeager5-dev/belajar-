@@ -1,0 +1,1955 @@
+// Kalau sesi login aplikasi hilang (mis. server di-restart), langsung kembali ke layar login
+(function () {
+  const origFetch = window.fetch.bind(window);
+  window.fetch = async function (input, init) {
+    const res = await origFetch(input, init);
+    try {
+      const url = typeof input === 'string' ? input : (input && input.url) || '';
+      if (res.status === 401 && url.indexOf('/api/') !== -1 && url.indexOf('/api/auth/') === -1) {
+        const body = await res.clone().json().catch(() => null);
+        const overlay = document.getElementById('appAuthOverlay');
+        if (body && body.error === 'not_logged_in' && overlay && overlay.classList.contains('hidden')) {
+          if (typeof stopPolling === 'function') stopPolling();
+          showAppAuth(false);
+          const err = document.getElementById('appAuthError');
+          if (err) err.textContent = 'Sesi berakhir. Silakan login lagi.';
+        }
+      }
+    } catch (e) { /* abaikan */ }
+    return res;
+  };
+})();
+
+const $ = (sel) => document.querySelector(sel);
+const $$ = (sel) => Array.from(document.querySelectorAll(sel));
+
+// ---------- PWA: register service worker ----------
+if ('serviceWorker' in navigator) {
+  window.addEventListener('load', () => {
+    navigator.serviceWorker.register('/sw.js').catch(() => {
+      // gagal daftar SW tidak menghalangi aplikasi tetap jalan normal
+    });
+  });
+}
+
+// ---------- PWA: install banner ----------
+(function setupInstallBanner() {
+  const banner = $('#installBanner');
+  const text = $('#installBannerText');
+  const installBtn = $('#installBtn');
+  const dismissBtn = $('#installDismissBtn');
+
+  const isStandalone =
+    window.matchMedia('(display-mode: standalone)').matches ||
+    window.navigator.standalone === true;
+  const isIOS = /iPad|iPhone|iPod/.test(navigator.userAgent) && !window.MSStream;
+  const dismissed = localStorage.getItem('pulse_install_dismissed') === '1';
+
+  if (isStandalone || dismissed) return;
+
+  dismissBtn.addEventListener('click', () => {
+    banner.hidden = true;
+    localStorage.setItem('pulse_install_dismissed', '1');
+  });
+
+  if (isIOS) {
+    // iOS tidak punya install prompt otomatis - tampilkan panduan manual
+    text.textContent = 'Tap tombol Share di Safari, lalu "Add to Home Screen" untuk install Pulse.';
+    banner.hidden = false;
+    return;
+  }
+
+  // Android / desktop Chrome: pakai beforeinstallprompt
+  let deferredPrompt = null;
+  window.addEventListener('beforeinstallprompt', (e) => {
+    e.preventDefault();
+    deferredPrompt = e;
+    text.textContent = 'Install Pulse sebagai app di perangkat ini?';
+    installBtn.hidden = false;
+    banner.hidden = false;
+  });
+
+  installBtn.addEventListener('click', async () => {
+    if (!deferredPrompt) return;
+    installBtn.disabled = true;
+    deferredPrompt.prompt();
+    await deferredPrompt.userChoice;
+    deferredPrompt = null;
+    banner.hidden = true;
+  });
+
+  window.addEventListener('appinstalled', () => {
+    banner.hidden = true;
+  });
+})();
+
+// ---------- Auth: akun web Pulse (tahap 1) ----------
+let pollHandle = null;
+let routerEpoch = 0; // naik setiap pindah router; jawaban lama dibuang
+let appAuthNeedsSetup = false;
+window.pulseUser = { role: 'admin', regions: [], username: '' };
+
+// ---- Uptime "real time": sinkron dari router tiap polling, lalu berdetak tiap detik di browser ----
+function parseRosDuration(str) {
+  if (!str) return null;
+  const mult = { w: 604800, d: 86400, h: 3600, m: 60, s: 1 };
+  const re = /(\d+)([wdhms])/g;
+  let m, total = 0, found = false;
+  while ((m = re.exec(String(str)))) { total += parseInt(m[1], 10) * mult[m[2]]; found = true; }
+  return found ? total : null;
+}
+function fmtUptimeLive(sec) {
+  sec = Math.max(0, Math.floor(sec));
+  const d = Math.floor(sec / 86400), h = Math.floor((sec % 86400) / 3600), m = Math.floor((sec % 3600) / 60), s = sec % 60;
+  const p = (n) => String(n).padStart(2, '0');
+  return (d ? `${d}Hari ` : '') + `${h}J:${p(m)}M:${p(s)}D`;
+}
+const liveBase = new Map(); // key -> { sec, at } supaya hitungan tidak melompat mundur tiap polling
+function fmtRosLive(sec) { // gaya RouterOS: 20h27m51s
+  sec = Math.max(0, Math.floor(sec));
+  const u = [['w', 604800], ['d', 86400], ['h', 3600], ['m', 60], ['s', 1]]; let out = '', started = false;
+  for (const [n, v] of u) { const q = Math.floor(sec / v); sec -= q * v; if (q || started || n === 's') { out += q + n; started = true; } }
+  return out;
+}
+const liveFmt = (el, sec) => (el.dataset.fmt === 'ros' ? fmtRosLive(sec) : fmtUptimeLive(sec));
+function liveRos(str, key) { return liveUp(str, key, 'ros'); }
+function liveUp(str, key, fmt) {
+  let sec = parseRosDuration(str);
+  if (sec === null) return esc(str || '—');
+  let at = Date.now();
+  if (key) {
+    const prev = liveBase.get(key);
+    if (prev) {
+      const cur = prev.sec + (at - prev.at) / 1000;
+      // selisih kecil (<=2 dtk) = hanya jitter polling: teruskan hitungan lama, jangan mundur
+      if (Math.abs(cur - sec) <= 2) { sec = prev.sec; at = prev.at; }
+    }
+    liveBase.set(key, { sec, at });
+  }
+  const tmp = { dataset: { fmt: fmt || '' } };
+  return `<span class="live-up" data-sec="${sec}" data-at="${at}"${fmt ? ` data-fmt="${fmt}"` : ''}>${liveFmt(tmp, sec + (Date.now() - at) / 1000)}</span>`;
+}
+// Cek tiap 150 ms (bukan 1000 ms) dan tulis hanya bila teks berubah: detik berganti tepat waktu,
+// tidak ada detik yang terlewat/tertahan akibat timer 1 detik yang meleset.
+setInterval(() => {
+  if (document.hidden) return;
+  const now = Date.now();
+  document.querySelectorAll('.live-up').forEach((el) => {
+    const t = liveFmt(el, Number(el.dataset.sec) + (now - Number(el.dataset.at)) / 1000);
+    if (el.textContent !== t) el.textContent = t;
+  });
+}, 150);
+
+function applyRole(u) {
+  window.pulseUser = { role: u.role || 'admin', regions: u.regions || [], username: u.username || '', email: u.email || '', phone: u.phone || '', owner: !!u.owner };
+  try { loadSecurity(); } catch (e) { /* abaikan */ }
+  const op = window.pulseUser.role === 'operator';
+  document.body.classList.toggle('role-operator', op);
+  const regAdmin = window.pulseUser.role === 'admin' && window.pulseUser.regions.length > 0;
+  window.pulseUser.regionAdmin = regAdmin;
+  // Admin wilayah hanya boleh membuat akun operator di wilayahnya sendiri
+  const roleSel = $('#newUserRole');
+  if (roleSel) {
+    if (regAdmin) {
+      Array.from(roleSel.options).forEach((o) => { if (o.value !== 'operator') o.remove(); });
+      const lbl = $('#newUserRegionsField > span'); if (lbl) lbl.textContent = 'Wilayah operator (pilih dari wilayah Anda: ' + window.pulseUser.regions.join(', ') + ')';
+    }
+  }
+  document.body.classList.toggle('role-regadmin', regAdmin);
+  const chip = $('#userChip');
+  if (chip && u.username) {
+    chip.hidden = false;
+    $('#userName').textContent = u.username;
+    $('#userAvatar').textContent = String(u.username).trim().charAt(0).toUpperCase() || 'U';
+  }
+  const badge = $('#roleBadge');
+  if (badge) {
+    badge.hidden = false;
+    const regTxt = window.pulseUser.regions.length ? ` · ${window.pulseUser.regions.join(', ')}` : '';
+    badge.textContent = op ? `Operator${regTxt}` : (regAdmin ? `Admin Wilayah${regTxt}` : (window.pulseUser.owner ? 'Owner' : 'Admin'));
+  }
+  // kalau tab aktif disembunyikan untuk operator, kembali ke Overview
+  const active = $('.tab.active');
+  if (op && active && active.hasAttribute('data-admin-only')) $('.tab[data-tab="overview"]').click();
+  if (regAdmin && active && /^(wa-api|wa-template|notif|wilayah)$/.test(active.dataset.tab || '')) $('.tab[data-tab="overview"]').click();
+}
+
+async function loadRole() {
+  try {
+    const s = await fetch('/api/auth/session').then((r) => r.json());
+    if (s.authenticated) applyRole(s);
+  } catch (e) { /* biarkan default */ }
+}
+
+async function checkAppAuth() {
+  try {
+    const s = await fetch('/api/auth/session').then((r) => r.json());
+    if (s.authenticated) {
+      applyRole(s);
+      checkMikrotikSession();
+    } else {
+      showAppAuth(s.needsSetup);
+    }
+  } catch (e) {
+    showAppAuth(false);
+  }
+}
+
+function showAppAuth(needsSetup) {
+  stopRoutersStatusPolling();
+  appAuthNeedsSetup = !!needsSetup;
+  $('#appAuthOverlay').classList.remove('hidden');
+  $('#loginOverlay').classList.add('hidden');
+  $('#app').classList.add('app-hidden');
+  $('#appAuthSetupNotice').hidden = !appAuthNeedsSetup;
+  $('#appAuthSub').textContent = appAuthNeedsSetup ? 'buat akun admin' : 'masuk akun';
+  $('#appAuthTitle').textContent = appAuthNeedsSetup ? 'Buat Akun Admin' : 'Login ke ' + ((window.PulseBrand && window.PulseBrand.name) || 'Pulse');
+  $('#appAuthLead').textContent = appAuthNeedsSetup ? 'Akun pertama otomatis menjadi owner (email & WhatsApp tidak wajib)' : 'Masukkan username dan password untuk melanjutkan';
+  $('#appAuthSubmit').textContent = appAuthNeedsSetup ? 'Buat Akun' : 'Masuk';
+  try {
+    const saved = localStorage.getItem('pulse.username');
+    if (saved && !$('#appAuthUsername').value) { $('#appAuthUsername').value = saved; $('#appAuthRemember').checked = true; }
+  } catch (e) { /* localStorage tidak tersedia */ }
+}
+
+$('#appAuthEye').addEventListener('click', () => {
+  const inp = $('#appAuthPassword');
+  const show = inp.type === 'password';
+  inp.type = show ? 'text' : 'password';
+  $('#appAuthEye').setAttribute('aria-label', show ? 'Sembunyikan password' : 'Tampilkan password');
+});
+
+function hideAppAuth() {
+  $('#appAuthOverlay').classList.add('hidden');
+}
+
+$('#appAuthForm').addEventListener('submit', async (e) => {
+  e.preventDefault();
+  const btn = $('#appAuthSubmit');
+  const errEl = $('#appAuthError');
+  errEl.textContent = '';
+  btn.disabled = true;
+
+  const payload = {
+    username: $('#appAuthUsername').value.trim(),
+    password: $('#appAuthPassword').value,
+  };
+  const otp = ($('#appAuth2fa') && $('#appAuth2fa').value.trim()) || '';
+  if (otp) payload.code = otp;
+  const endpoint = appAuthNeedsSetup ? '/api/auth/setup' : '/api/auth/login';
+
+  try {
+    const res = await fetch(endpoint, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(payload),
+    });
+    const data = await res.json();
+    if (data.ok) {
+      try {
+        if ($('#appAuthRemember').checked) localStorage.setItem('pulse.username', payload.username);
+        else localStorage.removeItem('pulse.username');
+      } catch (e) { /* abaikan */ }
+      $('#appAuthPassword').value = '';
+      if ($('#appAuth2fa')) $('#appAuth2fa').value = '';
+      if ($('#appAuth2faWrap')) $('#appAuth2faWrap').hidden = true;
+      hideAppAuth();
+      await loadRole();
+      checkMikrotikSession();
+    } else if (data.twoFactorRequired) {
+      if ($('#appAuth2faWrap')) $('#appAuth2faWrap').hidden = false;
+      if ($('#appAuth2fa')) $('#appAuth2fa').focus();
+      errEl.textContent = data.error === '2fa_required' ? 'Masukkan kode 2FA dari aplikasi authenticator.' : (data.error || 'Kode 2FA salah.');
+    } else {
+      errEl.textContent = data.error || 'Gagal masuk.';
+    }
+  } catch (err) {
+    errEl.textContent = 'Tidak bisa menghubungi server aplikasi.';
+  } finally {
+    btn.disabled = false;
+    btn.textContent = appAuthNeedsSetup ? 'Buat Akun' : 'Masuk';
+  }
+});
+
+// ---------- Auth: koneksi MikroTik (tahap 2, per router) ----------
+
+async function checkMikrotikSession() {
+  try {
+    const s = await fetch('/api/session').then((r) => r.json());
+    if (s.authenticated) {
+      showApp();
+      startPolling();
+    } else {
+      showLogin(s.defaults, s.acsDefaults);
+    }
+  } catch (e) {
+    showLogin();
+  }
+}
+
+function showLogin(defaults, acsDefaults) {
+  $('#loginOverlay').classList.remove('hidden');
+  $('#app').classList.add('app-hidden');
+  if (defaults) {
+    if (defaults.host && !$('#loginHost').value) $('#loginHost').value = defaults.host;
+    if (defaults.port && !$('#loginPort').value) $('#loginPort').value = defaults.port;
+    if (defaults.ssl) $('#loginSsl').checked = true;
+  }
+  if (acsDefaults && acsDefaults.url && !$('#loginAcsUrl').value) {
+    $('#loginAcsUrl').value = acsDefaults.url;
+    if (acsDefaults.user) $('#loginAcsUser').value = acsDefaults.user;
+    $('#acsFields').hidden = false;
+    $('#acsToggle span').textContent = '− Genia ACS (opsional)';
+  }
+  loadSavedRouters();
+  fillLoginRegions();
+  startRoutersStatusPolling();
+}
+
+// Pilihan wilayah di form router baru (sama seperti di tab Mikrotik): hanya wilayah yang boleh diakses akun ini
+async function fillLoginRegions() {
+  const sel = $('#loginRegion');
+  if (!sel) return;
+  try {
+    const res = await fetch('/api/regions').then((r) => r.json());
+    const names = ((res && res.data) || []).map((x) => x.name);
+    const cur = sel.value;
+    sel.innerHTML = '<option value="">— pilih wilayah —</option>' + names.map((n) => `<option value="${esc(n)}">${esc(n)}</option>`).join('');
+    sel.value = names.includes(cur) ? cur : '';
+  } catch (e) { /* biarkan daftar kosong */ }
+}
+
+function showApp() {
+  stopRoutersStatusPolling();
+  $('#loginOverlay').classList.add('hidden');
+  $('#appAuthOverlay').classList.add('hidden');
+  $('#app').classList.remove('app-hidden');
+}
+
+$('#acsToggle').addEventListener('click', () => {
+  const fields = $('#acsFields');
+  fields.hidden = !fields.hidden;
+  $('#acsToggle span').textContent = fields.hidden ? '+ Genia ACS (opsional)' : '− Genia ACS (opsional)';
+});
+
+$('#newRouterToggle').addEventListener('click', () => {
+  const form = $('#loginForm');
+  form.hidden = !form.hidden;
+  $('#newRouterToggle span').textContent = form.hidden ? '+ Tambah router baru' : '− Tutup form router baru';
+});
+
+// ---------- Router tersimpan: daftar pilihan di layar login ----------
+
+let pickerRouters = [];
+async function loadSavedRouters() {
+  const box = $('#savedRoutersList');
+  box.innerHTML = '<p class="muted">Memuat daftar router…</p>';
+  try {
+    const res = await fetch('/api/routers').then((r) => r.json());
+    const routers = (res && res.data) || [];
+    pickerRouters = routers;
+    if (!routers.length) {
+      box.innerHTML = '<p class="muted">Belum ada router tersimpan. Tambahkan lewat tombol di bawah.</p>';
+      return;
+    }
+    box.innerHTML = routers.map((r) => `
+      <div class="router-pick-item" data-id="${esc(r.id)}">
+        <div class="router-pick-info">
+          <span class="router-pick-label">
+            <span class="dot dot--pending" data-status-dot="${esc(r.id)}"></span>
+            ${esc(r.label)}${r.enabled === false ? ' <span class="muted">(nonaktif billing)</span>' : ''}
+          </span>
+          ${r.region ? `<span class="router-pick-region">${esc(r.region)}</span>` : ''}
+          <span class="router-pick-host">${esc(r.host)}:${esc(String(r.port))}${r.ssl ? ' (SSL)' : ''}</span>
+          <span class="router-pick-status" data-status-text="${esc(r.id)}">${r.enabled === false ? 'Nonaktif' : 'Mengecek…'}</span>
+        </div>
+        <div class="router-pick-actions">
+          <button type="button" class="btn-connect" data-action="connect" data-id="${esc(r.id)}" ${r.enabled === false ? 'disabled title="Aktifkan dulu di halaman Mikrotik"' : ''}>Hubungkan</button>
+          <button type="button" class="btn-mini" data-admin-only data-action="edit-router" data-id="${esc(r.id)}">Edit</button>
+          <button type="button" class="btn-mini" data-admin-only data-action="delete-router" data-id="${esc(r.id)}">Hapus</button>
+        </div>
+      </div>
+    `).join('');
+    refreshRoutersStatus();
+  } catch (e) {
+    box.innerHTML = '<p class="muted">Gagal memuat daftar router.</p>';
+  }
+}
+
+let routersStatusTimer = null;
+
+async function refreshRoutersStatus() {
+  try {
+    const res = await fetch('/api/routers/status').then((r) => r.json());
+    const results = (res && res.data) || [];
+    results.forEach(({ id, online, enabled }) => {
+      const dot = document.querySelector(`[data-status-dot="${CSS.escape(id)}"]`);
+      const text = document.querySelector(`[data-status-text="${CSS.escape(id)}"]`);
+      if (enabled === false) {
+        if (dot) dot.className = 'dot dot--bad';
+        if (text) { text.textContent = 'Nonaktif'; text.classList.remove('router-pick-status--ok'); text.classList.add('router-pick-status--bad'); }
+        return;
+      }
+      if (dot) dot.className = `dot ${online ? 'dot--ok' : 'dot--bad'}`;
+      if (text) {
+        text.textContent = online ? 'Online' : 'Offline';
+        text.classList.toggle('router-pick-status--ok', online);
+        text.classList.toggle('router-pick-status--bad', !online);
+      }
+    });
+  } catch (e) { /* biarkan status sebelumnya, coba lagi di siklus berikutnya */ }
+}
+
+function startRoutersStatusPolling() {
+  stopRoutersStatusPolling();
+  routersStatusTimer = setInterval(refreshRoutersStatus, 10000);
+}
+
+function stopRoutersStatusPolling() {
+  if (routersStatusTimer) {
+    clearInterval(routersStatusTimer);
+    routersStatusTimer = null;
+  }
+}
+
+async function connectToSavedRouter(id, btn) {
+  const errEl = $('#routerConnectError');
+  errEl.textContent = '';
+  const originalText = btn.textContent;
+  btn.disabled = true;
+  btn.textContent = 'Menghubungkan…';
+  try {
+    const res = await fetch(`/api/routers/${encodeURIComponent(id)}/connect`, { method: 'POST' });
+    const data = await res.json();
+    if (data.ok) {
+      showApp();
+      startPolling();
+      tick();
+    } else {
+      errEl.textContent = data.error || 'Gagal terhubung ke router.';
+    }
+  } catch (e) {
+    errEl.textContent = 'Tidak bisa menghubungi server aplikasi.';
+  } finally {
+    btn.disabled = false;
+    btn.textContent = originalText;
+  }
+}
+
+async function deleteSavedRouter(id) {
+  if (!confirm('Hapus router ini dari daftar?')) return;
+  try {
+    await fetch(`/api/routers/${encodeURIComponent(id)}`, { method: 'DELETE' });
+  } catch (e) {}
+  loadSavedRouters();
+  if (routersLoaded) loadRoutersTable();
+}
+
+$('#savedRoutersList').addEventListener('click', (e) => {
+  const btn = e.target.closest('button[data-action]');
+  if (!btn) return;
+  const id = btn.dataset.id;
+  if (btn.dataset.action === 'connect') connectToSavedRouter(id, btn);
+  else if (btn.dataset.action === 'delete-router') deleteSavedRouter(id);
+  else if (btn.dataset.action === 'edit-router') openRouterModal(pickerRouters.find((x) => x.id === id));
+});
+
+// ---------- Modal Tambah / Edit router (dari layar "Ganti Router") ----------
+async function openRouterModal(router) {
+  const edit = !!router;
+  const r = router || {};
+  let regionNames = [];
+  let regionNote = '';
+  try {
+    const resR = await fetch('/api/regions');
+    const rr = await resR.json().catch(() => null);
+    if (!resR.ok || !rr || rr.ok === false) regionNote = 'Daftar wilayah gagal dimuat' + (rr && (rr.message || rr.error) ? ': ' + (rr.message || rr.error) : ' (HTTP ' + resR.status + ')') + '.';
+    regionNames = ((rr && rr.data) || []).map((x) => x.name);
+    if (!regionNote && !regionNames.length) regionNote = 'Belum ada wilayah yang bisa dipilih untuk akun ini. Buat wilayah di Pengaturan › Wilayah, atau minta admin memberi akses wilayah ke akun ini.';
+  } catch (e) { regionNote = 'Daftar wilayah gagal dimuat: tidak bisa menghubungi server aplikasi.'; }
+  if (r.region && !regionNames.includes(r.region)) regionNames.push(r.region);
+  const scoped = window.pulseUser && (window.pulseUser.role === 'operator' || (window.pulseUser.regions || []).length > 0);
+
+  const ov = document.createElement('div');
+  ov.className = 'mod-overlay';
+  ov.style.zIndex = '4000'; // di atas layar pilih router
+  const field = (id, label, val, type, ph) => `<label class="mod-lbl">${label}<input type="${type || 'text'}" id="${id}" value="${esc(val == null ? '' : val)}" placeholder="${esc(ph || '')}" autocomplete="off"/></label>`;
+  ov.innerHTML = `<div class="mod-dialog" role="dialog" aria-modal="true">
+    <header><h3>${edit ? 'Edit Router — ' + esc(r.label || r.host) : 'Tambah Router'}</h3><button class="mod-x" type="button" aria-label="Tutup">×</button></header>
+    <div class="mod-body">
+      <div class="mod-grid">
+        ${field('rmLabel', 'Label', r.label, 'text', 'Router Kantor')}
+        <label class="mod-lbl">Wilayah<select id="rmRegion"><option value="">— pilih wilayah —</option>${regionNames.map((n) => `<option value="${esc(n)}" ${n === r.region ? 'selected' : ''}>${esc(n)}</option>`).join('')}</select>${regionNote ? `<small class="mod-note" style="color:var(--danger)">${esc(regionNote)}</small>` : ''}</label>
+        ${field('rmHost', 'Host / IP', r.host, 'text', '192.168.88.1')}
+        ${field('rmPort', 'Port API', r.port, 'number', r.ssl ? '8729' : '8728')}
+        ${field('rmUser', 'Username', r.user, 'text', 'admin')}
+        ${field('rmPass', 'Password', '', 'password', edit && r.hasPassword ? '(kosongkan agar tidak berubah)' : '')}
+        ${field('rmAcsUrl', 'ACS NBI URL (opsional)', r.acsUrl, 'text', 'http://127.0.0.1:7557')}
+        ${field('rmAcsUser', 'ACS User (opsional)', r.acsUser, 'text', '')}
+        ${field('rmAcsPass', 'ACS Password', '', 'password', edit && r.hasAcsPassword ? '(kosongkan agar tidak berubah)' : '')}
+        <label class="checkbox-field" style="align-self:end"><input type="checkbox" id="rmSsl" ${r.ssl ? 'checked' : ''}/><span>Gunakan API-SSL</span></label>
+      </div>
+      <p class="mod-msg" id="rmMsg"></p>
+    </div>
+    <footer><button type="button" class="btn-collapse" id="rmCancel" style="flex:0 0 auto;width:auto;padding:10px 18px">Batal</button><button type="button" class="btn-login" id="rmSave" style="flex:0 0 auto;width:auto;padding:10px 18px">${edit ? 'Simpan Perubahan' : 'Tambah Router'}</button></footer>
+  </div>`;
+  document.body.appendChild(ov);
+  const q = (sel) => ov.querySelector(sel);
+  const close = () => { if (window.PulseUI) window.PulseUI.closeMenu(); ov.remove(); };
+  q('.mod-x').onclick = close; q('#rmCancel').onclick = close;
+  ov.addEventListener('mousedown', (e) => { if (e.target === ov) close(); });
+  q('#rmSave').onclick = async () => {
+    const msg = q('#rmMsg'); msg.style.color = 'var(--danger)'; msg.textContent = '';
+    const body = {
+      label: q('#rmLabel').value.trim(), region: q('#rmRegion').value.trim(), host: q('#rmHost').value.trim(),
+      user: q('#rmUser').value.trim(), password: q('#rmPass').value, port: q('#rmPort').value ? parseInt(q('#rmPort').value, 10) : undefined,
+      ssl: q('#rmSsl').checked, acsUrl: q('#rmAcsUrl').value.trim(), acsUser: q('#rmAcsUser').value.trim(), acsPassword: q('#rmAcsPass').value,
+    };
+    if (!body.label || !body.host || !body.user) { msg.textContent = 'Label, host, dan username wajib diisi.'; return; }
+    if (scoped && !body.region) { msg.textContent = 'Pilih wilayah router.'; return; }
+    const btn = q('#rmSave'); btn.disabled = true;
+    try {
+      const res = await fetch(edit ? `/api/routers/${encodeURIComponent(r.id)}` : '/api/routers', { method: edit ? 'PUT' : 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
+      const data = await res.json();
+      if (!data.ok) { msg.textContent = data.error || 'Gagal menyimpan router.'; btn.disabled = false; return; }
+      close();
+      loadSavedRouters();
+      if (routersLoaded) loadRoutersTable();
+    } catch (e) { msg.textContent = 'Tidak bisa menghubungi server aplikasi.'; btn.disabled = false; }
+  };
+  q('#rmLabel').focus();
+}
+$('#addRouterModalBtn').addEventListener('click', () => openRouterModal(null));
+
+$('#loginForm').addEventListener('submit', async (e) => {
+  e.preventDefault();
+  const btn = $('#loginSubmit');
+  const errEl = $('#loginError');
+  errEl.textContent = '';
+  btn.disabled = true;
+  btn.textContent = 'Menghubungkan…';
+
+  const host = $('#loginHost').value.trim();
+  const label = $('#loginLabel').value.trim() || host;
+  const payload = {
+    host,
+    user: $('#loginUser').value.trim(),
+    password: $('#loginPassword').value,
+    port: $('#loginPort').value ? parseInt($('#loginPort').value, 10) : undefined,
+    ssl: $('#loginSsl').checked,
+    acsUrl: $('#loginAcsUrl').value.trim(),
+    acsUser: $('#loginAcsUser').value.trim(),
+    acsPassword: $('#loginAcsPassword').value,
+  };
+
+  try {
+    const res = await fetch('/api/login', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(payload),
+    });
+    const data = await res.json();
+    if (data.ok) {
+      if ($('#loginSaveRouter').checked) {
+        try {
+          await fetch('/api/routers', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ ...payload, label, region: $('#loginRegion').value }),
+          });
+        } catch (e2) { /* koneksi tetap jalan walau gagal disimpan */ }
+      }
+      showApp();
+      startPolling();
+    } else {
+      errEl.textContent = data.error || 'Gagal login.';
+    }
+  } catch (err) {
+    errEl.textContent = 'Tidak bisa menghubungi server aplikasi.';
+  } finally {
+    btn.disabled = false;
+    btn.textContent = 'Hubungkan';
+  }
+});
+
+// "Ganti Router": putus koneksi MikroTik sesi ini saja, tetap login akun web
+$('#switchRouterBtn').addEventListener('click', async () => {
+  stopPolling();
+  try { await fetch('/api/logout', { method: 'POST' }); } catch (e) {}
+  $('#loginPassword').value = '';
+  showLogin();
+});
+
+// "Keluar": logout akun web sekaligus (otomatis menutup koneksi MikroTik)
+$('#logoutBtn').addEventListener('click', async () => {
+  stopPolling();
+  try { await fetch('/api/auth/logout', { method: 'POST' }); } catch (e) {}
+  $('#loginPassword').value = '';
+  $('#appAuthPassword').value = '';
+  checkAppAuth();
+});
+
+$('#backToAppAuth').addEventListener('click', async () => {
+  try { await fetch('/api/auth/logout', { method: 'POST' }); } catch (e) {}
+  checkAppAuth();
+});
+
+function startPolling() {
+  if (pollHandle) return;
+  loadDashRouters();
+  tick();
+  pollHandle = setInterval(tick, 3000);
+}
+
+function stopPolling() {
+  if (pollHandle) { clearInterval(pollHandle); pollHandle = null; }
+}
+
+// ---------- Tabs ----------
+$$('.tab').forEach((tab) => {
+  // Link navigasi (mis. /monitor) tidak punya data-tab: biarkan browser pindah halaman.
+  if (!tab.dataset.tab) return;
+  tab.addEventListener('click', () => {
+    $$('.tab').forEach((t) => t.classList.remove('active'));
+    $$('.panel').forEach((p) => p.classList.remove('active'));
+    tab.classList.add('active');
+    $('#panel-' + tab.dataset.tab).classList.add('active');
+    const crumb = $('#crumbCurrent');
+    if (crumb) crumb.textContent = tab.textContent.replace(/^\d+\s*·\s*/, '');
+  });
+});
+
+// ---------- Helpers ----------
+function fmtBytes(n) {
+  if (n === undefined || n === null || isNaN(n)) return '—';
+  n = Number(n);
+  const units = ['B', 'KB', 'MB', 'GB', 'TB'];
+  let i = 0;
+  while (n >= 1024 && i < units.length - 1) { n /= 1024; i++; }
+  return n.toFixed(i === 0 ? 0 : 1) + ' ' + units[i];
+}
+
+function fmtBps(bps) {
+  if (bps === undefined || bps === null || isNaN(bps)) return '0 bps';
+  bps = Number(bps);
+  const units = ['bps', 'Kbps', 'Mbps', 'Gbps'];
+  let i = 0;
+  while (bps >= 1000 && i < units.length - 1) { bps /= 1000; i++; }
+  return bps.toFixed(i === 0 ? 0 : 2) + ' ' + units[i];
+}
+
+function esc(s) {
+  if (s === undefined || s === null) return '';
+  return String(s).replace(/[&<>"']/g, (c) => ({
+    '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;'
+  }[c]));
+}
+
+async function getJSON(url, opts) {
+  const res = await fetch(url, opts);
+  if (res.status === 401) {
+    stopPolling();
+    showLogin();
+    $('#loginError').textContent = 'Sesi berakhir, silakan login kembali.';
+  }
+  let body = null;
+  try { body = await res.json(); } catch (e) { body = null; }
+  // Respons bukan JSON (mis. halaman 404 HTML dari server lama) -> tetap kembalikan objek error yang jelas
+  if (!body || typeof body !== 'object') body = { ok: false, error: `HTTP ${res.status}` };
+  if (!res.ok && body.ok !== false) body.ok = false;
+  if (!res.ok && !body.error) body.error = `HTTP ${res.status}`;
+  body.httpStatus = res.status;
+  return body;
+}
+
+// ---------- Connection status + overview ----------
+// ---------- Helper Status Server ----------
+function setMeter(sel, pct) {
+  const el = $(sel); if (!el) return;
+  if (pct === null || isNaN(pct)) { el.style.width = '0'; el.className = ''; return; }
+  const v = Math.max(0, Math.min(100, pct));
+  el.style.width = v + '%';
+  el.className = v >= 90 ? 'bad' : v >= 75 ? 'warn' : '';
+}
+function renderHealth(h) {
+  const wrap = $('#ovHealthWrap'), box = $('#ovHealth');
+  if (!wrap || !box) return;
+  const items = [
+    ['Suhu CPU', ['cpu-temperature'], '°C'], ['Suhu Board', ['temperature', 'board-temperature1'], '°C'],
+    ['Tegangan', ['voltage'], ' V'], ['Daya', ['power-consumption'], ' W'], ['Kipas', ['fan1-speed'], ' RPM'],
+  ];
+  const rows = items.map(([label, keys, unit]) => {
+    const k = h && keys.find((x) => h[x] !== undefined && h[x] !== '');
+    return k ? `<div class="card stat"><span class="stat-label">${esc(label)}</span><span class="stat-value stat-value--sm">${esc(h[k])}${esc(unit)}</span></div>` : '';
+  }).join('');
+  wrap.hidden = !rows; box.innerHTML = rows;
+}
+
+async function refreshStatus() {
+  const dot = $('#connStatus .dot');
+  const text = $('#connStatus .conn-text');
+  try {
+    const ep = routerEpoch;
+    const s = await getJSON('/api/status');
+    if (ep !== routerEpoch) return; // jawaban dari router sebelumnya, abaikan
+    $('#ovTarget').textContent = `${s.host}:${s.port} ${s.ssl ? '(SSL)' : ''}`;
+    $('#footTarget').textContent = `${s.host}:${s.port}`;
+
+    if (s.connected) {
+      dot.className = 'dot dot--ok';
+      text.textContent = 'terhubung';
+      $('#ovIdentity').textContent = s.identity || '—';
+      $('#ovError').textContent = '';
+      const r = s.resource || {};
+      const set = (id, v) => { const el = $(id); if (el) el.textContent = (v === undefined || v === null || v === '') ? '—' : v; };
+      const ver = $('#ovVersion');
+      if (ver) { ver.hidden = !r.version; ver.textContent = r.version || ''; }
+      $('#ovUptime').innerHTML = liveUp(r.uptime, 'ov');
+      const load = r['cpu-load'];
+      set('#ovCpu', load !== undefined ? load + '%' : '');
+      setMeter('#ovCpuBar', load !== undefined ? Number(load) : null);
+      set('#ovCpuName', r['cpu']);
+      set('#ovCpuCount', r['cpu-count']);
+      set('#ovCpuFreq', r['cpu-frequency'] ? r['cpu-frequency'] + ' MHz' : '');
+      set('#ovArch', r['architecture-name']);
+      set('#ovPlatform', r['platform']);
+      set('#ovBoard', r['board-name']);
+      // Memori & disk: terpakai / total + sisa
+      const usage = (idText, idSub, idBar, total, free) => {
+        total = Number(total); free = Number(free);
+        if (!total || isNaN(free)) { set(idText, ''); set(idSub, ''); setMeter(idBar, null); return; }
+        const used = total - free;
+        set(idText, `${fmtBytes(used)} / ${fmtBytes(total)}`);
+        set(idSub, `Sisa ${fmtBytes(free)}`);
+        setMeter(idBar, (used / total) * 100);
+      };
+      usage('#ovMemUsed', '#ovMem', '#ovMemBar', r['total-memory'], r['free-memory']);
+      usage('#ovDiskUsed', '#ovDisk', '#ovDiskBar', r['total-hdd-space'], r['free-hdd-space']);
+      // RouterBoard (hanya ada di perangkat RouterBOARD asli)
+      const rb = s.routerboard;
+      const show = (boxId, valId, v) => { const b = $(boxId); if (!b) return; b.hidden = !v; if (v) $(valId).textContent = v; };
+      show('#ovModelBox', '#ovModel', rb && (rb.model || rb['serial-number']) ? [rb.model, rb['serial-number']].filter(Boolean).join(' · ') : '');
+      show('#ovFwBox', '#ovFirmware', rb && rb['current-firmware'] ? rb['current-firmware'] + (rb['upgrade-firmware'] && rb['upgrade-firmware'] !== rb['current-firmware'] ? ` (tersedia ${rb['upgrade-firmware']})` : '') : '');
+      renderHealth(s.health);
+      set('#ovBuild', r['build-time']);
+      set('#ovChecked', new Date(s.checkedAt || Date.now()).toLocaleTimeString('id-ID', { hour12: false }));
+    } else {
+      dot.className = 'dot dot--bad';
+      text.textContent = 'gagal terhubung';
+      $('#ovError').textContent = s.error ? ('Error: ' + s.error) : '';
+    }
+  } catch (err) {
+    dot.className = 'dot dot--bad';
+    text.textContent = 'server tidak merespons';
+  }
+}
+
+// ---------- Pulse strip (aggregate throughput sparkline) ----------
+const pulseHistory = [];
+const PULSE_MAX_POINTS = 60;
+
+function pushPulse(totalBps) {
+  pulseHistory.push(totalBps);
+  if (pulseHistory.length > PULSE_MAX_POINTS) pulseHistory.shift();
+  drawPulse();
+  $('#pulseTotal').textContent = fmtBps(totalBps);
+}
+
+function drawPulse() {
+  const svg = $('#pulseSvg');
+  const w = 600, h = 40;
+  const max = Math.max(1, ...pulseHistory);
+  const pts = pulseHistory.map((v, i) => {
+    const x = (i / (PULSE_MAX_POINTS - 1)) * w;
+    const y = h - (v / max) * (h - 6) - 3;
+    return `${x.toFixed(1)},${y.toFixed(1)}`;
+  }).join(' ');
+  svg.innerHTML = `
+    <polyline points="${pts}" fill="none" stroke="#ffd84d" stroke-width="1.8" opacity="1" />
+    <polyline points="${pts} ${w},${h} 0,${h}" fill="#ffffff" opacity="0.16" stroke="none" />
+  `;
+}
+
+// ---------- PPPoE ----------
+let pppData = [];
+let pppPingData = {}; // key: session .id (fallback: name) -> { loss: number|null }
+let pppPingTesting = false;
+
+let pppError = '';
+
+async function refreshPpp() {
+  try {
+    const ep = routerEpoch;
+    const r = await getJSON('/api/ppp/active');
+    if (ep !== routerEpoch) return; // jawaban dari router sebelumnya, abaikan
+    if (r.ok) {
+      pppError = '';
+      pppData = r.data || [];
+      $('#ovPppCount').textContent = pppData.length;
+      renderPpp();
+    } else if (r.httpStatus !== 401) {
+      pppError = r.error || `HTTP ${r.httpStatus}`;
+      $('#ovPppCount').textContent = '—';
+      renderPpp();
+    }
+  } catch (e) {
+    pppError = 'tidak bisa menghubungi server';
+    renderPpp();
+  }
+}
+
+function pingLossKey(row) {
+  return row['.id'] || row.name;
+}
+
+function pingLossBadge(loss) {
+  if (loss === undefined || loss === null) return `<span class="muted">—</span>`;
+  let cls = 'badge--up';
+  if (loss > 30) cls = 'badge--down';
+  else if (loss > 0) cls = 'badge--warn';
+  return `<span class="badge ${cls}">${loss}%</span>`;
+}
+
+function renderPpp() {
+  const q = ($('#pppSearch').value || '').toLowerCase();
+  const rows = pppData.filter((row) => {
+    if (!q) return true;
+    return JSON.stringify(row).toLowerCase().includes(q);
+  });
+
+  const tbody = $('#pppTableBody');
+  if (pppError && !pppData.length) {
+    tbody.innerHTML = `<tr><td colspan="9"><div class="inline-error">Data PPPoE gagal dimuat: ${esc(pppError)} <button type="button" class="cust-retry" id="pppRetry">Coba lagi</button></div></td></tr>`;
+    const b = $('#pppRetry'); if (b) b.onclick = () => { b.disabled = true; refreshPpp(); };
+    return;
+  }
+  if (!rows.length) {
+    tbody.innerHTML = `<tr><td colspan="9" class="muted">Tidak ada sesi PPPoE aktif.</td></tr>`;
+    return;
+  }
+
+  tbody.innerHTML = rows.map((row) => {
+    const ping = pppPingData[pingLossKey(row)];
+    return `
+    <tr>
+      <td>${esc(row.name)}</td>
+      <td><span class="src-badge src-badge--${row.source === 'radius' ? 'radius' : 'local'}">${row.source === 'radius' ? 'RADIUS' : 'Local'}</span></td>
+      <td>${esc(row.address)}</td>
+      <td>${liveUp(row.uptime, 'ppp:' + row.name)}</td>
+      <td>${esc(row['caller-id'])}</td>
+      <td>${esc(row.service)}</td>
+      <td>${esc(row.encoding)}</td>
+      <td>${pingLossBadge(ping ? ping.loss : undefined)}</td>
+      <td><button class="btn-mini" data-id="${esc(row['.id'])}">Putuskan</button></td>
+    </tr>
+  `;
+  }).join('');
+
+  $$('#pppTableBody .btn-mini').forEach((btn) => {
+    btn.addEventListener('click', async () => {
+      if (!confirm('Putuskan koneksi PPPoE user ini?')) return;
+      btn.disabled = true;
+      btn.textContent = '...';
+      try {
+        await getJSON(`/api/ppp/active/${encodeURIComponent(btn.dataset.id)}/disconnect`, { method: 'POST' });
+        await refreshPpp();
+      } catch (e) {
+        btn.disabled = false;
+        btn.textContent = 'Putuskan';
+      }
+    });
+  });
+}
+$('#pppSearch').addEventListener('input', renderPpp);
+
+async function testPppPing() {
+  if (pppPingTesting) return;
+  pppPingTesting = true;
+  const btn = $('#pppPingTestBtn');
+  const originalLabel = btn.textContent;
+  btn.disabled = true;
+  btn.textContent = 'Tes ping…';
+  try {
+    const r = await getJSON('/api/ppp/active/ping');
+    if (r.ok) {
+      const map = {};
+      (r.data || []).forEach((item) => {
+        map[item.id || item.name] = { loss: item.loss };
+      });
+      pppPingData = map;
+      renderPpp();
+    }
+  } catch (e) { /* biarkan data lama */ }
+  btn.disabled = false;
+  btn.textContent = originalLabel;
+  pppPingTesting = false;
+}
+$('#pppPingTestBtn').addEventListener('click', testPppPing);
+
+// ---------- Interfaces ----------
+let ifData = [];
+
+async function refreshInterfaces() {
+  try {
+    const ep = routerEpoch;
+    const r = await getJSON('/api/interfaces');
+    if (ep !== routerEpoch) return; // jawaban dari router sebelumnya, abaikan
+    if (r.ok) {
+      ifData = r.data || [];
+      const up = ifData.filter((i) => i.running === 'true' || i.running === true).length;
+      const down = ifData.length - up;
+      $('#ovIfUp').textContent = up;
+      $('#ovIfDown').textContent = down;
+      renderInterfaces();
+      populateTrafficSelect();
+    }
+  } catch (e) { /* keep last known */ }
+}
+
+function renderInterfaces() {
+  const q = ($('#ifSearch').value || '').toLowerCase();
+  const rows = ifData.filter((row) => {
+    if (!q) return true;
+    return JSON.stringify(row).toLowerCase().includes(q);
+  });
+
+  const tbody = $('#ifTableBody');
+  if (!rows.length) {
+    tbody.innerHTML = `<tr><td colspan="7" class="muted">Tidak ada data interface.</td></tr>`;
+    return;
+  }
+
+  tbody.innerHTML = rows.map((row) => {
+    const running = row.running === 'true' || row.running === true;
+    const badge = running
+      ? `<span class="badge badge--up">● up</span>`
+      : `<span class="badge badge--down">● down</span>`;
+    return `
+      <tr>
+        <td>${badge}</td>
+        <td>${esc(row.name)}</td>
+        <td>${esc(row.type)}</td>
+        <td>${esc(row.mtu)}</td>
+        <td>${fmtBytes(row['rx-byte'])}</td>
+        <td>${fmtBytes(row['tx-byte'])}</td>
+        <td class="if-actions">
+          <button class="btn-mini" data-goto="${esc(row.name)}" style="color:var(--accent)">Lihat traffic</button>
+          <button class="btn-mini" data-status="${esc(row.name)}" style="color:var(--warn)">Lihat status</button>
+        </td>
+      </tr>
+    `;
+  }).join('');
+
+  $$('#ifTableBody [data-goto]').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      $('#trafficIfaceSelect').value = btn.dataset.goto;
+      $$('.tab').forEach((t) => t.classList.remove('active'));
+      $$('.panel').forEach((p) => p.classList.remove('active'));
+      $('.tab[data-tab="traffic"]').classList.add('active');
+      $('#panel-traffic').classList.add('active');
+      resetTrafficHistory();
+    });
+  });
+
+  $$('#ifTableBody [data-status]').forEach((btn) => {
+    btn.addEventListener('click', () => openIfStatusModal(btn.dataset.status));
+  });
+}
+$('#ifSearch').addEventListener('input', renderInterfaces);
+
+function populateTrafficSelect() {
+  const sel = $('#trafficIfaceSelect');
+  const current = sel.value;
+  sel.innerHTML = ifData.map((row) => `<option value="${esc(row.name)}">${esc(row.name)}</option>`).join('');
+  if (current && ifData.some((r) => r.name === current)) sel.value = current;
+}
+
+// ---------- Modal: Lihat status interface (mirip tab Status di WinBox) ----------
+function redamanClass(dbmStr) {
+  const dbm = parseFloat(dbmStr);
+  if (isNaN(dbm)) return '';
+  if (dbm <= -25) return 'stat-value--danger';
+  if (dbm <= -20) return 'stat-value--warn';
+  return 'stat-value--accent';
+}
+
+function fmtVal(v, suffix) {
+  if (v === undefined || v === null || v === '') return '—';
+  return suffix ? `${v} ${suffix}` : String(v);
+}
+
+function ifStatusRow(label, valueHtml) {
+  return `<div class="if-status-row"><span class="if-status-label">${esc(label)}</span><span class="if-status-value">${valueHtml}</span></div>`;
+}
+
+async function openIfStatusModal(name) {
+  const modal = $('#ifStatusModal');
+  const body = $('#ifStatusBody');
+  $('#ifStatusTitle').textContent = `Status ${name}`;
+  body.innerHTML = `<p class="muted">Memuat status…</p>`;
+  modal.classList.remove('hidden');
+
+  try {
+    const r = await getJSON(`/api/interfaces/${encodeURIComponent(name)}/status`);
+    if (!r.ok) {
+      body.innerHTML = `<p class="muted">Gagal memuat status: ${esc(r.error || 'unknown error')}</p>`;
+      return;
+    }
+    const d = r.data;
+    const badge = d.status === 'link-ok'
+      ? `<span class="badge badge--up">● ${esc(d.status)}</span>`
+      : `<span class="badge badge--down">● ${esc(d.status || 'unknown')}</span>`;
+
+    let html = `
+      <div class="if-status-section">
+        <div class="if-status-section-title">Umum</div>
+        ${ifStatusRow('Status', badge)}
+        ${ifStatusRow('Kecepatan Link (rate)', esc(fmtVal(d.rate)))}
+        ${ifStatusRow('Full Duplex', esc(fmtVal(d.fullDuplex)))}
+        ${ifStatusRow('Auto Negotiation', esc(fmtVal(d.autoNegotiation)))}
+        ${ifStatusRow('MAC Address', esc(fmtVal(d.macAddress)))}
+        ${ifStatusRow('Link Downs', esc(fmtVal(d.linkDowns)))}
+        ${ifStatusRow('Terakhir Down', esc(fmtVal(d.lastLinkDownTime, '') === '—' ? 'belum pernah / tidak tercatat' : d.lastLinkDownTime))}
+        ${ifStatusRow('Terakhir Up', esc(fmtVal(d.lastLinkUpTime)))}
+      </div>
+    `;
+
+    if (d.hasSfp) {
+      html += `
+        <div class="if-status-section">
+          <div class="if-status-section-title">Modul SFP / SFP+</div>
+          ${ifStatusRow('Tipe Modul', esc(fmtVal(d.sfpType)))}
+          ${ifStatusRow('Konektor', esc(fmtVal(d.sfpConnectorType)))}
+          ${ifStatusRow('Merek (Vendor)', esc(fmtVal(d.sfpVendorName)))}
+          ${ifStatusRow('Part Number', esc(fmtVal(d.sfpVendorPartNumber)))}
+          ${ifStatusRow('Serial Number', esc(fmtVal(d.sfpVendorSerial)))}
+          ${ifStatusRow('Wavelength', esc(fmtVal(d.sfpWavelength, 'nm')))}
+          ${ifStatusRow('Suhu Modul', esc(fmtVal(d.sfpTemperature, '°C')))}
+          ${ifStatusRow('Tegangan Supply', esc(fmtVal(d.sfpSupplyVoltage, 'V')))}
+          ${ifStatusRow('TX Power', esc(fmtVal(d.sfpTxPower, 'dBm')))}
+          <div class="if-status-row">
+            <span class="if-status-label">RX Power (Redaman)</span>
+            <span class="if-status-value ${redamanClass(d.sfpRxPower)}">${esc(fmtVal(d.sfpRxPower, 'dBm'))}</span>
+          </div>
+        </div>
+      `;
+    } else {
+      html += `<p class="muted" style="margin-top:10px;">Interface ini tidak terdeteksi memakai modul SFP/SFP+ (kemungkinan port copper/RJ45 biasa).</p>`;
+    }
+
+    body.innerHTML = html;
+  } catch (e) {
+    body.innerHTML = `<p class="muted">Gagal memuat status: ${esc(e.message || String(e))}</p>`;
+  }
+}
+
+$('#ifStatusClose').addEventListener('click', () => $('#ifStatusModal').classList.add('hidden'));
+$('#ifStatusModal').addEventListener('click', (e) => {
+  if (e.target.id === 'ifStatusModal') $('#ifStatusModal').classList.add('hidden');
+});
+
+// ---------- Traffic chart ----------
+const trafficHistory = { rx: [], tx: [] };
+const TRAFFIC_MAX_POINTS = 40;
+
+function resetTrafficHistory() {
+  trafficHistory.rx = [];
+  trafficHistory.tx = [];
+}
+
+$('#trafficIfaceSelect').addEventListener('change', resetTrafficHistory);
+
+async function refreshTraffic() {
+  const iface = $('#trafficIfaceSelect').value;
+  if (!iface) return;
+  try {
+    const ep = routerEpoch;
+    const r = await getJSON(`/api/traffic/${encodeURIComponent(iface)}`);
+    if (ep !== routerEpoch) return; // jawaban dari router sebelumnya, abaikan
+    if (r.ok) {
+      const rx = Number(r.data['rx-bits-per-second'] || 0);
+      const tx = Number(r.data['tx-bits-per-second'] || 0);
+      $('#trafficRx').textContent = fmtBps(rx);
+      $('#trafficTx').textContent = fmtBps(tx);
+
+      trafficHistory.rx.push(rx);
+      trafficHistory.tx.push(tx);
+      if (trafficHistory.rx.length > TRAFFIC_MAX_POINTS) trafficHistory.rx.shift();
+      if (trafficHistory.tx.length > TRAFFIC_MAX_POINTS) trafficHistory.tx.shift();
+      drawTrafficChart();
+
+      // feed aggregate pulse strip using sum across all interfaces (approx via this sample)
+    }
+  } catch (e) { /* ignore transient errors */ }
+}
+
+function drawTrafficChart() {
+  const svg = $('#trafficChart');
+  const w = 900, h = 260, pad = 10;
+  const all = [...trafficHistory.rx, ...trafficHistory.tx];
+  const max = Math.max(1, ...all);
+
+  function toPoints(arr) {
+    return arr.map((v, i) => {
+      const x = pad + (i / (TRAFFIC_MAX_POINTS - 1)) * (w - pad * 2);
+      const y = h - pad - (v / max) * (h - pad * 2);
+      return `${x.toFixed(1)},${y.toFixed(1)}`;
+    }).join(' ');
+  }
+
+  const gridLines = [0.25, 0.5, 0.75].map((f) =>
+    `<line x1="${pad}" y1="${(h * f).toFixed(1)}" x2="${w - pad}" y2="${(h * f).toFixed(1)}" stroke="#e2e7f2" stroke-width="1" />`
+  ).join('');
+
+  svg.innerHTML = `
+    ${gridLines}
+    <polyline points="${toPoints(trafficHistory.rx)}" fill="none" stroke="#2563eb" stroke-width="2" />
+    <polyline points="${toPoints(trafficHistory.tx)}" fill="none" stroke="#f5a300" stroke-width="2" />
+  `;
+}
+
+// ---------- Aggregate pulse from interfaces (sum of rx+tx byte deltas) ----------
+let prevIfSnapshot = null;
+async function refreshAggregatePulse() {
+  try {
+    const ep = routerEpoch;
+    const r = await getJSON('/api/interfaces');
+    if (ep !== routerEpoch) return; // jawaban dari router sebelumnya, abaikan
+    if (!r.ok) return;
+    const now = Date.now();
+    const snapshot = {};
+    let total = 0;
+    r.data.forEach((row) => {
+      snapshot[row.name] = { rx: Number(row['rx-byte'] || 0), tx: Number(row['tx-byte'] || 0) };
+    });
+    if (prevIfSnapshot) {
+      const dt = (now - prevIfSnapshot.time) / 1000;
+      Object.keys(snapshot).forEach((name) => {
+        const prev = prevIfSnapshot.data[name];
+        if (prev) {
+          const dRx = Math.max(0, snapshot[name].rx - prev.rx);
+          const dTx = Math.max(0, snapshot[name].tx - prev.tx);
+          total += ((dRx + dTx) * 8) / Math.max(dt, 1);
+        }
+      });
+    }
+    prevIfSnapshot = { data: snapshot, time: now };
+    pushPulse(total);
+  } catch (e) { /* ignore */ }
+}
+
+// ---------- ONT / GenieACS ----------
+// Tab ONT/ACS sekarang ada di acs.js (per wilayah, redaman, ubah WiFi + sandi, perangkat tersambung).
+// Di sini hanya angka ringkas untuk kartu Dashboard, diperbarui paling cepat tiap 60 detik (bukan tiap 3 detik).
+let acsOverviewAt = 0;
+async function refreshAcs() {
+  if (Date.now() - acsOverviewAt < 60000) return;
+  acsOverviewAt = Date.now();
+  if (window.PulseAcs) window.PulseAcs.refreshOverview();
+}
+
+// ---------- Notifikasi & Settings ----------
+
+function makePingRow(data) {
+  data = data || {};
+  const row = document.createElement('div');
+  row.className = 'dyn-row';
+  row.innerHTML = `
+    <input class="dr-label" placeholder="Label (misal: Google DNS)" value="${esc(data.label || '')}" />
+    <input class="dr-address" placeholder="IP / host" value="${esc(data.address || '')}" />
+    <input class="dr-count" type="number" placeholder="Jumlah ping" value="${data.count || 5}" />
+    <input class="dr-threshold" type="number" placeholder="Ambang loss %" value="${data.lossThresholdPercent ?? 50}" />
+    <input class="dr-region" placeholder="Wilayah (opsional)" value="${esc(data.region || '')}" />
+    <button type="button" class="dyn-row-remove" aria-label="Hapus baris"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M18 6 6 18M6 6l12 12"/></svg></button>
+  `;
+  row.querySelector('.dyn-row-remove').addEventListener('click', () => row.remove());
+  return row;
+}
+
+function makeSfpRow(data) {
+  data = data || {};
+  const row = document.createElement('div');
+  row.className = 'dyn-row';
+  row.innerHTML = `
+    <input class="dr-label" placeholder="Label (misal: Uplink ISP A)" value="${esc(data.label || '')}" />
+    <input class="dr-name" placeholder="Nama interface (misal: sfp1)" value="${esc(data.name || '')}" />
+    <input class="dr-threshold" type="number" placeholder="Ambang dBm" value="${data.thresholdDbm ?? -25}" />
+    <input class="dr-region" placeholder="Wilayah (opsional)" value="${esc(data.region || '')}" />
+    <span></span>
+    <button type="button" class="dyn-row-remove" aria-label="Hapus baris"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M18 6 6 18M6 6l12 12"/></svg></button>
+  `;
+  row.querySelector('.dyn-row-remove').addEventListener('click', () => row.remove());
+  return row;
+}
+
+$('#addPingRow').addEventListener('click', () => $('#pingRows').appendChild(makePingRow()));
+$('#addSfpRow').addEventListener('click', () => $('#sfpRows').appendChild(makeSfpRow()));
+
+$('#waAdvToggle').addEventListener('click', () => {
+  const fields = $('#waAdvFields');
+  fields.hidden = !fields.hidden;
+  $('#waAdvToggle span').textContent = fields.hidden ? '+ Pengaturan lanjutan (format API)' : '− Pengaturan lanjutan (format API)';
+});
+
+async function loadSettingsForm() {
+  try {
+    const r = await getJSON('/api/settings');
+    if (!r.ok) return;
+    const s = r.settings;
+
+    $('#mHost').value = s.monitor.mikrotik.host || '';
+    $('#mPort').value = s.monitor.mikrotik.port || 8728;
+    $('#mUser').value = s.monitor.mikrotik.user || '';
+    $('#mPassword').value = s.monitor.mikrotik.password || '';
+    $('#mSsl').checked = !!s.monitor.mikrotik.ssl;
+
+    $('#mAcsUrl').value = s.monitor.acs.url || '';
+    $('#mAcsUser').value = s.monitor.acs.user || '';
+    $('#mAcsPassword').value = s.monitor.acs.password || '';
+    $('#mOntThreshold').value = s.monitor.ontRedamanThresholdDbm ?? '';
+
+    $('#mInterval').value = s.monitor.intervalSec || 60;
+    $('#mRepeat').value = s.monitor.alertRepeatMinutes ?? 30;
+
+    const maint = s.monitor.maintenance || {};
+    const untilMs = maint.until ? Date.parse(maint.until) : 0;
+    $('#maintEnabled').checked = !!maint.enabled;
+    $('#maintNote').value = maint.note || '';
+    $('#maintMinutes').value = untilMs && untilMs > Date.now()
+      ? Math.max(1, Math.round((untilMs - Date.now()) / 60000))
+      : 60;
+    if (typeof window.updateMaintStatus === 'function') window.updateMaintStatus(maint);
+
+    const rep = s.monitor.report || {};
+    $('#reportEnabled').checked = !!rep.enabled;
+    $('#reportHour').value = rep.hour ?? 8;
+    $('#reportMinute').value = rep.minute ?? 0;
+
+    $('#pppPingEnabled').checked = !!(s.monitor.pppoePing && s.monitor.pppoePing.enabled);
+    $('#pppPingCount').value = (s.monitor.pppoePing && s.monitor.pppoePing.count) || 3;
+    $('#pppPingThreshold').value = (s.monitor.pppoePing && s.monitor.pppoePing.lossThresholdPercent) ?? 50;
+    $('#pppAggThreshold').value = (s.monitor.pppoePing && s.monitor.pppoePing.aggregateThresholdPercent) ?? 30;
+    $('#pppAggMinClients').value = (s.monitor.pppoePing && s.monitor.pppoePing.aggregateMinClients) ?? 5;
+
+    $('#pingRows').innerHTML = '';
+    (s.monitor.pingTargets || []).forEach((t) => $('#pingRows').appendChild(makePingRow(t)));
+
+    $('#sfpRows').innerHTML = '';
+    (s.monitor.sfpInterfaces || []).forEach((t) => $('#sfpRows').appendChild(makeSfpRow(t)));
+
+    $('#waEnabled').checked = !!s.notifications.wa.enabled;
+    $('#waApiUrl').value = s.notifications.wa.apiUrl || '';
+    $('#waApiKey').value = s.notifications.wa.apiKey || '';
+    $('#waTarget').value = s.notifications.wa.target || '';
+    $('#waAuthHeader').value = s.notifications.wa.authHeader || 'Authorization';
+    $('#waAuthPrefix').value = s.notifications.wa.authPrefix || '';
+    $('#waTargetField').value = s.notifications.wa.targetField || 'target';
+    $('#waMessageField').value = s.notifications.wa.messageField || 'message';
+    $('#waContentType').value = s.notifications.wa.contentType || 'json';
+
+    $('#tgEnabled').checked = !!s.notifications.telegram.enabled;
+    $('#tgBotToken').value = s.notifications.telegram.botToken || '';
+    $('#tgChatId').value = s.notifications.telegram.chatId || '';
+  } catch (e) { /* biarkan form kosong kalau gagal load */ }
+}
+
+function collectPingTargets() {
+  return $$('#pingRows .dyn-row').map((row) => ({
+    label: row.querySelector('.dr-label').value.trim(),
+    address: row.querySelector('.dr-address').value.trim(),
+    count: parseInt(row.querySelector('.dr-count').value, 10) || 5,
+    lossThresholdPercent: parseInt(row.querySelector('.dr-threshold').value, 10) || 50,
+    region: row.querySelector('.dr-region') ? row.querySelector('.dr-region').value.trim() : '',
+  })).filter((r) => r.address);
+}
+
+function collectSfpInterfaces() {
+  return $$('#sfpRows .dyn-row').map((row) => ({
+    label: row.querySelector('.dr-label').value.trim(),
+    name: row.querySelector('.dr-name').value.trim(),
+    thresholdDbm: row.querySelector('.dr-threshold').value !== '' ? parseFloat(row.querySelector('.dr-threshold').value) : -25,
+    region: row.querySelector('.dr-region') ? row.querySelector('.dr-region').value.trim() : '',
+  })).filter((r) => r.name);
+}
+
+function collectWaConfig() {
+  return {
+    enabled: $('#waEnabled').checked,
+    apiUrl: $('#waApiUrl').value.trim(),
+    apiKey: $('#waApiKey').value,
+    target: $('#waTarget').value.trim(),
+    authHeader: $('#waAuthHeader').value.trim() || 'Authorization',
+    authPrefix: $('#waAuthPrefix').value,
+    targetField: $('#waTargetField').value.trim() || 'target',
+    messageField: $('#waMessageField').value.trim() || 'message',
+    contentType: $('#waContentType').value,
+  };
+}
+
+function collectTelegramConfig() {
+  return {
+    enabled: $('#tgEnabled').checked,
+    botToken: $('#tgBotToken').value.trim(),
+    chatId: $('#tgChatId').value.trim(),
+  };
+}
+
+function collectSettings() {
+  return {
+    monitor: {
+      intervalSec: parseInt($('#mInterval').value, 10) || 60,
+      alertRepeatMinutes: parseInt($('#mRepeat').value, 10) || 0,
+      mikrotik: {
+        host: $('#mHost').value.trim(),
+        user: $('#mUser').value.trim(),
+        password: $('#mPassword').value,
+        port: parseInt($('#mPort').value, 10) || 8728,
+        ssl: $('#mSsl').checked,
+      },
+      acs: {
+        url: $('#mAcsUrl').value.trim(),
+        user: $('#mAcsUser').value.trim(),
+        password: $('#mAcsPassword').value,
+      },
+      ontRedamanThresholdDbm: $('#mOntThreshold').value !== '' ? parseFloat($('#mOntThreshold').value) : null,
+      pingTargets: collectPingTargets(),
+      pppoePing: {
+        enabled: $('#pppPingEnabled').checked,
+        count: parseInt($('#pppPingCount').value, 10) || 3,
+        lossThresholdPercent: parseInt($('#pppPingThreshold').value, 10) || 50,
+        aggregateThresholdPercent: parseInt($('#pppAggThreshold').value, 10) || 30,
+        aggregateMinClients: parseInt($('#pppAggMinClients').value, 10) || 5,
+      },
+      sfpInterfaces: collectSfpInterfaces(),
+      maintenance: (() => {
+        const on = $('#maintEnabled').checked;
+        const mins = Math.max(1, parseInt($('#maintMinutes').value, 10) || 60);
+        return {
+          enabled: on,
+          until: on ? new Date(Date.now() + mins * 60000).toISOString() : null,
+          note: $('#maintNote').value.trim(),
+        };
+      })(),
+      report: {
+        enabled: $('#reportEnabled').checked,
+        hour: Math.max(0, Math.min(23, parseInt($('#reportHour').value, 10) || 0)),
+        minute: Math.max(0, Math.min(59, parseInt($('#reportMinute').value, 10) || 0)),
+        tzOffsetMinutes: 420,
+      },
+    },
+    notifications: {
+      wa: collectWaConfig(),
+      telegram: collectTelegramConfig(),
+    },
+  };
+}
+
+$('#saveSettingsBtn').addEventListener('click', async () => {
+  const btn = $('#saveSettingsBtn');
+  const msg = $('#settingsSaveMsg');
+  btn.disabled = true;
+  btn.textContent = 'Menyimpan…';
+  msg.textContent = '';
+  try {
+    const result = await getJSON('/api/settings', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(collectSettings()),
+    });
+    msg.textContent = result.ok ? 'Tersimpan.' : ('Gagal: ' + (result.error || 'unknown error'));
+  } catch (e) {
+    msg.textContent = 'Gagal menghubungi server.';
+  } finally {
+    btn.disabled = false;
+    btn.textContent = 'Simpan Semua Pengaturan';
+  }
+});
+
+$('#waTestBtn').addEventListener('click', async () => {
+  const btn = $('#waTestBtn');
+  const msg = $('#waTestMsg');
+  btn.disabled = true;
+  btn.textContent = 'Mengirim…';
+  msg.style.color = 'var(--accent)';
+  msg.textContent = '';
+  try {
+    const result = await getJSON('/api/notifications/test', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ channel: 'wa', config: collectWaConfig() }),
+    });
+    if (result.ok) {
+      msg.textContent = 'Test terkirim, cek WhatsApp target.';
+    } else {
+      msg.style.color = 'var(--danger)';
+      msg.textContent = 'Gagal: ' + (result.error || 'unknown error');
+    }
+  } catch (e) {
+    msg.style.color = 'var(--danger)';
+    msg.textContent = 'Gagal menghubungi server.';
+  } finally {
+    btn.disabled = false;
+    btn.textContent = 'Kirim Test WhatsApp';
+  }
+});
+
+$('#tgTestBtn').addEventListener('click', async () => {
+  const btn = $('#tgTestBtn');
+  const msg = $('#tgTestMsg');
+  btn.disabled = true;
+  btn.textContent = 'Mengirim…';
+  msg.style.color = 'var(--accent)';
+  msg.textContent = '';
+  try {
+    const result = await getJSON('/api/notifications/test', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ channel: 'telegram', config: collectTelegramConfig() }),
+    });
+    if (result.ok) {
+      msg.textContent = 'Test terkirim, cek Telegram target.';
+    } else {
+      msg.style.color = 'var(--danger)';
+      msg.textContent = 'Gagal: ' + (result.error || 'unknown error');
+    }
+  } catch (e) {
+    msg.style.color = 'var(--danger)';
+    msg.textContent = 'Gagal menghubungi server.';
+  } finally {
+    btn.disabled = false;
+    btn.textContent = 'Kirim Test Telegram';
+  }
+});
+
+// Muat form Notifikasi begitu tab-nya dibuka pertama kali
+let notifLoaded = false;
+document.querySelector('.tab[data-tab="notif"]').addEventListener('click', () => {
+  if (!notifLoaded) {
+    notifLoaded = true;
+    loadSettingsForm();
+  }
+});
+
+// ---------- Tab: Router Tersimpan ----------
+let routersLoaded = false;
+let routersCache = [];
+let editingRouterId = null;
+
+document.querySelector('.tab[data-tab="routers"]').addEventListener('click', () => {
+  if (!routersLoaded) {
+    routersLoaded = true;
+    loadRoutersTable();
+  }
+});
+
+async function loadRoutersTable() {
+  const tbody = $('#routersTableBody');
+  try {
+    const res = await fetch('/api/routers').then((r) => r.json());
+    routersCache = (res && res.data) || [];
+    if (!routersCache.length) {
+      tbody.innerHTML = '<tr><td colspan="7" class="muted">Belum ada router tersimpan.</td></tr>';
+      return;
+    }
+    tbody.innerHTML = routersCache.map((r) => `
+      <tr>
+        <td data-label="Label">${esc(r.label)}</td>
+        <td data-label="Wilayah">${r.region ? esc(r.region) : '<span class="muted">—</span>'}</td>
+        <td data-label="Host">${esc(r.host)}</td>
+        <td data-label="Port">${esc(String(r.port))}</td>
+        <td data-label="SSL">${r.ssl ? 'Ya' : 'Tidak'}</td>
+        <td data-label="ACS">${r.acsUrl ? esc(r.acsUrl) : '—'}</td>
+        <td data-label="Status">${r.enabled === false ? '<span class="muted">Nonaktif</span>' : '<span style="color:var(--accent);">Aktif</span>'}</td>
+        <td data-label="">
+          <div class="acc-actions"><button type="button" class="btn-mini" style="color:${r.enabled === false ? 'var(--accent)' : 'var(--danger)'};" data-toggle-router="${esc(r.id)}">${r.enabled === false ? 'Aktifkan' : 'Nonaktifkan'}</button>
+          <button type="button" class="btn-mini" style="color:var(--accent);" data-edit-router="${esc(r.id)}">Edit</button>
+          <button type="button" class="btn-mini" data-del-router="${esc(r.id)}">Hapus</button></div>
+        </td>
+      </tr>
+    `).join('');
+  } catch (e) {
+    tbody.innerHTML = '<tr><td colspan="8" class="muted">Gagal memuat data router.</td></tr>';
+  }
+}
+
+function startEditRouter(id) {
+  const r = routersCache.find((x) => x.id === id);
+  if (!r) return;
+  editingRouterId = id;
+  $('#rtLabel').value = r.label || '';
+  $('#rtRegion').value = r.region || '';
+  $('#rtHost').value = r.host || '';
+  $('#rtUser').value = r.user || '';
+  $('#rtPassword').value = '';
+  $('#rtPassword').placeholder = r.hasPassword ? '(kosongkan agar password tidak berubah)' : '';
+  $('#rtPort').value = r.port || '';
+  $('#rtAcsUrl').value = r.acsUrl || '';
+  $('#rtSsl').checked = !!r.ssl;
+  $('#rtEnabled').checked = r.enabled !== false;
+  $('#rtTtl').value = r.ttlPppoe || '';
+  $('#rtPortal').value = r.portalIsolir || '';
+  $('#routerFormTitle').textContent = `Edit Router — ${r.label}`;
+  $('#addRouterBtn').textContent = 'Simpan Perubahan';
+  $('#cancelEditRouterBtn').hidden = false;
+  $('#addRouterMsg').textContent = '';
+  $('#rtLabel').scrollIntoView({ behavior: 'smooth', block: 'center' });
+}
+
+function cancelEditRouter() {
+  editingRouterId = null;
+  $('#rtLabel').value = '';
+  $('#rtRegion').value = '';
+  $('#rtHost').value = '';
+  $('#rtUser').value = '';
+  $('#rtPassword').value = '';
+  $('#rtPassword').placeholder = '';
+  $('#rtPort').value = '';
+  $('#rtAcsUrl').value = '';
+  $('#rtSsl').checked = false;
+  $('#rtEnabled').checked = true;
+  $('#rtTtl').value = '';
+  $('#rtPortal').value = '';
+  $('#routerFormTitle').textContent = 'Tambah Router';
+  $('#addRouterBtn').textContent = 'Tambah Router';
+  $('#cancelEditRouterBtn').hidden = true;
+  $('#addRouterMsg').textContent = '';
+}
+
+$('#cancelEditRouterBtn').addEventListener('click', cancelEditRouter);
+
+$('#routersTableBody').addEventListener('click', async (e) => {
+  const toggleBtn = e.target.closest('button[data-toggle-router]');
+  if (toggleBtn) {
+    const r = routersCache.find((x) => x.id === toggleBtn.dataset.toggleRouter);
+    if (!r) return;
+    const turnOn = r.enabled === false;
+    if (!turnOn && !confirm(`Nonaktifkan router "${r.label}"? Pelanggan router ini tidak akan dihitung di billing dan sinkronisasi, tetapi router tetap tersimpan.`)) return;
+    toggleBtn.disabled = true;
+    try {
+      const res = await fetch(`/api/routers/${encodeURIComponent(r.id)}/toggle`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ enabled: turnOn }),
+      }).then((x) => x.json());
+      if (!res.ok) alert(res.error || 'Gagal mengubah status router.');
+    } catch (err) {
+      alert('Tidak bisa menghubungi server aplikasi.');
+    }
+    loadRoutersTable();
+    return;
+  }
+  const editBtn = e.target.closest('button[data-edit-router]');
+  if (editBtn) {
+    startEditRouter(editBtn.dataset.editRouter);
+    return;
+  }
+  const delBtn = e.target.closest('button[data-del-router]');
+  if (delBtn) {
+    if (!confirm('Hapus router ini dari daftar?')) return;
+    try {
+      await fetch(`/api/routers/${encodeURIComponent(delBtn.dataset.delRouter)}`, { method: 'DELETE' });
+    } catch (err) {}
+    if (editingRouterId === delBtn.dataset.delRouter) cancelEditRouter();
+    loadRoutersTable();
+  }
+});
+
+$('#addRouterBtn').addEventListener('click', async () => {
+  const msgEl = $('#addRouterMsg');
+  msgEl.textContent = '';
+  const payload = {
+    label: $('#rtLabel').value.trim(),
+    region: $('#rtRegion').value.trim(),
+    host: $('#rtHost').value.trim(),
+    user: $('#rtUser').value.trim(),
+    password: $('#rtPassword').value,
+    port: $('#rtPort').value ? parseInt($('#rtPort').value, 10) : undefined,
+    ssl: $('#rtSsl').checked,
+    acsUrl: $('#rtAcsUrl').value.trim(),
+    enabled: $('#rtEnabled').checked,
+    ttlPppoe: $('#rtTtl').value.trim(),
+    portalIsolir: $('#rtPortal').value.trim(),
+  };
+  if (!payload.label || !payload.host || !payload.user) {
+    msgEl.style.color = 'var(--danger)';
+    msgEl.textContent = 'Label, host, dan username wajib diisi.';
+    return;
+  }
+  const isEdit = !!editingRouterId;
+  const url = isEdit ? `/api/routers/${encodeURIComponent(editingRouterId)}` : '/api/routers';
+  const method = isEdit ? 'PUT' : 'POST';
+  try {
+    const res = await fetch(url, {
+      method,
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(payload),
+    });
+    const data = await res.json();
+    if (data.ok) {
+      msgEl.style.color = 'var(--accent)';
+      msgEl.textContent = isEdit ? 'Perubahan router disimpan.' : 'Router ditambahkan.';
+      cancelEditRouter();
+      loadRoutersTable();
+    } else {
+      msgEl.style.color = 'var(--danger)';
+      msgEl.textContent = data.error || (isEdit ? 'Gagal menyimpan perubahan.' : 'Gagal menambah router.');
+    }
+  } catch (e) {
+    msgEl.style.color = 'var(--danger)';
+    msgEl.textContent = 'Tidak bisa menghubungi server aplikasi.';
+  }
+});
+
+// ---------- Tab: Akun Web ----------
+document.querySelector('.tab[data-tab="account"]').addEventListener('click', () => {
+  loadUsersTable();
+});
+
+function fmtDate(iso) {
+  if (!iso) return '—';
+  try { return new Date(iso).toLocaleString('id-ID'); } catch (e) { return iso; }
+}
+
+async function loadUsersTable() {
+  const tbody = $('#usersTableBody');
+  try {
+    const res = await fetch('/api/auth/users').then((r) => r.json()).catch(() => null);
+    if (!res || !res.ok || !Array.isArray(res.data)) {
+      const why = res && (res.message || (res.error === 'not_logged_in' ? 'Sesi berakhir, silakan login lagi.' : res.error)) || 'Tidak bisa menghubungi server.';
+      tbody.innerHTML = `<tr><td colspan="7" class="muted">Gagal memuat daftar akun: ${esc(why)} <button type="button" class="btn-mini" data-reload-users>Coba lagi</button></td></tr>`;
+      return;
+    }
+    const users = res.data;
+    if (!users.length) { tbody.innerHTML = '<tr><td colspan="7" class="muted">Belum ada akun.</td></tr>'; return; }
+    const fullAdmin = (u) => u.role === 'admin' && !(u.regions || []).length;
+    const admins = users.filter(fullAdmin).length;
+    tbody.innerHTML = users.map((u) => `
+      <tr>
+        <td data-label="Username">${esc(u.username)}</td>
+        <td data-label="Email">${u.email ? esc(u.email) : '<span class="muted">—</span>'}</td>
+        <td data-label="WhatsApp">${u.phone ? esc(u.phone) : '<span class="muted">—</span>'}</td>
+        <td data-label="Peran"><span class="badge ${u.role === 'admin' ? 'badge--up' : 'badge--unmatched'}">${u.owner ? 'Owner' : (u.role === 'admin' ? ((u.regions || []).length ? 'Admin Wilayah' : 'Admin') : 'Operator')}</span></td>
+        <td data-label="Wilayah">${(u.regions || []).length ? esc(u.regions.join(', ')) : '<span class="muted">Semua wilayah</span>'}</td>
+        <td data-label="Dibuat">${esc(fmtDate(u.createdAt))}</td>
+        <td data-label="">
+          <div class="acc-actions"><button type="button" class="btn-mini" style="color:var(--accent);" data-edit-user="${esc(u.id)}" data-role="${esc(u.role)}" data-email="${esc(u.email || '')}" data-phone="${esc(u.phone || '')}" data-owner="${u.owner ? 1 : 0}" data-regions="${esc((u.regions || []).join(', '))}">Edit</button>
+          <button type="button" class="btn-mini" data-del-user="${esc(u.id)}" ${users.length <= 1 || u.owner || (fullAdmin(u) && admins <= 1) ? `disabled title="${u.owner ? 'Akun owner tidak bisa dihapus' : 'Tidak bisa menghapus admin terakhir'}"` : ''}>Hapus</button></div>
+        </td>
+      </tr>
+    `).join('');
+  } catch (e) {
+    tbody.innerHTML = '<tr><td colspan="7" class="muted">Gagal memuat daftar akun.</td></tr>';
+  }
+}
+
+$('#newUserRole').addEventListener('change', () => {
+  $('#newUserRegionsField').querySelector('span').textContent = $('#newUserRole').value === 'admin' ? 'Wilayah (tidak perlu diisi: akses semua wilayah)' : 'Wilayah (pilih satu atau lebih)';
+});
+
+$('#usersTableBody').addEventListener('click', async (e) => {
+  if (e.target.closest('[data-reload-users]')) { loadUsersTable(); return; }
+  const edit = e.target.closest('button[data-edit-user]');
+  if (edit) {
+    const input = prompt('Wilayah akun ini (pisahkan koma).\nAdmin: kosongkan = semua wilayah, isi = dibatasi wilayah itu. Operator: kosongkan = jadi Admin semua wilayah.', edit.dataset.regions || '');
+    if (input === null) return;
+    const regions = input.split(',').map((x) => x.trim()).filter(Boolean);
+    const isOwner = edit.dataset.owner === '1';
+    const emailIn = prompt(isOwner ? 'Email akun ini (boleh kosong untuk owner):' : 'Email akun ini (wajib):', edit.dataset.email || '');
+    if (emailIn === null) return;
+    const phoneIn = prompt(isOwner ? 'Nomor WhatsApp (boleh kosong untuk owner):' : 'Nomor WhatsApp (wajib), contoh 08123456789:', edit.dataset.phone || '');
+    if (phoneIn === null) return;
+    try {
+      const res = await fetch(`/api/auth/users/${encodeURIComponent(edit.dataset.editUser)}`, {
+        method: 'PUT',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ role: isOwner ? 'admin' : (edit.dataset.role === 'admin' ? 'admin' : (regions.length ? 'operator' : 'admin')), regions: isOwner ? [] : regions, email: emailIn.trim(), phone: phoneIn.trim() }),
+      });
+      const data = await res.json();
+      if (!data.ok) alert(data.error || 'Gagal mengubah akun.');
+    } catch (err) { alert('Tidak bisa menghubungi server aplikasi.'); }
+    loadUsersTable();
+    return;
+  }
+  const btn = e.target.closest('button[data-del-user]');
+  if (!btn || btn.disabled) return;
+  if (!confirm('Hapus akun ini?')) return;
+  try {
+    const res = await fetch(`/api/auth/users/${encodeURIComponent(btn.dataset.delUser)}`, { method: 'DELETE' });
+    const data = await res.json();
+    if (data.ok && data.selfDeleted) {
+      // akun yang sedang login menghapus dirinya sendiri -> kembali ke layar login akun
+      stopPolling();
+      checkAppAuth();
+      return;
+    }
+  } catch (err) {}
+  loadUsersTable();
+});
+
+$('#addUserBtn').addEventListener('click', async () => {
+  const msgEl = $('#addUserMsg');
+  msgEl.textContent = '';
+  const payload = {
+    username: $('#newUserUsername').value.trim(),
+    password: $('#newUserPassword').value,
+    role: $('#newUserRole').value === 'operator' ? 'operator' : 'admin',
+    regionAdmin: $('#newUserRole').value === 'regadmin',
+    regions: $('#newUserRole').value === 'admin' ? '' : $('#newUserRegions').value,
+    email: $('#newUserEmail').value.trim(),
+    phone: $('#newUserPhone').value.trim(),
+  };
+  if (!payload.username || !payload.password || payload.password.length < 6) {
+    msgEl.style.color = 'var(--danger)';
+    msgEl.textContent = 'Username wajib diisi dan password minimal 6 karakter.';
+    return;
+  }
+  if (!payload.email || !payload.phone) {
+    msgEl.style.color = 'var(--danger)';
+    msgEl.textContent = 'Email dan nomor WhatsApp wajib diisi.';
+    return;
+  }
+  try {
+    const res = await fetch('/api/auth/users', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(payload),
+    });
+    const data = await res.json();
+    if (data.ok) {
+      msgEl.style.color = 'var(--accent)';
+      msgEl.textContent = 'Akun ditambahkan.';
+      $('#newUserUsername').value = '';
+      $('#newUserPassword').value = '';
+      $('#newUserRegions').value = '';
+      $('#newUserEmail').value = '';
+      $('#newUserPhone').value = '';
+      loadUsersTable();
+    } else {
+      msgEl.style.color = 'var(--danger)';
+      msgEl.textContent = data.error || 'Gagal menambah akun.';
+    }
+  } catch (e) {
+    msgEl.style.color = 'var(--danger)';
+    msgEl.textContent = 'Tidak bisa menghubungi server aplikasi.';
+  }
+});
+
+$('#changePasswordBtn').addEventListener('click', async () => {
+  const msgEl = $('#changePasswordMsg');
+  msgEl.textContent = '';
+  const currentPassword = $('#cpCurrent').value;
+  const newPassword = $('#cpNew').value;
+  if (!newPassword || newPassword.length < 6) {
+    msgEl.style.color = 'var(--danger)';
+    msgEl.textContent = 'Password baru minimal 6 karakter.';
+    return;
+  }
+  try {
+    const res = await fetch('/api/auth/change-password', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ currentPassword, newPassword }),
+    });
+    const data = await res.json();
+    if (data.ok) {
+      msgEl.style.color = 'var(--accent)';
+      msgEl.textContent = 'Password berhasil diganti.';
+      $('#cpCurrent').value = '';
+      $('#cpNew').value = '';
+    } else {
+      msgEl.style.color = 'var(--danger)';
+      msgEl.textContent = data.error || 'Gagal mengganti password.';
+    }
+  } catch (e) {
+    msgEl.style.color = 'var(--danger)';
+    msgEl.textContent = 'Tidak bisa menghubungi server aplikasi.';
+  }
+});
+
+// ---------- Keamanan akun: 2FA & cabut sesi ----------
+async function loadSecurity() {
+  const msg = $('#secMsg');
+  if (!msg) return;
+  try {
+    const res = await fetch('/api/auth/security', { credentials: 'same-origin' });
+    if (!res.ok) return;
+    const s = await res.json();
+    const on = !!s.twoFactorEnabled;
+    $('#sec2faStatus').textContent = on ? '2FA aktif' : '2FA belum aktif';
+    $('#sec2faStatus').style.color = on ? 'var(--ok, #15803d)' : '';
+    $('#sec2faStartBtn').hidden = on;
+    $('#sec2faConfirmBtn').hidden = true;
+    $('#sec2faDisableBtn').hidden = !on;
+    $('#sec2faEnableBox').hidden = true;
+    $('#sec2faHint').textContent = on
+      ? 'Akun ini dilindungi kode 6 digit saat login. Pastikan aplikasi authenticator tetap dapat diakses.'
+      : 'Aktifkan 2FA agar login memerlukan kode dari Google Authenticator / Authy.';
+  } catch (e) { /* abaikan */ }
+}
+
+$('#sec2faStartBtn') && $('#sec2faStartBtn').addEventListener('click', async () => {
+  const msg = $('#secMsg');
+  msg.textContent = '';
+  try {
+    const res = await fetch('/api/auth/2fa/setup', { method: 'POST', credentials: 'same-origin', headers: { 'Content-Type': 'application/json' } });
+    const data = await res.json();
+    if (!data.ok) { msg.style.color = 'var(--danger)'; msg.textContent = data.error || 'Gagal memulai 2FA.'; return; }
+    $('#sec2faEnableBox').hidden = false;
+    $('#sec2faSecret').value = data.secret;
+    $('#sec2faConfirmBtn').hidden = false;
+    $('#sec2faStartBtn').hidden = true;
+    $('#sec2faHint').textContent = 'Tambahkan secret di atas ke aplikasi authenticator, lalu masukkan kode 6 digit untuk konfirmasi.';
+    $('#sec2faCode').focus();
+  } catch (e) {
+    msg.style.color = 'var(--danger)'; msg.textContent = 'Tidak bisa menghubungi server.';
+  }
+});
+
+$('#sec2faConfirmBtn') && $('#sec2faConfirmBtn').addEventListener('click', async () => {
+  const msg = $('#secMsg');
+  msg.textContent = '';
+  try {
+    const res = await fetch('/api/auth/2fa/enable', {
+      method: 'POST', credentials: 'same-origin', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ code: $('#sec2faCode').value.trim() }),
+    });
+    const data = await res.json();
+    if (!data.ok) { msg.style.color = 'var(--danger)'; msg.textContent = data.error || 'Kode salah.'; return; }
+    msg.style.color = 'var(--accent)'; msg.textContent = '2FA berhasil diaktifkan.';
+    $('#sec2faCode').value = '';
+    await loadSecurity();
+  } catch (e) {
+    msg.style.color = 'var(--danger)'; msg.textContent = 'Tidak bisa menghubungi server.';
+  }
+});
+
+$('#sec2faDisableBtn') && $('#sec2faDisableBtn').addEventListener('click', async () => {
+  const msg = $('#secMsg');
+  msg.textContent = '';
+  const password = window.prompt('Masukkan password akun untuk menonaktifkan 2FA:');
+  if (!password) return;
+  const code = window.prompt('Masukkan kode 2FA saat ini (6 digit):');
+  if (!code) return;
+  try {
+    const res = await fetch('/api/auth/2fa/disable', {
+      method: 'POST', credentials: 'same-origin', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ password, code }),
+    });
+    const data = await res.json();
+    if (!data.ok) { msg.style.color = 'var(--danger)'; msg.textContent = data.error || 'Gagal menonaktifkan 2FA.'; return; }
+    msg.style.color = 'var(--accent)'; msg.textContent = '2FA dinonaktifkan.';
+    await loadSecurity();
+  } catch (e) {
+    msg.style.color = 'var(--danger)'; msg.textContent = 'Tidak bisa menghubungi server.';
+  }
+});
+
+$('#revokeOthersBtn') && $('#revokeOthersBtn').addEventListener('click', async () => {
+  const msg = $('#secMsg');
+  if (!window.confirm('Cabut semua sesi login lain? Perangkat lain akan diminta login ulang.')) return;
+  try {
+    const res = await fetch('/api/auth/sessions/revoke', {
+      method: 'POST', credentials: 'same-origin', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ all: false }),
+    });
+    const data = await res.json();
+    msg.style.color = data.ok ? 'var(--accent)' : 'var(--danger)';
+    msg.textContent = data.ok ? 'Sesi lain dicabut.' : (data.error || 'Gagal mencabut sesi.');
+  } catch (e) {
+    msg.style.color = 'var(--danger)'; msg.textContent = 'Tidak bisa menghubungi server.';
+  }
+});
+
+$('#revokeAllBtn') && $('#revokeAllBtn').addEventListener('click', async () => {
+  if (!window.confirm('Keluar dari SEMUA perangkat, termasuk perangkat ini?')) return;
+  try {
+    await fetch('/api/auth/sessions/revoke', {
+      method: 'POST', credentials: 'same-origin', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ all: true }),
+    });
+    window.location.href = '/';
+  } catch (e) {
+    const msg = $('#secMsg');
+    msg.style.color = 'var(--danger)'; msg.textContent = 'Tidak bisa menghubungi server.';
+  }
+});
+
+
+async function tick() {
+  if (window.pulseUser.role === 'operator') {
+    await Promise.all([refreshStatus(), refreshPpp()]);
+    return;
+  }
+  await Promise.all([
+    refreshStatus(),
+    refreshPpp(),
+    refreshInterfaces(),
+    refreshTraffic(),
+    refreshAggregatePulse(),
+    refreshAcs(),
+  ]);
+}
+
+// ---------- Pindah router langsung dari dashboard ----------
+// Pilih router lain di kartu Status Server -> koneksi pindah, tampilan lama dikosongkan, dan semua data
+// (status, PPPoE, interface, traffic) langsung diambil dari router baru tanpa menunggu siklus berikutnya.
+let dashActiveRouter = '';
+async function loadDashRouters() {
+  const wrap = $('#ovRouterWrap'), sel = $('#ovRouterSelect');
+  if (!wrap || !sel) return;
+  try {
+    const res = await fetch('/api/routers').then((r) => r.json());
+    const list = (res && res.data) || [];
+    dashActiveRouter = (res && res.active) || '';
+    sel.innerHTML = list.map((r) => `<option value="${esc(r.id)}" data-icon="router" data-sub="${esc(r.host)}${r.port ? ':' + esc(String(r.port)) : ''}"${r.id === dashActiveRouter ? ' data-badge="Terhubung"' : ''}>${esc(r.label || r.host)}</option>`).join('');
+    if (dashActiveRouter) sel.value = dashActiveRouter;
+    wrap.hidden = list.length < 2;
+  } catch (e) { wrap.hidden = true; }
+}
+
+function resetDashboardState() {
+  routerEpoch++; liveBase.clear();
+  ['#ovIdentity', '#ovCpu', '#ovCpuName', '#ovCpuCount', '#ovCpuFreq', '#ovArch', '#ovPlatform', '#ovBoard', '#ovMemUsed', '#ovMem',
+    '#ovDiskUsed', '#ovDisk', '#ovBuild', '#ovChecked', '#ovTarget', '#footTarget', '#ovPppCount', '#ovIfUp', '#ovIfDown'].forEach((q) => { const e = $(q); if (e) e.textContent = '—'; });
+  const up = $('#ovUptime'); if (up) up.textContent = '—';
+  const ver = $('#ovVersion'); if (ver) { ver.hidden = true; ver.textContent = ''; }
+  ['#ovCpuBar', '#ovMemBar', '#ovDiskBar'].forEach((q) => setMeter(q, null));
+  ['#ovModelBox', '#ovFwBox'].forEach((q) => { const b = $(q); if (b) b.hidden = true; });
+  renderHealth(null);
+  const dot = $('#connStatus .dot'), txt = $('#connStatus .conn-text');
+  if (dot) dot.className = 'dot'; if (txt) txt.textContent = 'menghubungkan…';
+  pulseHistory.length = 0; drawPulse(); $('#pulseTotal').textContent = '—';
+  resetTrafficHistory(); drawTrafficChart();
+  pppData = []; ifData = []; prevIfSnapshot = null;
+  const ts = $('#trafficIfaceSelect'); if (ts) ts.innerHTML = '';
+}
+
+// Dipanggil setelah koneksi ke router baru sukses (juga oleh filter router di Pelanggan)
+window.pulseAfterRouterConnect = function () {
+  stopPolling();
+  resetDashboardState();
+  startPolling(); // langsung tick() + muat ulang daftar router
+};
+
+$('#ovRouterSelect').addEventListener('change', async () => {
+  const sel = $('#ovRouterSelect'), id = sel.value, prev = dashActiveRouter;
+  if (!id || id === prev) return;
+  sel.disabled = true;
+  stopPolling();
+  resetDashboardState();
+  let ok = false, err = '';
+  try {
+    const r = await fetch(`/api/routers/${encodeURIComponent(id)}/connect`, { method: 'POST' });
+    const d = await r.json(); ok = !!d.ok; err = d.error || '';
+  } catch (e) { err = 'Tidak bisa menghubungi server aplikasi.'; }
+  sel.disabled = false;
+  if (!ok) {
+    sel.value = prev;
+    startPolling(); // koneksi lama masih aktif
+    setTimeout(() => { const e = $('#ovError'); if (e) e.textContent = 'Gagal pindah router: ' + (err || 'tidak bisa terhubung'); }, 600);
+    return;
+  }
+  startPolling();
+});
+
+checkAppAuth();

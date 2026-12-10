@@ -1,0 +1,153 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+<title>Paket Internet — Pulse</title>
+<meta name="description" content="Pilih paket internet rumah dan usaha, lalu daftar pemasangan langsung dari halaman ini." />
+<meta name="theme-color" content="#2563eb" />
+<link rel="icon" type="image/png" sizes="32x32" href="/icons/favicon-32.png" />
+<link rel="preconnect" href="https://fonts.googleapis.com" />
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+<link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500;600&family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet" />
+<link rel="stylesheet" href="/paket.css?v=1" />
+</head>
+<body>
+
+<header class="pkn">
+  <a class="pkn-brand" href="/paket" aria-label="Beranda paket">
+    <span class="pkn-mark" id="brandMark">⌁</span>
+    <span class="pkn-brandtxt"><b id="brandName">Pulse</b><small>Paket Internet</small></span>
+  </a>
+  <nav class="pkn-nav" aria-label="Navigasi halaman">
+    <a href="#paket">Paket</a>
+    <button type="button" id="navCek">Cek pendaftaran</button>
+    <a class="pkn-login js-portal" href="/">Masuk portal</a>
+  </nav>
+</header>
+
+<main>
+  <section class="hero">
+    <div class="hero-copy">
+      <span class="eyebrow">INTERNET RUMAH &amp; USAHA</span>
+      <h1>Pilih paket yang <em>pas</em>, daftar tanpa antre.</h1>
+      <p>Harga bulanan transparan. Isi formulir pendaftaran, tim kami menghubungi Anda lewat WhatsApp untuk jadwal pemasangan.</p>
+      <div class="hero-actions">
+        <a class="btn primary" href="#paket">Lihat paket</a>
+        <button type="button" class="btn ghost" id="heroCek">Cek pendaftaran</button>
+      </div>
+      <ul class="hero-points">
+        <li>Pemasangan oleh teknisi</li>
+        <li>Tagihan &amp; portal pelanggan</li>
+        <li>Status pendaftaran bisa dicek</li>
+      </ul>
+    </div>
+    <div class="hero-card" aria-hidden="true">
+      <div class="hero-card-top"><span class="dot"></span><span class="dot"></span><span class="dot"></span></div>
+      <div class="hero-signal"><span></span><span></span><span></span><span></span></div>
+      <div class="hero-meta"><b>Jaringan stabil</b><small>untuk kerja, belajar, dan hiburan</small></div>
+    </div>
+  </section>
+
+  <section class="sec" id="paket">
+    <div class="sec-head">
+      <div>
+        <h2>Pilihan paket</h2>
+        <p>Harga dasar per bulan. Ketersediaan jaringan dan biaya pemasangan dikonfirmasi sebelum aktivasi.</p>
+      </div>
+      <div class="chips" id="regionChips" role="group" aria-label="Filter wilayah"></div>
+    </div>
+    <div class="pkg-grid" id="paketGrid" aria-live="polite"></div>
+    <div class="empty" id="paketEmpty" hidden>
+      <b>Belum ada paket yang bisa didaftarkan.</b>
+      <p>Silakan hubungi admin untuk informasi paket dan area pemasangan.</p>
+    </div>
+    <p class="sec-note" id="paketNote"></p>
+  </section>
+
+  <section class="sec steps">
+    <h2>Dari daftar sampai terhubung</h2>
+    <div class="step-grid">
+      <article><span>1</span><b>Pilih &amp; daftar</b><p>Lengkapi nama, WhatsApp, alamat, dan paket yang diinginkan.</p></article>
+      <article><span>2</span><b>Pemeriksaan &amp; pemasangan</b><p>Admin menghubungi Anda dan mengatur jadwal bersama teknisi.</p></article>
+      <article><span>3</span><b>Aktivasi layanan</b><p>Setelah pemasangan, layanan diperiksa lalu diaktifkan.</p></article>
+    </div>
+  </section>
+
+  <section class="cta">
+    <div>
+      <h2>Butuh bantuan memilih paket?</h2>
+      <p>Daftar dulu, tim kami akan membantu menyesuaikan paket dengan kebutuhan dan area Anda.</p>
+    </div>
+    <button type="button" class="btn primary" id="ctaDaftar">Daftar sekarang</button>
+  </section>
+</main>
+
+<footer class="pkf">
+  <span>© <span id="year">2026</span> <b id="footBrand">Pulse</b> — Layanan Internet</span>
+  <span class="pkf-links"><a href="#paket">Paket</a><button type="button" id="footCek">Cek pendaftaran</button><a class="js-portal" href="/">Masuk portal</a></span>
+</footer>
+
+<!-- Modal pendaftaran -->
+<div class="ov" id="daftarOv" hidden>
+  <div class="modal" role="dialog" aria-modal="true" aria-labelledby="daftarTitle">
+    <header class="modal-head">
+      <div><h2 id="daftarTitle">Pendaftaran pemasangan baru</h2><p>Data Anda dipakai untuk penjadwalan pemasangan.</p></div>
+      <button type="button" class="xbtn" id="daftarClose" aria-label="Tutup">×</button>
+    </header>
+    <form id="daftarForm" class="form" novalidate>
+      <input type="text" id="dWebsite" name="website" class="hp" tabindex="-1" autocomplete="off" aria-hidden="true" />
+      <div class="form-grid">
+        <label>Nama lengkap <b>*</b><input id="dName" maxlength="100" required autocomplete="name" placeholder="Nama sesuai KTP" /></label>
+        <label>Nomor WhatsApp <b>*</b><input id="dPhone" maxlength="30" required inputmode="tel" autocomplete="tel" placeholder="08xxxxxxxxxx" /></label>
+        <label>Email <small>opsional</small><input id="dEmail" type="email" maxlength="120" autocomplete="email" placeholder="nama@email.com" /></label>
+        <label>Paket <b>*</b><select id="dPackage" required></select></label>
+        <label class="full">Alamat lengkap pemasangan <b>*</b><textarea id="dAddress" rows="3" maxlength="240" required placeholder="Nama jalan, RT/RW, desa, kecamatan, patokan rumah"></textarea></label>
+        <label class="full">Catatan <small>opsional</small><textarea id="dNotes" rows="2" maxlength="500" placeholder="Mis. lebih suka dipasang sore hari"></textarea></label>
+      </div>
+      <p class="fine">Dengan mengirim pendaftaran, Anda setuju dihubungi tim kami melalui WhatsApp.</p>
+      <p class="msg" id="daftarMsg" role="alert"></p>
+      <div class="modal-actions">
+        <button type="button" class="btn ghost" id="daftarCancel">Batal</button>
+        <button type="submit" class="btn primary" id="daftarSend">Kirim pendaftaran</button>
+      </div>
+    </form>
+    <div id="daftarDone" hidden class="done">
+      <div class="done-ico">✓</div>
+      <h3>Pendaftaran terkirim</h3>
+      <p>Simpan kode pendaftaran berikut. Tim kami akan menghubungi Anda lewat WhatsApp.</p>
+      <div class="done-code" id="doneCode">—</div>
+      <div class="done-meta" id="doneMeta"></div>
+      <div class="modal-actions">
+        <button type="button" class="btn ghost" id="doneCheck">Cek status</button>
+        <button type="button" class="btn primary" id="doneClose">Tutup</button>
+      </div>
+    </div>
+  </div>
+</div>
+
+<!-- Modal cek pendaftaran -->
+<div class="ov" id="cekOv" hidden>
+  <div class="modal small" role="dialog" aria-modal="true" aria-labelledby="cekTitle">
+    <header class="modal-head">
+      <div><h2 id="cekTitle">Cek pendaftaran</h2><p>Masukkan kode PSB dan nomor WhatsApp yang dipakai saat mendaftar.</p></div>
+      <button type="button" class="xbtn" id="cekClose" aria-label="Tutup">×</button>
+    </header>
+    <form id="cekForm" class="form" novalidate>
+      <div class="form-grid">
+        <label>Kode pendaftaran <b>*</b><input id="cCode" maxlength="40" required placeholder="PSB-20261209-XXXXXX" style="text-transform:uppercase" /></label>
+        <label>Nomor WhatsApp <b>*</b><input id="cPhone" maxlength="30" required inputmode="tel" placeholder="08xxxxxxxxxx" /></label>
+      </div>
+      <p class="msg" id="cekMsg" role="alert"></p>
+      <div class="modal-actions">
+        <button type="button" class="btn ghost" id="cekCancel">Tutup</button>
+        <button type="submit" class="btn primary" id="cekSend">Cek status</button>
+      </div>
+    </form>
+    <div id="cekResult" hidden class="result"></div>
+  </div>
+</div>
+
+<script src="/paket.js?v=2"></script>
+</body>
+</html>

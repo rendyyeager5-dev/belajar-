@@ -1,0 +1,32 @@
+/* Riwayat metrik & laporan harian - additive */
+#panel-notif #histChart {
+  border-radius: 12px;
+  background:
+    radial-gradient(120% 100% at 0% 0%, rgba(79, 70, 229, .06), transparent 60%),
+    rgba(255, 255, 255, .55);
+  border: 1px solid rgba(15, 23, 42, .08);
+}
+[data-theme="dark"] #panel-notif #histChart {
+  background:
+    radial-gradient(120% 100% at 0% 0%, rgba(99, 102, 241, .16), transparent 60%),
+    rgba(15, 23, 42, .35);
+  border-color: rgba(148, 163, 184, .22);
+}
+#panel-notif #histKey,
+#panel-notif #histType,
+#panel-notif #histRange {
+  width: 100%;
+}
+#panel-notif #reportPreview {
+  background: rgba(15, 23, 42, .04);
+  border-radius: 10px;
+  padding: 10px 12px;
+  max-height: 220px;
+  overflow: auto;
+}
+#panel-notif #maintStatus {
+  font-weight: 600;
+}
+#panel-notif #histMsg {
+  margin-top: 6px;
+}

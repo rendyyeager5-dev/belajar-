@@ -1,0 +1,17 @@
+[Unit]
+Description=Pulse provisioner (membuat instance tenant otomatis)
+After=network-online.target docker.service
+Wants=network-online.target
+
+[Service]
+# Butuh akses docker dan (bila NGINX_DIR diisi) tulis ke /etc/nginx/conf.d, jadi dijalankan sebagai root.
+WorkingDirectory=/opt/pulse-app/control-plane
+EnvironmentFile=/opt/pulse-app/control-plane/provisioner.env
+ExecStart=/usr/bin/node provisioner.js
+Restart=always
+RestartSec=5
+NoNewPrivileges=true
+ProtectHome=true
+
+[Install]
+WantedBy=multi-user.target

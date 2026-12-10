@@ -1,0 +1,22 @@
+/* PC/laptop (>= 1024px): sidebar tetap tampil di kiri, konten memenuhi lebar layar.
+   HP/tablet kecil (< 1024px) tidak diubah sama sekali. Tombol ☰ di PC = sembunyikan/tampilkan sidebar. */
+@media screen and (min-width: 1024px) {
+  :root { --sbw: 272px; }
+  body { padding-left: var(--sbw); padding-bottom: 0; transition: padding-left .25s ease; }
+  body.sb-collapsed { padding-left: 0; }
+
+  .m-drawer { transform: none; width: var(--sbw); box-shadow: none; border-right: 1px solid rgba(255, 255, 255, .06); transition: transform .25s ease; }
+  body.sb-collapsed .m-drawer { transform: translateX(-102%); }
+  .m-scrim, body.m-drawer-open .m-scrim { display: none; }
+  body.m-drawer-open { overflow: auto; }
+
+  main { max-width: none; width: 100%; margin: 0; padding: 18px 28px 40px; box-sizing: border-box; }
+  .install-banner { max-width: none; margin-left: 0; margin-right: 0; }
+  body > footer, footer { max-width: none; margin: 0; }
+  .crumbs { max-width: none; }
+
+  .m-title { text-align: left; padding-left: 4px; }
+}
+@media screen and (min-width: 1280px) {
+  .status-body .grid-2 { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+}

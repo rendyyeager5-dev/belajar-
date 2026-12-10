@@ -1,0 +1,15 @@
+[Unit]
+Description=Pulse control plane (lisensi, pelanggan, invoice)
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+WorkingDirectory=/opt/pulse-app/control-plane
+EnvironmentFile=/opt/pulse-app/control-plane/cloud.env
+ExecStart=/usr/bin/node server.js
+Restart=always
+RestartSec=5
+NoNewPrivileges=true
+
+[Install]
+WantedBy=multi-user.target

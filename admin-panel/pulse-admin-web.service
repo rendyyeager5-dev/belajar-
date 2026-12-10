@@ -1,0 +1,16 @@
+[Unit]
+Description=Pulse admin web (panel admin dengan login password)
+After=network-online.target pulse-cloud.service
+Wants=network-online.target
+
+[Service]
+WorkingDirectory=/opt/pulse-app/admin-panel
+EnvironmentFile=/opt/pulse-app/control-plane/cloud.env
+EnvironmentFile=/opt/pulse-app/admin-panel/admin-web.env
+ExecStart=/usr/bin/node server.js
+Restart=always
+RestartSec=5
+NoNewPrivileges=true
+
+[Install]
+WantedBy=multi-user.target

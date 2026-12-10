@@ -1,0 +1,768 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+<title>Pulse — MikroTik Monitor</title>
+
+<!-- PWA -->
+<link rel="manifest" href="manifest.json" />
+<meta name="theme-color" content="#05070d" />
+<meta name="mobile-web-app-capable" content="yes" />
+
+<!-- iOS "Add to Home Screen" -->
+<meta name="apple-mobile-web-app-capable" content="yes" />
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+<meta name="apple-mobile-web-app-title" content="Pulse" />
+<link rel="apple-touch-icon" href="icons/apple-touch-icon.png" />
+
+<!-- Favicon -->
+<link rel="icon" type="image/png" sizes="32x32" href="icons/favicon-32.png" />
+<link rel="icon" type="image/png" sizes="16x16" href="icons/favicon-16.png" />
+
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500;600;700&family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="style.css?v=11" />
+<link rel="stylesheet" href="customers.css?v=13" />
+<link rel="stylesheet" href="theme.css?v=11" />
+<link rel="stylesheet" href="modules.css?v=14" />
+<link rel="stylesheet" href="ui.css?v=11" />
+<link rel="stylesheet" href="finance.css?v=11" />
+<link rel="stylesheet" href="invoice.css?v=13" />
+<link rel="stylesheet" href="appsettings.css?v=1" />
+<link rel="stylesheet" href="catalog.css?v=5" />
+<link rel="stylesheet" href="acs.css?v=1" />
+<link rel="stylesheet" href="desktop.css?v=1" />
+<link rel="stylesheet" href="anim.css?v=3" />
+<link rel="stylesheet" href="history.css?v=1" />
+<link rel="stylesheet" href="olt.css?v=3" />
+  <link rel="stylesheet" href="ops.css?v=2" />
+</head>
+<body>
+
+<div class="scanline"></div>
+
+<!-- APP AUTH OVERLAY (akun web Pulse - terpisah dari kredensial MikroTik) -->
+<div class="login-overlay" id="appAuthOverlay">
+  <div class="auth-shell">
+    <div class="auth-outer">
+      <div class="auth-head">
+        <h1 id="appAuthTitle">Login ke Pulse</h1>
+        <p id="appAuthLead">Masukkan username dan password untuk melanjutkan</p>
+        <span class="brand-sub" id="appAuthSub" hidden>masuk akun</span>
+      </div>
+      <form class="auth-card" id="appAuthForm">
+        <p class="muted" id="appAuthSetupNotice" hidden>
+          Belum ada akun terdaftar. Buat akun admin pertama untuk mulai memakai Pulse.
+        </p>
+
+        <label class="field">
+          <span id="appAuthUserLabel">Username atau Email</span>
+          <input type="text" id="appAuthUsername" placeholder="admin atau email@contoh.com" required autocomplete="username" />
+        </label>
+        <label class="field">
+          <span>Password</span>
+          <span class="pw-wrap">
+            <input type="password" id="appAuthPassword" placeholder="••••••••" required autocomplete="current-password" minlength="6" />
+            <button type="button" class="pw-eye" id="appAuthEye" aria-label="Tampilkan password" title="Tampilkan password">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M2 12s3.6-7 10-7 10 7 10 7-3.6 7-10 7S2 12 2 12z"/><circle cx="12" cy="12" r="3"/></svg>
+            </button>
+          </span>
+        </label>
+
+        <label class="field" id="appAuth2faWrap" hidden>
+          <span>Kode 2FA (6 digit)</span>
+          <input type="text" id="appAuth2fa" inputmode="numeric" autocomplete="one-time-code" maxlength="6" pattern="[0-9]{6}" placeholder="123456" />
+        </label>
+
+        <label class="checkbox-field">
+          <input type="checkbox" id="appAuthRemember" />
+          <span>Ingat username saya</span>
+        </label>
+
+        <button type="submit" class="btn-login" id="appAuthSubmit">Masuk</button>
+        <p class="login-error" id="appAuthError"></p>
+      </form>
+    </div>
+  </div>
+  <div class="auth-foot">© 2026 Pulse · MikroTik Monitor</div>
+</div>
+
+<!-- MODAL: LIHAT STATUS INTERFACE -->
+<div class="login-overlay hidden" id="ifStatusModal">
+  <div class="login-card if-status-card">
+    <div class="card-head loose" style="margin:0;">
+      <h2 id="ifStatusTitle">Status interface</h2>
+      <button type="button" class="btn-collapse" id="ifStatusClose">Tutup</button>
+    </div>
+    <div id="ifStatusBody"><p class="muted">Memuat status…</p></div>
+  </div>
+</div>
+
+<!-- ROUTER PICKER / LOGIN OVERLAY -->
+<div class="login-overlay hidden" id="loginOverlay">
+  <div class="login-card" id="routerPickCard">
+    <div class="brand" style="margin-bottom: 18px;">
+      <span class="brand-mark">⌁</span>
+      <span class="brand-name">PULSE</span>
+      <span class="brand-sub">pilih router</span>
+    </div>
+
+    <div id="savedRoutersList"></div>
+    <p class="login-error" id="routerConnectError"></p>
+
+    <button type="button" class="btn-collapse" data-admin-only id="newRouterToggle">
+      <span>+ Tambah router baru</span>
+    </button>
+    <button type="button" class="btn-collapse" data-admin-only id="addRouterModalBtn" hidden>
+      <span>+ Tambah router</span>
+    </button>
+
+    <form id="loginForm" hidden>
+      <label class="field">
+        <span>Nama router (label)</span>
+        <input type="text" id="loginLabel" placeholder="Router Kantor" />
+      </label>
+
+      <label class="field">
+        <span>Host / IP Router</span>
+        <input type="text" id="loginHost" placeholder="192.168.88.1" required />
+      </label>
+
+      <label class="field">
+        <span>Wilayah</span>
+        <select id="loginRegion" data-region-select><option value="">— pilih wilayah —</option></select>
+      </label>
+
+      <div class="field-row">
+        <label class="field field--grow">
+          <span>Username</span>
+          <input type="text" id="loginUser" placeholder="admin" required autocomplete="username" />
+        </label>
+        <label class="field field--port">
+          <span>Port API</span>
+          <input type="number" id="loginPort" placeholder="8728" />
+        </label>
+      </div>
+
+      <label class="field">
+        <span>Password</span>
+        <input type="password" id="loginPassword" placeholder="••••••••" autocomplete="current-password" />
+      </label>
+
+      <label class="checkbox-field">
+        <input type="checkbox" id="loginSsl" />
+        <span>Gunakan API-SSL</span>
+      </label>
+
+      <button type="button" class="btn-collapse" id="acsToggle">
+        <span>+ Genia ACS (opsional)</span>
+      </button>
+
+      <div class="acs-fields" id="acsFields" hidden>
+        <label class="field">
+          <span>ACS NBI URL</span>
+          <input type="text" id="loginAcsUrl" placeholder="http://127.0.0.1:7557" />
+        </label>
+        <div class="field-row">
+          <label class="field field--grow">
+            <span>ACS User (opsional)</span>
+            <input type="text" id="loginAcsUser" placeholder="kosongkan jika tanpa auth" autocomplete="off" />
+          </label>
+        </div>
+        <label class="field">
+          <span>ACS Password (opsional)</span>
+          <input type="password" id="loginAcsPassword" autocomplete="off" />
+        </label>
+      </div>
+
+      <label class="checkbox-field">
+        <input type="checkbox" id="loginSaveRouter" checked />
+        <span>Simpan router ini ke daftar</span>
+      </label>
+
+      <button type="submit" class="btn-login" id="loginSubmit">Hubungkan</button>
+      <p class="login-error" id="loginError"></p>
+    </form>
+
+    <button type="button" class="btn-collapse" id="backToAppAuth" style="margin-top: 4px;">← Keluar dari akun</button>
+  </div>
+</div>
+
+<div id="app" class="app-hidden">
+
+<div class="install-banner" id="installBanner" hidden>
+  <span id="installBannerText">Install Pulse sebagai app di HP ini?</span>
+  <div class="install-banner-actions">
+    <button class="btn-install" id="installBtn" hidden>Install</button>
+    <button class="btn-install-dismiss" id="installDismissBtn" aria-label="Tutup"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M18 6 6 18M6 6l12 12"/></svg></button>
+  </div>
+</div>
+
+<header class="topbar">
+  <div class="brand">
+    <span class="brand-mark">⌁</span>
+    <span class="brand-name">PULSE</span>
+    <span class="brand-sub">mikrotik monitor</span>
+  </div>
+
+  <div class="pulse-strip" data-admin-only id="pulseStrip" title="Total throughput seluruh interface aktif">
+    <svg id="pulseSvg" viewBox="0 0 600 40" preserveAspectRatio="none"></svg>
+    <span class="pulse-label" id="pulseTotal">-- Mbps</span>
+  </div>
+
+  <div class="conn-status conn-pill" id="connStatus">
+    <span class="dot dot--pending"></span>
+    <span class="conn-text">menghubungkan…</span>
+  </div>
+
+  <span class="role-badge" id="roleBadge" hidden></span>
+  <span class="user-chip" id="userChip" hidden><span class="user-avatar" id="userAvatar">U</span><span class="user-name" id="userName"></span></span>
+
+  <button class="btn-logout" id="switchRouterBtn" title="Ganti Router" style="margin-right: 8px;">Ganti Router</button>
+  <button class="btn-logout" id="logoutBtn" title="Keluar">Keluar</button>
+</header>
+
+<nav class="tabs">
+  <button class="tab active" data-tab="overview">00 · Overview</button>
+  <button class="tab" data-tab="pppoe">02 · PPPoE</button>
+  <button class="tab" data-admin-only data-tab="interfaces">03 · Interfaces</button>
+  <button class="tab" data-admin-only data-tab="traffic">04 · Traffic</button>
+  <button class="tab" data-admin-only data-tab="acs">05 · ONT/ACS</button>
+  <button class="tab" data-admin-only data-tab="notif">06 · Notifikasi</button>
+  <button class="tab" data-admin-only data-tab="routers">07 · Mikrotik</button>
+  <button class="tab" data-tab="account">08 · Akun</button>
+</nav>
+
+<main>
+  <nav class="crumbs" aria-label="Breadcrumb"><span>Dashboard</span><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M9 6l6 6-6 6"/></svg><b id="crumbCurrent">Overview</b></nav>
+
+  <!-- OVERVIEW -->
+  <section class="panel active" id="panel-overview">
+    <div class="cust-bar" id="custBar">
+      <span class="cust-total">Total pelanggan <b id="custTotalNum" style="color:#0f172a">—</b></span>
+      <span class="cust-pill"><span class="ico-wrap ico-wrap--on"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12.55a11 11 0 0 1 14.08 0"/><path d="M1.42 9a16 16 0 0 1 21.16 0"/><path d="M8.53 16.11a6 6 0 0 1 6.95 0"/><circle cx="12" cy="20" r="1" fill="currentColor"/></svg></span><span><span class="lbl">Online</span><span class="num" id="custOnline">—</span></span></span>
+            <span class="cust-pct" id="custPct"></span>
+      <button type="button" class="cust-pill cust-pill--click" id="custOfflineBtn" title="Lihat daftar pelanggan offline"><span class="ico-wrap ico-wrap--off"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 20h.01"/><path d="M8.5 16.43a6 6 0 0 1 7 0"/><path d="M5 12.86a10 10 0 0 1 5.17-2.7"/><path d="M19 12.86a10 10 0 0 0-2-1.52"/><path d="M2 8.82a15 15 0 0 1 4.17-2.65"/><path d="M10.66 5c4.01-.36 8.14.9 11.34 3.76"/><path d="M2 2l20 20"/></svg></span><span><span class="lbl">Offline</span><span class="num" id="custOffline">—</span></span></button>
+      <div class="cust-split" id="custSplit"><i></i></div>
+      <div class="cust-scope" id="custScope" hidden>
+        <label class="cust-scope-lbl" for="custScopeSelect">Router</label>
+        <select id="custScopeSelect" aria-label="Pilih router"></select>
+      </div>
+      <div class="cust-warn" id="custWarn" hidden></div>
+    </div>
+    <div class="card status-card">
+      <div class="card-head status-head">
+        <h2><svg class="h-ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M7 4v16M7 20l-3-3M7 20l3-3M17 20V4M17 4l-3 3M17 4l3 3"/></svg>Status Server</h2>
+        <label class="ov-router" id="ovRouterWrap" hidden><span class="sr-only">Router</span><select id="ovRouterSelect" aria-label="Pilih router"></select></label>
+      </div>
+      <div class="status-body">
+        <div class="card stat stat-ident">
+          <span class="stat-label">Identity</span>
+          <span class="ver-badge" id="ovVersion" hidden></span>
+          <span class="stat-value" id="ovIdentity">—</span>
+        </div>
+
+        <div class="status-sec">Hardware</div>
+        <div class="grid grid-2">
+          <div class="card stat"><span class="stat-label">CPU</span><span class="stat-value stat-value--sm" id="ovCpuName">—</span></div>
+          <div class="card stat"><span class="stat-label">CPU Count</span><span class="stat-value stat-value--sm" id="ovCpuCount">—</span></div>
+          <div class="card stat"><span class="stat-label">CPU Frekuensi</span><span class="stat-value stat-value--sm" id="ovCpuFreq">—</span></div>
+          <div class="card stat"><span class="stat-label">Arsitektur</span><span class="stat-value stat-value--sm" id="ovArch">—</span></div>
+          <div class="card stat"><span class="stat-label">Platform</span><span class="stat-value stat-value--sm" id="ovPlatform">—</span></div>
+          <div class="card stat"><span class="stat-label">Board Name</span><span class="stat-value stat-value--sm" id="ovBoard">—</span></div>
+          <div class="card stat" id="ovModelBox" hidden><span class="stat-label">Model / Serial</span><span class="stat-value stat-value--sm" id="ovModel">—</span></div>
+          <div class="card stat" id="ovFwBox" hidden><span class="stat-label">Firmware</span><span class="stat-value stat-value--sm" id="ovFirmware">—</span></div>
+        </div>
+
+        <div class="status-sec">Performance</div>
+        <div class="grid grid-2">
+          <div class="card stat"><span class="stat-label">CPU Load</span><span class="stat-value" id="ovCpu">—</span><div class="meter"><i id="ovCpuBar"></i></div></div>
+          <div class="card stat"><span class="stat-label">Uptime</span><span class="stat-value" id="ovUptime">—</span></div>
+          <div class="card stat"><span class="stat-label">Memori (terpakai / total)</span><span class="stat-value stat-value--sm" id="ovMemUsed">—</span><div class="meter"><i id="ovMemBar"></i></div><span class="muted" id="ovMem">—</span></div>
+          <div class="card stat"><span class="stat-label">Disk (terpakai / total)</span><span class="stat-value stat-value--sm" id="ovDiskUsed">—</span><div class="meter"><i id="ovDiskBar"></i></div><span class="muted" id="ovDisk">—</span></div>
+        </div>
+
+        <div id="ovHealthWrap" hidden>
+          <div class="status-sec">Health</div>
+          <div class="grid grid-3" id="ovHealth"></div>
+        </div>
+
+        <div class="status-sec">Jaringan</div>
+        <div class="grid grid-3">
+          <div class="card stat">
+            <span class="stat-label">PPPoE Aktif</span>
+            <span class="stat-value stat-value--accent" id="ovPppCount">—</span>
+          </div>
+          <div class="card stat" data-admin-only>
+            <span class="stat-label">Interface Up</span>
+            <span class="stat-value stat-value--accent" id="ovIfUp">—</span>
+          </div>
+          <div class="card stat" data-admin-only>
+            <span class="stat-label">Interface Down</span>
+            <span class="stat-value stat-value--danger" id="ovIfDown">—</span>
+          </div>
+        </div>
+
+        <div data-admin-only>
+          <div class="status-sec">ONT / ACS</div>
+          <div class="grid grid-3">
+            <div class="card stat">
+              <span class="stat-label">ONT Terdaftar</span>
+              <span class="stat-value" id="ovOntTotal">—</span>
+            </div>
+            <div class="card stat">
+              <span class="stat-label">ONT Online</span>
+              <span class="stat-value stat-value--accent" id="ovOntOnline">—</span>
+            </div>
+            <div class="card stat">
+              <span class="stat-label">ONT Offline</span>
+              <span class="stat-value stat-value--danger" id="ovOntOffline">—</span>
+            </div>
+          </div>
+        </div>
+
+        <div class="status-sec">Router</div>
+        <div class="card stat">
+          <span class="stat-label">Target</span>
+          <span class="stat-value stat-value--sm" id="ovTarget">—</span>
+          <p class="muted" id="ovError"></p>
+        </div>
+      </div>
+      <div class="status-foot"><span>Build: <b id="ovBuild">—</b></span><span>Terakhir dicek: <b id="ovChecked">—</b></span></div>
+    </div>
+  </section>
+
+  <!-- PPPOE -->
+  <section class="panel" id="panel-pppoe">
+    <div class="card-head loose page-head">
+      <h2>PPPoE Aktif</h2>
+      <button type="button" class="btn-collapse" id="pppPingTestBtn">Tes Ping Semua</button>
+      <input type="search" id="pppSearch" placeholder="cari user / IP…" class="search" />
+    </div>
+    <div class="table-wrap">
+      <table>
+        <thead>
+          <tr>
+            <th>User</th>
+            <th>Sumber</th>
+            <th>Alamat IP</th>
+            <th>Uptime</th>
+            <th>Caller-ID</th>
+            <th>Service</th>
+            <th>Encoding</th>
+            <th>Ping Loss</th>
+            <th></th>
+          </tr>
+        </thead>
+        <tbody id="pppTableBody">
+          <tr><td colspan="9" class="muted">Memuat data…</td></tr>
+        </tbody>
+      </table>
+    </div>
+  </section>
+
+  <!-- INTERFACES -->
+  <section class="panel" data-admin-only id="panel-interfaces">
+    <div class="card-head loose">
+      <h2>Interfaces</h2>
+      <input type="search" id="ifSearch" placeholder="cari interface…" class="search" />
+    </div>
+    <div class="table-wrap">
+      <table>
+        <thead>
+          <tr>
+            <th>Status</th>
+            <th>Nama</th>
+            <th>Tipe</th>
+            <th>MTU</th>
+            <th>RX Bytes</th>
+            <th>TX Bytes</th>
+            <th></th>
+          </tr>
+        </thead>
+        <tbody id="ifTableBody">
+          <tr><td colspan="7" class="muted">Memuat data…</td></tr>
+        </tbody>
+      </table>
+    </div>
+  </section>
+
+  <!-- TRAFFIC -->
+  <section class="panel" data-admin-only id="panel-traffic">
+    <div class="card-head loose">
+      <h2>Traffic Real-time</h2>
+      <select id="trafficIfaceSelect" class="search"></select>
+    </div>
+
+    <div class="grid grid-2">
+      <div class="card stat">
+        <span class="stat-label">Download (RX)</span>
+        <span class="stat-value stat-value--accent" id="trafficRx">0 bps</span>
+      </div>
+      <div class="card stat">
+        <span class="stat-label">Upload (TX)</span>
+        <span class="stat-value stat-value--warn" id="trafficTx">0 bps</span>
+      </div>
+    </div>
+
+    <div class="card chart-card">
+      <svg id="trafficChart" viewBox="0 0 900 260" preserveAspectRatio="none"></svg>
+      <div class="chart-legend">
+        <span><i class="lg-sw lg-sw--rx"></i> RX</span>
+        <span><i class="lg-sw lg-sw--tx"></i> TX</span>
+      </div>
+    </div>
+  </section>
+
+  <!-- ONT / ACS (diisi acs.js: per wilayah, redaman, ubah WiFi, perangkat tersambung) -->
+  <section class="panel" data-admin-only id="panel-acs">
+    <div class="card"><p class="muted">Memuat…</p></div>
+  </section>
+
+  <!-- NOTIFIKASI -->
+  <section class="panel" data-admin-only id="panel-notif">
+    <div class="card-head loose">
+      <h2>Notifikasi &amp; Alarm</h2>
+      <span class="muted">Berlaku global untuk background monitor, bukan per sesi login</span>
+    </div>
+
+    <p class="muted" style="margin-bottom:16px;">
+      Pengaturan di bawah dipakai oleh proses monitoring yang jalan terus di background server ini
+      (bukan cuma saat dashboard dibuka). Karena itu, MikroTik &amp; ACS di sini perlu diisi kredensial
+      sendiri (terpisah dari form login dashboard), supaya alarm tetap aktif walau tidak ada yang login.
+    </p>
+
+    <div class="card">
+      <div class="card-head"><h2>Koneksi MikroTik untuk Monitor</h2></div>
+      <div class="grid grid-2">
+        <label class="field"><span>Host / IP</span><input type="text" id="mHost" placeholder="192.168.88.1" /></label>
+        <label class="field"><span>Port API</span><input type="number" id="mPort" placeholder="8728" /></label>
+        <label class="field"><span>Username</span><input type="text" id="mUser" placeholder="admin" /></label>
+        <label class="field"><span>Password</span><input type="password" id="mPassword" /></label>
+      </div>
+      <label class="checkbox-field"><input type="checkbox" id="mSsl" /><span>Gunakan API-SSL</span></label>
+    </div>
+
+    <div class="card">
+      <div class="card-head"><h2>Koneksi GenieACS untuk Monitor</h2></div>
+      <div class="grid grid-2">
+        <label class="field"><span>ACS NBI URL</span><input type="text" id="mAcsUrl" placeholder="http://127.0.0.1:7557" /></label>
+        <label class="field"><span>Ambang Redaman ONT (dBm)</span><input type="number" id="mOntThreshold" placeholder="-27" /></label>
+        <label class="field"><span>ACS User (opsional)</span><input type="text" id="mAcsUser" autocomplete="off" /></label>
+        <label class="field"><span>ACS Password (opsional)</span><input type="password" id="mAcsPassword" autocomplete="off" /></label>
+      </div>
+      <p class="muted">Kosongkan "Ambang Redaman ONT" untuk menonaktifkan cek ini.</p>
+    </div>
+
+    <div class="card">
+      <div class="card-head loose">
+        <h2>Ping Monitoring (Upstream/Infra)</h2>
+        <button type="button" class="btn-mini" id="addPingRow" style="color:var(--accent)">+ Tambah target</button>
+      </div>
+      <div id="pingRows"></div>
+      <p class="muted">Untuk target tetap seperti IP gateway ISP, DNS publik (mis. google.com/8.8.8.8), atau core router lain. Alarm terkirim kalau packet loss dari sekian ping ≥ ambang yang diisi.</p>
+    </div>
+
+    <div class="card">
+      <div class="card-head loose">
+        <h2>Ping ke Semua Client PPPoE</h2>
+        <label class="checkbox-field" style="margin:0;"><input type="checkbox" id="pppPingEnabled" /><span>Aktifkan</span></label>
+      </div>
+      <p class="muted" style="margin-bottom:12px;">
+        Otomatis ping ke IP semua client PPPoE yang sedang aktif (daftarnya diambil ulang tiap siklus cek,
+        jadi otomatis ikut client yang connect/disconnect). Kalau <strong>banyak client timeout bersamaan</strong>,
+        itu biasanya satu jalur/perangkat bersama yang bermasalah — jadi Pulse akan mengirim <strong>satu notifikasi
+        gabungan</strong> untuk kasus itu, bukan notifikasi per-client yang membanjiri grup. Kalau cuma sedikit
+        client yang bermasalah (di bawah ambang gabungan), baru dikirim notifikasi per-client.
+      </p>
+      <div class="grid grid-2">
+        <label class="field"><span>Jumlah ping per client</span><input type="number" id="pppPingCount" placeholder="3" /></label>
+        <label class="field"><span>Ambang loss per-client (%)</span><input type="number" id="pppPingThreshold" placeholder="50" /></label>
+        <label class="field"><span>Ambang jadi "gangguan bersama" (%)</span><input type="number" id="pppAggThreshold" placeholder="30" /></label>
+        <label class="field"><span>Minimal client bermasalah utk gangguan bersama</span><input type="number" id="pppAggMinClients" placeholder="5" /></label>
+      </div>
+      <p class="muted">
+        Contoh: ambang gabungan 30% &amp; minimal 5 client berarti kalau ≥30% client (dan minimal 5 client) sama-sama
+        packet loss tinggi di satu siklus cek, dianggap gangguan jalur bersama.
+        Untuk jumlah client yang banyak, pertimbangkan naikkan "Cek tiap (detik)" di bawah supaya tidak membebani router.
+      </p>
+    </div>
+
+    <div class="card">
+      <div class="card-head loose">
+        <h2>Redaman SFP MikroTik</h2>
+        <button type="button" class="btn-mini" id="addSfpRow" style="color:var(--accent)">+ Tambah interface</button>
+      </div>
+      <div id="sfpRows"></div>
+      <p class="muted">Nama interface contoh: sfp1, sfp-sfpplus1, dst. Alarm terkirim kalau RX power ≤ ambang (makin negatif = makin buruk).</p>
+    </div>
+
+    <div class="card">
+      <div class="card-head"><h2>Interval &amp; Pengulangan</h2></div>
+      <div class="grid grid-2">
+        <label class="field"><span>Cek tiap (detik)</span><input type="number" id="mInterval" placeholder="60" /></label>
+        <label class="field"><span>Ulangi alarm tiap (menit)</span><input type="number" id="mRepeat" placeholder="30" /></label>
+      </div>
+      <p class="muted">"Ulangi alarm" mengirim notifikasi ulang kalau masalah masih berlanjut. Isi 0 untuk hanya sekali per kejadian.</p>
+    </div>
+
+    <div class="card">
+      <div class="card-head loose">
+        <h2>Mode Maintenance</h2>
+        <label class="checkbox-field" style="margin:0;"><input type="checkbox" id="maintEnabled" /><span>Aktifkan</span></label>
+      </div>
+      <div class="grid grid-2">
+        <label class="field"><span>Durasi (menit dari sekarang)</span><input type="number" id="maintMinutes" min="1" placeholder="60" /></label>
+        <label class="field"><span>Catatan</span><input type="text" id="maintNote" placeholder="Upgrade jaringan / ganti ODP" /></label>
+      </div>
+      <p class="muted" id="maintStatus">Tidak aktif.</p>
+      <p class="muted">Selama maintenance, alarm tetap dicatat di riwayat tetapi notifikasi WhatsApp/Telegram ditahan. Setelah maintenance berakhir, alarm yang masih bermasalah akan dikirim ulang.</p>
+    </div>
+
+    <div class="card">
+      <div class="card-head loose">
+        <h2>Laporan Harian</h2>
+        <label class="checkbox-field" style="margin:0;"><input type="checkbox" id="reportEnabled" /><span>Aktifkan</span></label>
+      </div>
+      <div class="grid grid-2">
+        <label class="field"><span>Jam kirim (WIB)</span><input type="number" id="reportHour" min="0" max="23" placeholder="8" /></label>
+        <label class="field"><span>Menit</span><input type="number" id="reportMinute" min="0" max="59" placeholder="0" /></label>
+      </div>
+      <div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:8px;">
+        <button type="button" class="btn-mini" id="reportPreviewBtn">Pratinjau</button>
+        <button type="button" class="btn-login" id="reportSendBtn" style="margin:0;">Kirim Sekarang</button>
+      </div>
+      <pre class="muted" id="reportPreview" style="white-space:pre-wrap;margin-top:12px;font-size:12px;"></pre>
+      <p class="login-error" id="reportMsg" style="color:var(--accent);"></p>
+    </div>
+
+    <div class="card">
+      <div class="card-head loose">
+        <h2>WhatsApp Gateway</h2>
+        <label class="checkbox-field" style="margin:0;"><input type="checkbox" id="waEnabled" /><span>Aktifkan</span></label>
+      </div>
+      <div class="grid grid-2">
+        <label class="field"><span>API URL</span><input type="text" id="waApiUrl" placeholder="https://api.gateway-anda.com/send" /></label>
+        <label class="field"><span>API Key / Token</span><input type="password" id="waApiKey" autocomplete="off" /></label>
+        <label class="field"><span>Target (nomor / group ID)</span><input type="text" id="waTarget" placeholder="628xxxx atau 12036xxxxx-xxxx@g.us" /></label>
+      </div>
+      <button type="button" class="btn-collapse" id="waAdvToggle"><span>+ Pengaturan lanjutan (format API)</span></button>
+      <div class="acs-fields" id="waAdvFields" hidden>
+        <div class="grid grid-2">
+          <label class="field"><span>Nama Header Auth</span><input type="text" id="waAuthHeader" placeholder="Authorization" /></label>
+          <label class="field"><span>Prefix Auth (opsional)</span><input type="text" id="waAuthPrefix" placeholder="Bearer (kosongkan jika tidak perlu)" /></label>
+          <label class="field"><span>Nama Field Target</span><input type="text" id="waTargetField" placeholder="target" /></label>
+          <label class="field"><span>Nama Field Pesan</span><input type="text" id="waMessageField" placeholder="message" /></label>
+        </div>
+        <label class="field">
+          <span>Content-Type</span>
+          <select id="waContentType" class="search" style="width:100%;">
+            <option value="json">JSON</option>
+            <option value="form">Form (x-www-form-urlencoded)</option>
+          </select>
+        </label>
+      </div>
+      <button type="button" class="btn-login" id="waTestBtn" style="margin-top:12px;">Kirim Test WhatsApp</button>
+      <p class="login-error" id="waTestMsg" style="color:var(--accent);"></p>
+    </div>
+
+    <div class="card">
+      <div class="card-head loose">
+        <h2>Telegram</h2>
+        <label class="checkbox-field" style="margin:0;"><input type="checkbox" id="tgEnabled" /><span>Aktifkan</span></label>
+      </div>
+      <div class="grid grid-2">
+        <label class="field"><span>Bot Token</span><input type="password" id="tgBotToken" autocomplete="off" placeholder="123456:ABC-..." /></label>
+        <label class="field"><span>Chat ID / Group ID</span><input type="text" id="tgChatId" placeholder="-1001234567890" /></label>
+      </div>
+      <p class="muted">Untuk grup, invite bot-nya ke grup dulu, lalu pakai Chat ID negatif grup tersebut.</p>
+      <button type="button" class="btn-login" id="tgTestBtn" style="margin-top:12px;">Kirim Test Telegram</button>
+      <p class="login-error" id="tgTestMsg" style="color:var(--accent);"></p>
+    </div>
+
+    <button type="button" class="btn-login" id="saveSettingsBtn" style="margin: 8px 0 24px;">Simpan Semua Pengaturan</button>
+    <p class="login-error" id="settingsSaveMsg" style="color:var(--accent);"></p>
+
+    <div class="card">
+      <div class="card-head loose">
+        <h2>Riwayat Metrik (7 Hari)</h2>
+        <button type="button" class="btn-mini" id="histReload">Muat ulang</button>
+      </div>
+      <div class="grid grid-2">
+        <label class="field"><span>Jenis</span>
+          <select id="histType">
+            <option value="ont">Redaman ONT</option>
+            <option value="sfp">Redaman SFP</option>
+            <option value="ping">Packet Loss Ping</option>
+            <option value="pppoe">PPPoE Agregat</option>
+          </select>
+        </label>
+        <label class="field"><span>Perangkat / Target</span><select id="histKey"></select></label>
+        <label class="field"><span>Rentang</span>
+          <select id="histRange">
+            <option value="6">6 jam</option>
+            <option value="24" selected>24 jam</option>
+            <option value="72">3 hari</option>
+            <option value="168">7 hari</option>
+          </select>
+        </label>
+      </div>
+      <canvas id="histChart" height="240" style="width:100%;display:block;margin-top:8px;"></canvas>
+      <p class="muted" id="histMsg">Pilih perangkat untuk melihat riwayat.</p>
+    </div>
+  </section>
+
+  <!-- ROUTER TERSIMPAN -->
+  <section class="panel" data-admin-only id="panel-routers">
+    <div class="card-head loose">
+      <h2>Perangkat Mikrotik</h2>
+      <span class="muted">Router yang bisa dipilih saat login</span>
+    </div>
+
+    <div class="table-wrap">
+      <table class="table-stack">
+        <thead>
+          <tr>
+            <th>Label</th>
+            <th>Wilayah</th>
+            <th>Host</th>
+            <th>Port</th>
+            <th>SSL</th>
+            <th>ACS</th>
+            <th>Status</th>
+            <th>Aksi</th>
+          </tr>
+        </thead>
+        <tbody id="routersTableBody">
+          <tr><td colspan="8" class="muted">Memuat data…</td></tr>
+        </tbody>
+      </table>
+    </div>
+
+    <div class="card">
+      <div class="card-head"><h2 id="routerFormTitle">Tambah Router</h2></div>
+      <div class="grid grid-2">
+        <label class="field"><span>Label</span><input type="text" id="rtLabel" placeholder="Router Kantor" /></label>
+        <label class="field"><span>Wilayah</span><input type="text" id="rtRegion" placeholder="CIAWI" /></label>
+        <label class="field"><span>Host / IP</span><input type="text" id="rtHost" placeholder="192.168.88.1" /></label>
+        <label class="field"><span>Username</span><input type="text" id="rtUser" placeholder="admin" autocomplete="off" /></label>
+        <label class="field"><span>Password</span><input type="password" id="rtPassword" autocomplete="off" placeholder="" /></label>
+        <label class="field"><span>Port API</span><input type="number" id="rtPort" placeholder="8728" /></label>
+        <label class="field"><span>ACS NBI URL (opsional)</span><input type="text" id="rtAcsUrl" placeholder="http://127.0.0.1:7557" /></label>
+        <label class="field"><span>TTL PPPoE (opsional)</span><input type="text" id="rtTtl" placeholder="contoh: 32" maxlength="40" /></label>
+        <label class="field"><span>Portal Isolir (opsional)</span><input type="text" id="rtPortal" placeholder="http://portal.contoh.id/isolir" maxlength="240" /></label>
+      </div>
+      <label class="checkbox-field"><input type="checkbox" id="rtSsl" /><span>Gunakan API-SSL</span></label>
+      <label class="checkbox-field"><input type="checkbox" id="rtEnabled" checked /><span>Aktif — ikut billing &amp; sinkronisasi</span></label>
+      <div class="field-row" style="margin-top: 10px;">
+        <button type="button" class="btn-login" id="addRouterBtn" style="flex:1;">Tambah Router</button>
+        <button type="button" class="btn-collapse" id="cancelEditRouterBtn" hidden style="flex:0 0 auto;">Batal</button>
+      </div>
+      <p class="login-error" id="addRouterMsg" style="color:var(--accent);"></p>
+    </div>
+
+    <p class="muted">
+      Catatan keamanan: password router disimpan di <code>data/routers.json</code> di server (mirip
+      <code>data/settings.json</code>), bukan dienkripsi. Jangan expose folder <code>data/</code> ke publik,
+      dan batasi akses server ke orang yang terpercaya saja.
+    </p>
+  </section>
+
+  <!-- AKUN WEB -->
+  <section class="panel" id="panel-account">
+    <div class="card-head loose">
+      <h2>Akun Web</h2>
+      <span class="muted">Login dashboard Pulse — bukan kredensial MikroTik</span>
+    </div>
+
+    <div class="card">
+      <div class="card-head"><h2>Ganti Password Saya</h2></div>
+      <div class="grid grid-2">
+        <label class="field"><span>Password Saat Ini</span><input type="password" id="cpCurrent" autocomplete="current-password" /></label>
+        <label class="field"><span>Password Baru (min. 6 karakter)</span><input type="password" id="cpNew" autocomplete="new-password" minlength="6" /></label>
+      </div>
+      <button type="button" class="btn-login" id="changePasswordBtn" style="margin-top: 10px;">Ganti Password</button>
+      <p class="login-error" id="changePasswordMsg" style="color:var(--accent);"></p>
+    </div>
+
+    <div class="card">
+      <div class="card-head">
+        <h2>Keamanan Akun</h2>
+        <span class="muted" id="sec2faStatus">Memuat status…</span>
+      </div>
+      <div class="grid grid-2" id="sec2faEnableBox" hidden>
+        <label class="field"><span>Secret (masukkan manual ke aplikasi authenticator)</span><input type="text" id="sec2faSecret" readonly autocomplete="off" /></label>
+        <label class="field"><span>Kode 6 digit dari authenticator</span><input type="text" id="sec2faCode" inputmode="numeric" maxlength="6" autocomplete="one-time-code" placeholder="123456" /></label>
+      </div>
+      <p class="muted" id="sec2faHint" style="margin:8px 0 0;"></p>
+      <div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:10px;">
+        <button type="button" class="btn-login" id="sec2faStartBtn">Aktifkan 2FA</button>
+        <button type="button" class="btn-login" id="sec2faConfirmBtn" hidden>Konfirmasi &amp; Aktifkan</button>
+        <button type="button" class="btn-login" id="sec2faDisableBtn" hidden>Nonaktifkan 2FA</button>
+        <button type="button" class="btn-login" id="revokeOthersBtn">Cabut Sesi Lain</button>
+        <button type="button" class="btn-login" id="revokeAllBtn" style="background:var(--danger);">Keluar dari Semua Perangkat</button>
+      </div>
+      <p class="login-error" id="secMsg" style="color:var(--accent);"></p>
+    </div>
+
+    <div data-admin-only>
+    <div class="card-head loose">
+      <h2>Daftar Akun</h2>
+      <span class="muted">Admin: akses penuh · Operator: hanya wilayahnya</span>
+    </div>
+    <div class="table-wrap">
+      <table class="table-stack">
+        <thead>
+          <tr><th>Username</th><th>Email</th><th>WhatsApp</th><th>Peran</th><th>Wilayah</th><th>Dibuat</th><th>Aksi</th></tr>
+        </thead>
+        <tbody id="usersTableBody">
+          <tr><td colspan="7" class="muted">Memuat data…</td></tr>
+        </tbody>
+      </table>
+    </div>
+
+    <div class="card">
+      <div class="card-head"><h2>Tambah Akun Baru</h2></div>
+      <div class="grid grid-2">
+        <label class="field"><span>Username</span><input type="text" id="newUserUsername" autocomplete="off" /></label>
+        <label class="field"><span>Password (min. 6 karakter)</span><input type="password" id="newUserPassword" autocomplete="new-password" minlength="6" /></label>
+        <label class="field"><span>Email</span><input type="email" id="newUserEmail" placeholder="nama@contoh.com" autocomplete="off" /></label>
+        <label class="field"><span>Nomor WhatsApp</span><input type="tel" id="newUserPhone" placeholder="08123456789" autocomplete="off" inputmode="tel" /></label>
+        <label class="field"><span>Peran</span>
+          <select id="newUserRole"><option value="operator">Operator wilayah</option><option value="regadmin">Admin wilayah</option><option value="admin">Admin (semua wilayah)</option></select>
+        </label>
+        <label class="field" id="newUserRegionsField"><span>Wilayah (pisahkan koma)</span><input type="text" id="newUserRegions" placeholder="CIAWI, Sindangagung" autocomplete="off" /></label>
+      </div>
+      <button type="button" class="btn-login" id="addUserBtn" style="margin-top: 10px;">Tambah Akun</button>
+      <p class="login-error" id="addUserMsg" style="color:var(--accent);"></p>
+    </div>
+    </div>
+  </section>
+
+</main>
+
+<footer>
+  <span>Pulse Monitor v4.3</span>
+  <span id="footTarget">—</span>
+</footer>
+
+</div><!-- /#app -->
+
+<script src="safe.js?v=1"></script>
+<script src="app.js?v=15"></script>
+<script src="mobile.js?v=15"></script>
+<script src="customers.js?v=13"></script>
+<script src="ui.js?v=12"></script>
+<script src="modules.js?v=21"></script>
+<script src="finance.js?v=13"></script>
+<script src="invoice.js?v=18"></script>
+<script src="license-banner.js?v=1"></script>
+<script src="appsettings.js?v=2"></script>
+<script src="catalog.js?v=5"></script>
+<script src="acs.js?v=1"></script>
+<script src="history.js?v=1"></script>
+<script src="olt.js?v=1"></script>
+  <script src="ops.js?v=5"></script>
+</body>
+</html>

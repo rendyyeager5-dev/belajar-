@@ -1,0 +1,395 @@
+/* Katalog Paket Internet: kartu paket dikelompokkan per Wilayah, filter, modal Informasi, form Tambah/Edit.
+   Memakai helper dari modules.js lewat window.PulseMod. API: /api/catalog (lihat catalog.js di server). */
+(function () {
+  const UNIT_NAME = { k: 'Kbps', M: 'Mbps', G: 'Gbps' };
+  const S = { list: [], regions: [], usage: null, usageErr: [], q: '', status: '', region: '', sel: new Set(), loaded: false, busy: false };
+  let M = null; let root = null;
+
+  const esc = (s) => String(s == null ? '' : s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+  const norm = (x) => String(x || '').trim().toLowerCase();
+  const sp = (o) => (o ? `${o.v} ${UNIT_NAME[o.u] || o.u}` : '—');
+  const ic = (n, s, c) => M.ic(n, s, c);
+
+  function mount(el, helpers) { M = helpers; root = el; build(); }
+  async function show() { if (!root) return; await load(); }
+
+  // ---------- Kerangka ----------
+  function build() {
+    root.innerHTML = `
+      <div class="pkc-head">
+        <div class="pkc-title"><h2>Paket Internet</h2><span class="pkc-cnt" id="pkcTotal"></span><span class="pkc-cnt on" id="pkcActive"></span></div>
+        <div class="pkc-btns">
+          <button type="button" class="pkc-btn warn" id="pkcInfo">${ic('info', 16)}Informasi</button>
+          <a class="pkc-btn" href="/paket" target="_blank" rel="noopener" style="text-decoration:none" title="Buka halaman paket publik">${ic('pin', 16)}Halaman Publik</a>
+          <button type="button" class="pkc-btn" id="pkcRefresh">${ic('refresh', 16)}Refresh</button>
+          <button type="button" class="pkc-btn" id="pkcImport">${ic('database', 16)}Impor dari Router</button>
+          <button type="button" class="pkc-btn dark" id="pkcAdd">${ic('plus', 16)}Tambah</button>
+        </div>
+      </div>
+      <p class="mod-msg" id="pkcMsg"></p>
+      <div class="pkc-filters">
+        <label class="ui-in pkc-search">${ic('search', 17)}<input type="search" id="pkcQ" placeholder="Cari nama paket…" autocomplete="off"/></label>
+        <select id="pkcStatus" aria-label="Status"><option value="">Semua Status</option><option value="on">Aktif</option><option value="off">Nonaktif</option></select>
+        <select id="pkcRegion" aria-label="Wilayah"><option value="">Semua Wilayah</option></select>
+        <button type="button" class="ui-link" id="pkcReset">Reset Filter</button>
+      </div>
+      <div class="pkc-bulk" id="pkcBulk" hidden>
+        <span class="pkc-bulk-n" id="pkcBulkN"></span>
+        <button type="button" class="pkc-btn" id="pkcBulkAll">Pilih semua hasil</button>
+        <button type="button" class="pkc-btn" id="pkcBulkClear">Batal pilih</button>
+        <button type="button" class="pkc-btn dark" id="pkcBulkDel">Hapus terpilih</button>
+      </div>
+      <div id="pkcBody"></div>`;
+    const $ = (s) => root.querySelector(s);
+    $('#pkcInfo').onclick = openInfo;
+    $('#pkcRefresh').onclick = () => load(true);
+    $('#pkcAdd').onclick = () => openForm(null);
+    $('#pkcImport').onclick = openImport;
+    $('#pkcQ').addEventListener('input', (e) => { S.q = norm(e.target.value); render(); });
+    $('#pkcStatus').addEventListener('change', (e) => { S.status = e.target.value; render(); });
+    $('#pkcRegion').addEventListener('change', (e) => { S.region = e.target.value; render(); });
+    $('#pkcReset').onclick = () => {
+      S.q = ''; S.status = ''; S.region = '';
+      $('#pkcQ').value = ''; $('#pkcStatus').value = ''; $('#pkcRegion').value = ''; render();
+    };
+    $('#pkcBulkAll').onclick = () => { filtered().forEach((p) => S.sel.add(p.id)); render(); };
+    $('#pkcBulkClear').onclick = () => { S.sel.clear(); render(); };
+    $('#pkcBulkDel').onclick = removeSelected;
+    $('#pkcBody').addEventListener('change', (e) => {
+      const c = e.target.closest('[data-pkc-sel]'); if (!c) return;
+      if (c.checked) S.sel.add(c.dataset.pkcSel); else S.sel.delete(c.dataset.pkcSel);
+      paintBulk();
+      const cardEl = c.closest('.pkc-card'); if (cardEl) cardEl.classList.toggle('sel', c.checked);
+    });
+    $('#pkcBody').addEventListener('click', (e) => {
+      const ed = e.target.closest('[data-pkc-edit]'); const del = e.target.closest('[data-pkc-del]');
+      if (ed) { const p = S.list.find((x) => x.id === ed.dataset.pkcEdit); if (p) openForm(p); }
+      if (del) { const p = S.list.find((x) => x.id === del.dataset.pkcDel); if (p) removePkg(p); }
+    });
+  }
+
+  const flash = (ok, t) => { const el = root.querySelector('#pkcMsg'); M.msg(el, ok, t); };
+
+  async function load(fresh) {
+    if (S.busy) return; S.busy = true;
+    const body = root.querySelector('#pkcBody');
+    if (!S.loaded) body.innerHTML = '<p class="mod-note">Memuat paket…</p>';
+    const d = await M.j('/api/catalog');
+    S.busy = false;
+    if (!d.ok) { body.innerHTML = ''; flash(false, d.error || 'Gagal memuat paket.'); return; }
+    S.list = d.data || []; S.regions = d.regions || []; S.loaded = true;
+    S.sel = new Set([...S.sel].filter((id) => S.list.some((p) => p.id === id)));
+    const sel = root.querySelector('#pkcRegion'); const cur = S.region;
+    sel.innerHTML = '<option value="">Semua Wilayah</option>' + S.regions.map((r) => `<option value="${esc(r.name)}">${esc(r.name)}</option>`).join('');
+    sel.value = cur;
+    if (fresh) flash(true, '');
+    render();
+    loadUsage(!!fresh);
+  }
+  async function loadUsage(fresh) {
+    const d = await M.j('/api/catalog/usage' + (fresh ? '?fresh=1' : ''));
+    if (!d.ok) { S.usage = null; S.usageErr = [d.error || 'gagal']; } else { S.usage = d.usage || {}; S.usageErr = d.errors || []; }
+    paintUsage();
+  }
+  function usageOf(p) {
+    if (!S.usage) return null;
+    const g = S.usage[norm(p.region)]; if (!g) return null;
+    return g[p.profileName] || 0;
+  }
+  function paintUsage() {
+    root.querySelectorAll('[data-pkc-users]').forEach((el) => {
+      const p = S.list.find((x) => x.id === el.dataset.pkcUsers); if (!p) return;
+      const n = usageOf(p);
+      el.querySelector('b').textContent = S.usage == null ? '—' : (n == null ? '—' : n);
+    });
+    if (S.usageErr.length) flash(false, 'Sebagian jumlah pelanggan gagal dibaca: ' + S.usageErr.join('; '));
+  }
+
+  // ---------- Daftar ----------
+  function filtered() {
+    return S.list.filter((p) => {
+      if (S.q && !(norm(p.name) + ' ' + norm(p.profileName)).includes(S.q)) return false;
+      if (S.status === 'on' && p.active === false) return false;
+      if (S.status === 'off' && p.active !== false) return false;
+      if (S.region && norm(p.region) !== norm(S.region)) return false;
+      return true;
+    });
+  }
+  const priceTxt = (n) => (Number(n) > 0 ? M.rp(n) : 'Gratis');
+
+  function card(p) {
+    const off = p.active === false;
+    const b = p.burst;
+    const burstTip = p.speedType === 'burst' && b ? `Burst ${sp(b.down)} / ${sp(b.up)}, threshold ${sp(b.thrDown)} / ${sp(b.thrUp)}, ${b.time} dtk` : '';
+    const sel = S.sel.has(p.id);
+    return `<article class="pkc-card${off ? ' is-off' : ''}${sel ? ' sel' : ''}">
+      <div class="pkc-top">
+        <label class="pkc-selbox" title="Pilih ${esc(p.name)}"><input type="checkbox" data-pkc-sel="${esc(p.id)}" ${sel ? 'checked' : ''}/></label>
+        <h4 title="${esc(p.name)}">${esc(p.name)}</h4>
+        <div class="pkc-badges">
+          <span class="pkc-bd ${off ? 'gray' : 'green'}">${off ? 'Nonaktif' : 'Aktif'}</span>
+          <span class="pkc-bd ${p.speedType === 'burst' ? 'amber' : 'blue'}" ${burstTip ? `title="${esc(burstTip)}"` : ''}>${ic(p.speedType === 'burst' ? 'zap' : 'wifi', 11)}${p.speedType === 'burst' ? 'Burst' : 'Fix'}</span>
+          ${p.showUpgrade ? '<span class="pkc-bd green-s">Tampil Upgrade</span>' : ''}
+          ${p.public === false ? '<span class="pkc-bd gray">Tidak di portal</span>' : ''}
+          ${Number(p.tax) > 0 ? `<span class="pkc-bd blue">PPN ${esc(p.tax)}%</span>` : ''}
+          ${p.selfChange ? '<span class="pkc-bd green-s">Pindah sendiri</span>' : ''}
+          ${p.legacy ? '<span class="pkc-bd gray">Legacy</span>' : ''}
+        </div>
+      </div>
+      <div class="pkc-prof">Profile Name: <b>${esc(p.profileName)}</b></div>
+      ${p.description ? `<div class="pkc-prof" title="${esc(p.description)}">${esc(p.description)}</div>` : ''}
+      <div class="pkc-users" data-pkc-users="${esc(p.id)}">${ic('users', 14)}<b>…</b></div>
+      <div class="pkc-speed"><span>${ic('down', 13)}${esc(sp(p.down))}</span><span>${ic('up', 13)}${esc(sp(p.up))}</span></div>
+      <div class="pkc-prov">Harga Provider: <b>${esc(priceTxt(p.providerPrice))}</b>${p.providerPrice > 0 ? ' <small>/bln</small>' : ''}</div>
+      <div class="pkc-foot">
+        <div class="pkc-price"><b>${esc(priceTxt(p.price))}</b>${p.price > 0 ? ' <small>/bln</small>' : ' <small>/bln</small>'}</div>
+        <div class="pkc-act">
+          <button type="button" class="pkc-ib" data-pkc-edit="${esc(p.id)}" aria-label="Edit ${esc(p.name)}" title="Edit">${ic('edit', 15)}</button>
+          <button type="button" class="pkc-ib del" data-pkc-del="${esc(p.id)}" aria-label="Hapus ${esc(p.name)}" title="Hapus">${ic('trash', 15)}</button>
+        </div>
+      </div>
+    </article>`;
+  }
+
+  function render() {
+    const list = filtered();
+    root.querySelector('#pkcTotal').textContent = `${S.list.length} total`;
+    root.querySelector('#pkcActive').innerHTML = `${ic('checkCircle', 13)}${S.list.filter((p) => p.active !== false).length} aktif`;
+    const body = root.querySelector('#pkcBody');
+    if (!list.length) {
+      body.innerHTML = `<div class="pk-empty">${ic('package', 34)}<div>${S.list.length ? 'Tidak ada paket yang cocok dengan filter.' : (S.regions.length ? 'Belum ada paket. Tekan Tambah untuk membuat yang pertama, atau Impor dari Router untuk memakai PPP profile yang sudah ada.' : 'Belum ada wilayah. Buat wilayah dulu di menu Wilayah.')}</div></div>`;
+      return;
+    }
+    const groups = new Map();
+    list.forEach((p) => { const k = norm(p.region); if (!groups.has(k)) groups.set(k, { name: p.region, items: [] }); groups.get(k).items.push(p); });
+    const html = [...groups.values()].sort((a, b) => a.name.localeCompare(b.name, undefined, { numeric: true })).map((g) => {
+      g.items.sort((a, b) => a.name.localeCompare(b.name, undefined, { numeric: true }));
+      const act = g.items.filter((p) => p.active !== false).length;
+      return `<section class="pkc-group">
+        <header><h3>${ic('pin', 17)}${esc(g.name)}</h3><span class="pkc-chip">${g.items.length} Paket</span><span class="pkc-gact">${ic('checkCircle', 13)}${act} aktif</span></header>
+        <div class="pkc-grid">${g.items.map(card).join('')}</div></section>`;
+    }).join('');
+    body.innerHTML = html;
+    paintUsage();
+    paintBulk();
+  }
+
+  function paintBulk() {
+    const bar = root.querySelector('#pkcBulk'); if (!bar) return;
+    const n = S.sel.size;
+    bar.hidden = n === 0;
+    const cnt = root.querySelector('#pkcBulkN');
+    if (cnt) cnt.textContent = `${n} paket dipilih`;
+  }
+
+  async function removeSelected() {
+    const ids = [...S.sel];
+    if (!ids.length) return flash(false, 'Belum ada paket yang dipilih.');
+    if (!confirm(`Hapus ${ids.length} paket terpilih dari katalog?\n\nProfile PPPoE di MikroTik, harga, dan pelanggan yang memakainya TIDAK ikut dihapus.`)) return;
+    const d = await M.j('/api/catalog/bulk-delete', 'POST', { ids });
+    if (!d.ok) return flash(false, d.error || 'Gagal menghapus paket.');
+    S.sel.clear();
+    const extra = d.skipped && d.skipped.length ? ` ${d.skipped.length} dilewati.` : '';
+    flash(true, `${d.removed} paket dihapus dari katalog.${extra}`);
+    load();
+  }
+
+  async function removePkg(p) {
+    if (!confirm(`Hapus paket "${p.name}" dari katalog?\n\nProfile "${p.profileName}" di MikroTik, harga, dan pelanggan yang memakainya TIDAK ikut dihapus.`)) return;
+    const d = await M.j('/api/catalog/' + encodeURIComponent(p.id), 'DELETE');
+    if (!d.ok) return flash(false, d.error || 'Gagal menghapus paket.');
+    flash(true, `Paket ${p.name} dihapus dari katalog.`);
+    load();
+  }
+
+  // ---------- Modal Informasi ----------
+  function openInfo() {
+    const li = (t) => `<li>${ic('checkCircle', 15)}<span>${t}</span></li>`;
+    M.modal('Konfigurasi Wilayah Paket Internet', `
+      <p class="pkc-sub">Panduan pemilihan wilayah untuk paket internet</p>
+      <div class="pkc-note blue"><span class="pkc-ni">${ic('pin', 18)}</span><div><b>Pemilihan Wilayah</b><p>Setiap paket internet wajib ditetapkan ke wilayah spesifik agar pengelolaan terstruktur. Pengaitan wilayah memungkinkan pemisahan data keuangan, tagihan, dan operasional berdasarkan area geografis.</p></div></div>
+      <div class="pkc-note amber"><span class="pkc-ni">${ic('alert', 18)}</span><div><b>Keuntungan Operasional</b><p>Konfigurasi wilayah yang tepat memberikan manfaat signifikan:</p><ul>${li('Pelaporan keuangan terpisah antar wilayah')}${li('Evaluasi performa bisnis berdasarkan wilayah')}${li('Pembagian tanggung jawab pengelolaan yang jelas')}${li('Analisis pendapatan per area yang akurat')}</ul></div></div>
+      <div class="pkc-note green"><span class="pkc-ni">${ic('info', 18)}</span><div><b>Best Practice</b><p>Pastikan wilayah yang dipilih sudah aktif dan memiliki konfigurasi yang lengkap (minimal satu router) sebelum menambahkan paket internet.</p></div></div>
+      <div class="pkc-note gray"><span class="pkc-ni">${ic('router', 18)}</span><div><b>Cara kerja di Pulse</b><p>Saat paket disimpan, PPP profile dengan <i>Profile Name</i> yang sama dibuat di semua router milik wilayah itu (profile yang sudah ada tidak ditimpa, kecuali kecepatannya Anda ubah). Harga pelanggan dipakai invoice, auto invoice, prorata, dan broadcast. Menghapus paket hanya menghapus dari katalog, bukan dari MikroTik.</p></div></div>`,
+    [{ text: 'Mengerti', primary: true, onClick: (c) => c.close() }], { icon: 'pin' });
+  }
+
+  // ---------- Impor ----------
+  function openImport() {
+    if (!S.regions.length) return flash(false, 'Belum ada wilayah yang bisa Anda kelola.');
+    const pre = S.region || (S.regions.length === 1 ? S.regions[0].name : '');
+    const m = M.modal('Impor dari Router', `
+      <p class="pkc-sub">Membaca PPP profile dari semua router di wilayah yang dipilih, lalu menambahkannya ke katalog. Profile yang sudah ada di katalog dilewati dan tidak ada yang diubah di router.</p>
+      <label class="ui-f"><span class="ui-fl">Wilayah</span><select id="pkcImpRegion"><option value="">— pilih wilayah —</option>${S.regions.map((r) => `<option value="${esc(r.name)}" ${r.name === pre ? 'selected' : ''}>${esc(r.name)} (${r.routers} router)</option>`).join('')}</select></label>
+      <p class="ui-hint" style="margin-top:10px">Paket hasil impor memakai harga yang sudah tersimpan (harga wilayah/umum). Harga Provider diisi sama dengan harga paket, silakan sesuaikan lewat Edit. Aturan jatuh tempo mengikuti perilaku saat ini (tanggal tetap, bergeser bila telat bayar).</p>
+      <p class="ui-msg" id="pkcImpErr"></p>`,
+    [{ text: 'Batal', onClick: (c) => c.close() }, { text: 'Impor', icon: 'database', primary: true, onClick: async (c) => {
+      const err = m.ov.querySelector('#pkcImpErr'); err.className = 'ui-msg';
+      const region = m.ov.querySelector('#pkcImpRegion').value;
+      if (!region) { err.className = 'ui-msg err'; err.textContent = 'Pilih wilayah dulu.'; return; }
+      c.btn.disabled = true; c.btn.textContent = 'Mengimpor…';
+      const d = await M.j('/api/catalog/import', 'POST', { region });
+      if (!d.ok) { c.btn.disabled = false; c.btn.textContent = 'Impor'; err.className = 'ui-msg err'; err.textContent = d.error || 'Gagal mengimpor.'; return; }
+      c.close();
+      const extra = [d.skipped.length ? `${d.skipped.length} dilewati: ${d.skipped.slice(0, 5).join(', ')}${d.skipped.length > 5 ? '…' : ''}` : '', d.errors.length ? 'Router gagal dibaca: ' + d.errors.join('; ') : ''].filter(Boolean).join(' · ');
+      flash(!d.errors.length, `${d.added.length} paket diimpor ke wilayah ${region}.${extra ? ' ' + extra : ''}`);
+      load(true);
+    } }], { icon: 'database' });
+  }
+
+  // ---------- Form Tambah / Edit ----------
+  function openForm(p) {
+    const edit = !!p;
+    const cur = p || {};
+    const rawRegions = S.regions;
+    if (!rawRegions.length) return flash(false, 'Belum ada wilayah yang bisa Anda kelola. Buat wilayah dulu.');
+    const st = { type: cur.speedType || 'fix', period: cur.period || 'fix', profileTouched: edit && !cur.useProfileName };
+    const unitSel = (id, u) => `<select id="${id}" data-native class="pkc-unit">${['k', 'M', 'G'].map((x) => `<option value="${x}" ${x === u ? 'selected' : ''}>${UNIT_NAME[x]}</option>`).join('')}</select>`;
+    const rate = (id, label, icon, o, defU) => `<div class="pkc-rate"><span class="ui-fl pkc-rl">${ic(icon, 14)}${label}</span><div class="pkc-rrow"><span class="ui-in"><input id="${id}" type="number" min="0" step="any" inputmode="decimal" placeholder="10" value="${o ? esc(o.v) : ''}"/></span>${unitSel(id + 'U', o ? o.u : defU)}</div></div>`;
+    const chk = (id, label, hint, on, extra) => `<div class="pkc-chk"><label><input type="checkbox" id="${id}" ${on ? 'checked' : ''} ${extra || ''}/><span>${label}</span></label>${hint ? `<p class="ui-hint">${hint}</p>` : ''}</div>`;
+    const b = cur.burst || {};
+    const m = M.modal(edit ? 'Edit Paket Internet' : 'Tambah Paket Internet', `
+      <p class="pkc-sub" style="margin-top:-4px">${edit ? 'Ubah pengaturan paket internet' : 'Buat paket internet baru untuk pelanggan'}</p>
+      <div class="pkc-form">
+        <label class="ui-f"><span class="ui-fl">Nama Paket <b class="req">*</b></span><span class="ui-in"><input id="pkcName" type="text" maxlength="64" value="${esc(cur.name || '')}" placeholder="Contoh: Basic 10 Mbps" autocomplete="off"/></span></label>
+        <label class="ui-f"><span class="ui-fl">Deskripsi</span><span class="ui-in"><input id="pkcDesc" type="text" maxlength="240" value="${esc(cur.description || '')}" placeholder="Contoh: Internet rumah 10 Mbps tanpa FUP" autocomplete="off"/></span></label>
+        <label class="ui-f"><span class="ui-fl">Tipe Kecepatan <b class="req">*</b></span>
+          <select id="pkcType" data-native class="pkc-sel"><option value="fix" ${st.type === 'fix' ? 'selected' : ''}>Fix Speed (Kecepatan Tetap)</option><option value="burst" ${st.type === 'burst' ? 'selected' : ''}>Burst Speed (Kecepatan Burst)</option></select>
+          <div class="pkc-hintbox" id="pkcTypeHint"></div></label>
+        <div class="pkc-box blue" id="pkcSpeedBox">
+          <div class="pkc-boxh" id="pkcSpeedTitle"></div>
+          <div class="pkc-two">${rate('pkcDown', 'Download', 'down', cur.down, 'M')}${rate('pkcUp', 'Upload', 'up', cur.up, 'M')}</div>
+          <div id="pkcBurstBox" hidden>
+            <div class="pkc-boxh sub">Burst limit <small>kecepatan puncak sementara</small></div>
+            <div class="pkc-two">${rate('pkcBDown', 'Burst Download', 'down', b.down, 'M')}${rate('pkcBUp', 'Burst Upload', 'up', b.up, 'M')}</div>
+            <div class="pkc-boxh sub">Burst threshold <small>batas rata-rata sebelum burst berhenti</small></div>
+            <div class="pkc-two">${rate('pkcTDown', 'Threshold Download', 'down', b.thrDown, 'M')}${rate('pkcTUp', 'Threshold Upload', 'up', b.thrUp, 'M')}</div>
+            <label class="ui-f" style="margin-top:10px"><span class="ui-fl">Burst time <em>detik</em></span><span class="ui-in"><input id="pkcBTime" type="number" min="1" max="3600" step="1" inputmode="numeric" placeholder="10" value="${esc(b.time || '')}"/></span></label>
+          </div>
+          <div class="pkc-prev"><span>Rate-limit ke MikroTik</span><code id="pkcPrev"></code></div>
+        </div>
+        <label class="ui-f"><span class="ui-fl">Periode Aktif</span>
+          <select id="pkcPeriod" data-native class="pkc-sel"><option value="fix" ${st.period === 'fix' ? 'selected' : ''}>Fix (Jatuh Tempo Tetap)</option><option value="active" ${st.period === 'active' ? 'selected' : ''}>Masa Aktif (Dihitung dari Hari Pembayaran)</option></select></label>
+        <div class="pkc-box blue" id="pkcShiftBox">${chk('pkcShift', 'Geser Jatuh Tempo Otomatis Saat Telat Bayar', 'Jika diaktifkan, ketika pelanggan telat bayar, maka tanggal jatuh tempo bulan berikutnya akan bergeser mengikuti tanggal pembayaran. Jika tidak diaktifkan, jatuh tempo tetap pada tanggal yang sama setiap bulan.', cur.shiftDue)}</div>
+        <p class="ui-hint"><b>Fix:</b> Jatuh tempo tetap di tanggal yang sama setiap bulan. <b>Masa Aktif:</b> Dihitung dari hari pembayaran.</p>
+        ${chk('pkcUseProf', 'Gunakan Profile Name', 'Centang untuk mengisi sendiri nama PPP profile di MikroTik. Jika tidak dicentang, nama profile dibuat otomatis dari kecepatan.', cur.useProfileName)}
+        <label class="ui-f" id="pkcProfWrap"><span class="ui-fl">Profile Name di MikroTik</span><span class="ui-in"><input id="pkcProf" type="text" maxlength="64" value="${esc(cur.profileName || '')}" placeholder="Contoh: 10Mbps" autocomplete="off"/></span>
+          <span class="ui-hint">Isi nama PPP profile yang sudah ada di MikroTik bila ingin memakainya (tidak ditimpa), atau nama baru untuk dibuat otomatis.</span></label>
+        ${chk('pkcUpg', 'Tampilkan di Halaman Upgrade Aplikasi Pelanggan', 'Paket akan ditampilkan di halaman upgrade aplikasi pelanggan.', cur.showUpgrade)}
+        ${chk('pkcLegacy', 'Paket Legacy', 'Tandai jika paket ini merupakan paket lama (legacy).', cur.legacy)}
+        ${chk('pkcActive', 'Paket Aktif', 'Paket nonaktif tetap tersimpan tetapi ditandai Nonaktif di katalog.', edit ? cur.active !== false : true)}
+        ${chk('pkcPublic', 'Tampilkan di portal pelanggan', 'Paket muncul di halaman paket aplikasi pelanggan.', cur.public !== false)}
+        ${chk('pkcSelf', 'Pelanggan boleh pindah ke paket ini', 'Izinkan pelanggan memilih paket ini sendiri dari portal.', cur.selfChange)}
+        <div class="pkc-two">
+          <label class="ui-f"><span class="ui-fl">PPN <em>%</em></span><span class="ui-in"><input id="pkcTax" type="number" min="0" max="100" step="any" inputmode="decimal" value="${esc(cur.tax || 0)}" placeholder="0"/></span><span class="ui-hint">Informasi pajak di katalog. Tidak mengubah nominal invoice yang sudah berjalan.</span></label>
+          <label class="ui-f"><span class="ui-fl">Fee PIC per perpanjangan</span><span class="ui-in"><input id="pkcPic" type="text" inputmode="numeric" value="${esc(cur.picFee || 0)}" placeholder="0"/></span><span class="ui-hint">Komisi petugas/agen saat perpanjangan.</span></label>
+        </div>
+        ${chk('pkcBhp', 'BHP / USO aktif', 'Tandai paket yang dikenakan BHP/USO sesuai pengaturan pajak aplikasi.', cur.bhp)}
+        <div class="pkc-two">
+          <label class="ui-f"><span class="ui-fl">Harga Provider <b class="req">*</b></span><span class="ui-in"><input id="pkcProv" type="text" inputmode="numeric" placeholder="Contoh: 120000" value="${edit ? esc(cur.providerPrice) : ''}"/></span><span class="ui-hint">Harga yang dikenakan kepada reseller saat acc tagihan.</span></label>
+          <label class="ui-f"><span class="ui-fl">Harga Reseller <b class="req">*</b></span><span class="ui-in"><input id="pkcPrice" type="text" inputmode="numeric" placeholder="Contoh: 150000" value="${edit ? esc(cur.price) : ''}"/></span><span class="ui-hint">Harga untuk pelanggan (dipakai invoice). Isi 0 untuk paket gratis.</span></label>
+        </div>
+        <label class="ui-f"><span class="ui-fl">Wilayah <b class="req">*</b></span>
+          <select id="pkcReg" ${edit ? 'disabled' : ''}><option value="">— pilih wilayah —</option>${rawRegions.map((r) => `<option value="${esc(r.name)}" data-icon="pin" data-sub="${r.routers} router" ${norm(r.name) === norm(cur.region || S.region || (rawRegions.length === 1 ? rawRegions[0].name : '')) ? 'selected' : ''}>${esc(r.name)}</option>`).join('')}</select>
+          <span class="ui-hint">${edit ? 'Wilayah paket tidak bisa dipindah.' : 'Pilih wilayah untuk paket ini (wajib).'}</span></label>
+        <details class="pkc-adv" ${cur.local || cur.pool || cur.ranges || cur.queueType || cur.insertQueue ? 'open' : ''}><summary>Pengaturan lanjutan MikroTik (opsional)</summary>
+          <p class="ui-hint">Dipakai saat PPP profile baru dibuat di router. Profile yang sudah ada tidak diubah.</p>
+          <div class="pkc-two">
+            <label class="ui-f"><span class="ui-fl">Local address</span><span class="ui-in"><input id="pkcLocal" type="text" value="${esc(cur.local || '')}" placeholder="10.10.0.1" autocomplete="off"/></span></label>
+            <label class="ui-f"><span class="ui-fl">IP Pool</span><span class="ui-in"><input id="pkcPool" type="text" value="${esc(cur.pool || '')}" placeholder="nama pool" autocomplete="off"/></span></label>
+          </div>
+          <label class="ui-f" style="margin-top:10px"><span class="ui-fl">Range IP <em>opsional, bila tidak memakai pool</em></span><span class="ui-in"><input id="pkcRanges" type="text" value="${esc(cur.ranges || '')}" placeholder="10.20.0.10-10.20.0.200" autocomplete="off"/></span></label>
+          <label class="ui-f" style="margin-top:10px"><span class="ui-fl">Queue Type</span><span class="ui-in"><input id="pkcQT" type="text" value="${esc(cur.queueType || '')}" placeholder="default / SFQ" autocomplete="off"/></span><span class="ui-hint">Parent queue mengikuti pengaturan PPP profile yang sudah ada di router.</span></label>
+          <label class="ui-f" style="margin-top:10px"><span class="ui-fl">Insert Queue Before</span><span class="ui-in"><input id="pkcIQ" type="text" value="${esc(cur.insertQueue || '')}" placeholder="bottom / nama queue" autocomplete="off"/></span><span class="ui-hint">Disimpan untuk konfigurasi queue; tidak mengubah profile yang sudah ada.</span></label>
+        </details>
+      </div>
+      <p class="ui-msg" id="pkcErr"></p>`,
+    [{ text: 'Batal', onClick: (c) => c.close() }, { text: edit ? 'Simpan' : 'Tambah', icon: edit ? 'save' : 'plus', primary: true, onClick: (c) => save(c) }], { icon: edit ? 'edit' : 'plus', full: true });
+
+    // PC: isi penuh area konten (sidebar & header tetap terlihat). Ukuran diukur dari elemen yang tampil.
+    const fitFull = () => {
+      let l = 0, t = 0;
+      if (window.innerWidth >= 900) {
+        const vis = (el) => { if (!el) return null; const cs = getComputedStyle(el); if (cs.display === 'none' || cs.visibility === 'hidden') return null; const r = el.getBoundingClientRect(); return r.width > 0 && r.height > 0 ? r : null; };
+        const side = vis(document.querySelector('#mDrawer')) || vis(document.querySelector('aside')) || vis(document.querySelector('.sidebar'));
+        if (side && side.left <= 1 && side.right > 0 && side.right < window.innerWidth * 0.5) l = Math.round(side.right);
+        const top = vis(document.querySelector('.topbar')) || vis(document.querySelector('header.m-top'));
+        if (top && top.top <= 1) t = Math.round(top.bottom);
+      }
+      m.ov.style.setProperty('--pkc-l', l + 'px'); m.ov.style.setProperty('--pkc-t', t + 'px');
+    };
+    fitFull();
+    const onResize = () => { if (!m.ov.isConnected) return window.removeEventListener('resize', onResize); fitFull(); };
+    window.addEventListener('resize', onResize);
+
+    const q = (s) => m.ov.querySelector(s);
+    const val = (id) => q('#' + id).value.trim();
+    const num = (id) => { const v = val(id); return v === '' ? null : Number(v); };
+    const rateOf = (id) => { const v = num(id); return v ? { v, u: q('#' + id + 'U').value } : null; };
+
+    function autoProf() {
+      const d = rateOf('pkcDown'), u = rateOf('pkcUp'); if (!d || !u) return '';
+      const n = (o) => `${o.v}${UNIT_NAME[o.u]}`;
+      return (d.v === u.v && d.u === u.u ? n(d) : `${n(d)}-${n(u)}`) + (q('#pkcType').value === 'burst' ? '-Burst' : '');
+    }
+    function rateText() {
+      const d = rateOf('pkcDown'), u = rateOf('pkcUp'); if (!d || !u) return 'belum lengkap';
+      let s = `${u.v}${u.u}/${d.v}${d.u}`;
+      if (q('#pkcType').value === 'burst') {
+        const bd = rateOf('pkcBDown'), bu = rateOf('pkcBUp'), td = rateOf('pkcTDown'), tu = rateOf('pkcTUp'), t = num('pkcBTime');
+        if (!bd || !bu || !td || !tu || !t) return s + ' + burst (belum lengkap)';
+        s += ` ${bu.v}${bu.u}/${bd.v}${bd.u} ${tu.v}${tu.u}/${td.v}${td.u} ${t}/${t}`;
+      }
+      return s;
+    }
+    function refresh() {
+      const burst = q('#pkcType').value === 'burst';
+      q('#pkcBurstBox').hidden = !burst;
+      q('#pkcTypeHint').textContent = burst ? 'Burst Speed: kecepatan boleh melonjak di atas batas dasar untuk waktu singkat bila trafik masih di bawah threshold.' : 'Fix Speed: Kecepatan internet tetap sesuai paket yang dipilih';
+      q('#pkcSpeedTitle').innerHTML = `${ic('wifi', 16)}Konfigurasi Kecepatan ${burst ? 'Burst' : 'Fix'}`;
+      const active = q('#pkcPeriod').value === 'active';
+      q('#pkcShiftBox').classList.toggle('is-off', active); q('#pkcShift').disabled = active; if (active) q('#pkcShift').checked = false;
+      const use = q('#pkcUseProf').checked;
+      q('#pkcProfWrap').hidden = !use;
+      q('#pkcProf').disabled = !use;
+      q('#pkcPrev').textContent = rateText();
+    }
+    // Data lama: profile kustom yang dulu disimpan tanpa centang tetap dianggap diisi manual
+    if (edit && !cur.useProfileName && cur.profileName && cur.profileName !== autoProf()) q('#pkcUseProf').checked = true;
+    m.ov.addEventListener('input', refresh);
+    m.ov.addEventListener('change', refresh);
+    refresh();
+    if (!edit && !(window.matchMedia && matchMedia('(pointer:coarse)').matches)) setTimeout(() => { const f = q('#pkcName'); if (f) f.focus({ preventScroll: true }); }, 60);
+
+    async function save(c) {
+      const err = q('#pkcErr'); err.className = 'ui-msg';
+      const bad = (t) => { err.className = 'ui-msg err'; err.innerHTML = ic('alert', 16) + '<span>' + esc(t) + '</span>'; };
+      const name = val('pkcName'); if (!name) return bad('Nama paket wajib diisi.');
+      const down = rateOf('pkcDown'), up = rateOf('pkcUp'); if (!down || !up) return bad('Isi kecepatan download dan upload.');
+      const reg = q('#pkcReg').value; if (!reg) return bad('Wilayah wajib dipilih.');
+      if (val('pkcProv') === '' || val('pkcPrice') === '') return bad('Harga Provider dan Harga Reseller wajib diisi.');
+      const use = q('#pkcUseProf').checked;
+      const profName = use ? val('pkcProf') : autoProf();
+      if (use && !profName) return bad('Profile Name di MikroTik wajib diisi bila dicentang.');
+      const body = {
+        name, region: reg, speedType: q('#pkcType').value, down, up, period: q('#pkcPeriod').value, shiftDue: q('#pkcShift').checked,
+        useProfileName: use, profileName: profName, showUpgrade: q('#pkcUpg').checked, legacy: q('#pkcLegacy').checked, active: q('#pkcActive').checked,
+        description: val('pkcDesc'), public: q('#pkcPublic').checked, selfChange: q('#pkcSelf').checked,
+        tax: num('pkcTax'), picFee: val('pkcPic'), bhp: q('#pkcBhp').checked,
+        providerPrice: val('pkcProv'), price: val('pkcPrice'), local: val('pkcLocal'), pool: val('pkcPool'),
+        ranges: val('pkcRanges'), queueType: val('pkcQT'), insertQueue: val('pkcIQ'),
+      };
+      if (body.speedType === 'burst') body.burst = { down: rateOf('pkcBDown'), up: rateOf('pkcBUp'), thrDown: rateOf('pkcTDown'), thrUp: rateOf('pkcTUp'), time: num('pkcBTime') };
+      c.btn.disabled = true;
+      const d = edit ? await M.j('/api/catalog/' + encodeURIComponent(p.id), 'PUT', body) : await M.j('/api/catalog', 'POST', body);
+      c.btn.disabled = false;
+      if (!d.ok) return bad(d.error || 'Gagal menyimpan paket.');
+      c.close();
+      const made = (d.sync || []).filter((x) => x.status === 'dibuat' || x.status === 'diperbarui').length;
+      flash(!d.warning, `Paket ${name} ${edit ? 'diperbarui' : 'ditambahkan'}${made ? `; profile di ${made} router disinkronkan` : ''}.${d.warning ? ' ' + d.warning : ''}`);
+      load(true);
+    }
+  }
+
+  window.PulseCatalog = { mount, show };
+})();

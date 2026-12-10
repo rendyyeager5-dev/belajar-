@@ -1,0 +1,21 @@
+{
+  "name": "mikrotik-monitor",
+  "version": "4.16.0",
+  "description": "Dashboard monitoring PPPoE, interfaces, dan traffic MikroTik via RouterOS API",
+  "main": "server.js",
+  "scripts": {
+    "start": "node server.js",
+    "dev": "node --watch server.js",
+    "cloud": "node ../control-plane/server.js",
+    "member": "node ../member-area/server.js",
+    "admin": "node ../admin-panel/server.js"
+  },
+  "dependencies": {
+    "cors": "^2.8.5",
+    "dotenv": "^16.4.5",
+    "express": "^4.19.2",
+    "express-session": "^1.19.0",
+    "node-routeros": "^1.6.9",
+    "ssh2": "^1.17.0"
+  }
+}

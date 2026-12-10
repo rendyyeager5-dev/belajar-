@@ -1,0 +1,16 @@
+{
+  "name": "pulse-landing",
+  "version": "1.5.0",
+  "description": "Web jualan Pulse Billing, terhubung ke control plane billing",
+  "main": "landing.js",
+  "scripts": {
+    "start": "node landing.js"
+  },
+  "engines": {
+    "node": ">=18"
+  },
+  "dependencies": {
+    "dotenv": "^16.4.5",
+    "express": "^4.19.2"
+  }
+}

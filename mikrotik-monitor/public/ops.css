@@ -1,0 +1,160 @@
+/* Modul Operasional ISP — gaya tambahan untuk PSB, Tiket, Client Bisnis,
+   Hotspot & Voucher, Konfigurasi MikroTik, dan Integrasi & API.
+   Aditif: hanya kelas berawalan .ops-* supaya tidak bentrok dengan tema. */
+
+/* ---------- toolbar & filter ---------- */
+.ops-toolbar { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin: 10px 0 4px; }
+.ops-toolbar .muted { font-size: 13px; }
+.ops-filters { display: flex; flex-wrap: wrap; gap: 8px; margin: 10px 0 14px; }
+.ops-filters input,
+.ops-filters select {
+  min-width: 170px; flex: 1 1 190px; height: 40px; padding: 0 12px;
+  border: 1px solid var(--border, #e2e7f2); border-radius: 10px;
+  background: #fff; color: var(--ink, #1f2937);
+  font: 14px var(--sans, 'Inter', sans-serif);
+}
+.ops-filters input:focus,
+.ops-filters select:focus,
+.ops-form input:focus,
+.ops-form select:focus,
+.ops-form textarea:focus,
+.ops-activate input:focus {
+  outline: 0; border-color: var(--accent, #2563eb);
+  box-shadow: 0 0 0 3px rgba(37, 99, 235, .15);
+}
+
+/* ---------- statistik ---------- */
+.ops-stats { margin: 12px 0; }
+.ops-stat { display: flex; flex-direction: column; gap: 2px; }
+.ops-stat small { color: var(--muted, #64748b); font-size: 12px; }
+.ops-stat b { font-size: 20px; letter-spacing: -.02em; }
+
+/* ---------- pill & chip ---------- */
+.ops-pill {
+  display: inline-flex; align-items: center; gap: 5px; padding: 3px 10px;
+  border-radius: 999px; font-size: 12px; font-weight: 600;
+  background: #eef2f7; color: #475569; white-space: nowrap;
+}
+.ops-pill.ok { background: #dcfce7; color: #15803d; }
+.ops-pill.bad { background: #fee2e2; color: #b91c1c; }
+.ops-pill.warn { background: #fef3c7; color: #92400e; }
+.ops-chip {
+  display: inline-block; padding: 2px 8px; border-radius: 999px;
+  background: #eef2f7; color: #475569; font-size: 11px; font-weight: 600;
+}
+.ops-chip.ops-pr-rendah { background: #e0f2fe; color: #0369a1; }
+.ops-chip.ops-pr-normal { background: #eef2f7; color: #475569; }
+.ops-chip.ops-pr-tinggi { background: #fef3c7; color: #92400e; }
+.ops-chip.ops-pr-darurat { background: #fee2e2; color: #b91c1c; }
+
+/* ---------- teks kecil & tabel ---------- */
+.ops-sub { color: var(--muted, #64748b); font-size: 12px; line-height: 1.5; margin-top: 2px; }
+.ops-table td { vertical-align: top; }
+.ops-table td > b { font-weight: 600; }
+.ops-code { font-family: 'IBM Plex Mono', ui-monospace, Consolas, monospace; letter-spacing: .04em; }
+.ops-actions { display: flex; flex-wrap: wrap; gap: 6px; }
+.ops-empty {
+  padding: 26px 18px; text-align: center; color: var(--muted, #64748b);
+  border: 1px dashed var(--border, #e2e7f2); border-radius: 14px;
+  background: #fbfcff; font-size: 14px; margin: 10px 0;
+}
+
+/* ---------- kartu ---------- */
+.ops-card {
+  background: #fff; border: 1px solid var(--border, #e2e7f2);
+  border-radius: 14px; padding: 16px; margin: 10px 0;
+  box-shadow: 0 1px 2px rgba(15, 23, 42, .04);
+}
+.ops-h4 { font-size: 14px; font-weight: 700; margin: 20px 0 8px; color: var(--ink, #1f2937); }
+.ops-text { margin: 8px 0; font-size: 14px; line-height: 1.6; color: #334155; }
+.ops-note-ok {
+  margin: 10px 0; padding: 10px 12px; border-radius: 10px;
+  background: #f0fdf4; color: #15803d; font-size: 13px;
+}
+.ops-err {
+  margin: 8px 0; padding: 10px 12px; border-radius: 10px;
+  background: #fef2f2; color: #b91c1c; font-size: 13px;
+}
+
+/* ---------- POP & client bisnis ---------- */
+.ops-pop-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(240px, 1fr)); gap: 12px; }
+.ops-int-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(260px, 1fr)); gap: 12px; }
+.ops-int-item { margin: 0; }
+.ops-pop {
+  display: flex; flex-direction: column; gap: 6px; margin: 0;
+  transition: box-shadow .2s ease, transform .2s ease;
+}
+.ops-pop:hover { box-shadow: 0 10px 24px -14px rgba(15, 23, 42, .35); transform: translateY(-2px); }
+.ops-pop-head { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; margin-bottom: 2px; }
+.ops-pop-head b { font-size: 15px; }
+
+/* ---------- key/value ---------- */
+.ops-kv { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12px 18px; margin: 4px 0 12px; }
+.ops-kv > div { display: flex; flex-direction: column; gap: 3px; min-width: 0; }
+.ops-kv small { color: var(--muted, #64748b); font-size: 12px; }
+.ops-kv b { font-size: 14px; font-weight: 600; word-break: break-word; }
+.ops-kv--mini { grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 8px 14px; margin: 10px 0; }
+.ops-kv--mini b { font-size: 13px; }
+
+/* ---------- form dalam modal ---------- */
+.ops-dialog { width: min(760px, 100%); }
+.ops-form { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px 14px; }
+.ops-form .ops-wide { grid-column: 1 / -1; }
+.ops-form input,
+.ops-form select,
+.ops-form textarea,
+.ops-activate input {
+  width: 100%; height: 42px; padding: 0 12px; box-sizing: border-box;
+  border: 1px solid #dbe2ef; border-radius: 10px; background: #fff;
+  color: var(--ink, #1f2937); font: 14px var(--sans, 'Inter', sans-serif);
+}
+.ops-form textarea { height: auto; min-height: 76px; padding: 10px 12px; resize: vertical; }
+.ops-form .mod-lbl,
+.ops-activate .mod-lbl { font-size: 12px; font-weight: 600; color: #475569; }
+.ops-activate { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 10px 14px; }
+
+/* ---------- progres / timeline ---------- */
+.ops-progress-form { display: flex; flex-wrap: wrap; gap: 8px; margin: 10px 0; }
+.ops-progress-form select,
+.ops-progress-form input {
+  height: 40px; padding: 0 10px; border: 1px solid #dbe2ef; border-radius: 10px;
+  background: #fff; font: 14px var(--sans, 'Inter', sans-serif);
+}
+.ops-progress-form input { flex: 1 1 220px; min-width: 160px; }
+.ops-timeline { list-style: none; margin: 8px 0; padding: 0 0 0 16px; border-left: 2px solid #e6eaf3; }
+.ops-timeline li { position: relative; padding: 0 0 14px 8px; font-size: 13px; color: #334155; }
+.ops-timeline li::before {
+  content: ''; position: absolute; left: -23px; top: 4px; width: 10px; height: 10px;
+  border-radius: 50%; background: #fff; border: 2px solid var(--accent, #2563eb);
+}
+.ops-timeline li b { display: block; font-size: 12px; color: #475569; }
+.ops-timeline li small { color: var(--muted, #64748b); font-size: 11px; }
+
+/* ---------- hotspot ---------- */
+.ops-batch-bar { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 10px; }
+.ops-prof { border: 1px solid var(--border, #e2e7f2); border-radius: 12px; padding: 12px 14px; margin: 8px 0; }
+.ops-prof-head { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+
+/* ---------- konfigurasi mikrotik ---------- */
+.ops-cfg-cols { display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 10px; margin-top: 10px; }
+.ops-cfg-cols details { background: #f8fafc; border: 1px solid var(--border, #e2e7f2); border-radius: 10px; padding: 8px 12px; }
+.ops-cfg-cols summary { cursor: pointer; font-size: 13px; font-weight: 600; display: flex; align-items: center; gap: 8px; }
+.ops-cfg-cols ul { margin: 8px 0 2px; padding-left: 18px; font-size: 12px; color: #475569; line-height: 1.7; }
+
+/* ---------- tablet & HP ---------- */
+@media (max-width: 860px) {
+  .ops-kv, .ops-kv--mini { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .ops-activate { grid-template-columns: 1fr; }
+}
+@media (max-width: 640px) {
+  .ops-form { grid-template-columns: 1fr; }
+  .ops-form .ops-wide { grid-column: auto; }
+  .ops-kv, .ops-kv--mini { grid-template-columns: 1fr; }
+  .ops-filters input, .ops-filters select { flex: 1 1 100%; min-width: 0; }
+  .ops-dialog { width: 100%; }
+  .ops-pop-grid { grid-template-columns: 1fr; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .ops-pop, .ops-pop:hover { transition: none; transform: none; }
+}

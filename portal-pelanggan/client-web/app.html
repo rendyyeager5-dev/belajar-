@@ -1,0 +1,86 @@
+<!DOCTYPE html>
+<html lang="id"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="robots" content="noindex,nofollow">
+<title>Client Area __BRAND__</title>
+<style>
+:root{--ink:#0f172a;--mut:#64748b;--line:#e2e8f0;--on:#4f46e5;--bg:#f1f5f9;--ok:#16a34a;--warn:#d97706;--bad:#dc2626}
+*{box-sizing:border-box;margin:0}
+body{font:15px/1.5 system-ui,-apple-system,Segoe UI,Roboto,sans-serif;color:var(--ink);background:var(--bg);padding-bottom:40px}
+header{background:linear-gradient(135deg,#1d4ed8,#4f46e5 60%,#6d28d9);color:#fff;padding:14px 16px}
+.bar{max-width:760px;margin:0 auto;display:flex;align-items:center;justify-content:space-between;gap:10px}
+.bar b{font-size:16px}.bar button{background:rgba(255,255,255,.18);color:#fff;border:0;border-radius:8px;padding:7px 12px;font:600 13px system-ui;cursor:pointer}
+main{max-width:760px;margin:-1px auto 0;padding:0 14px}
+.hero{background:linear-gradient(135deg,#1d4ed8,#4f46e5 60%,#6d28d9);color:#fff;margin:0 -14px;padding:6px 18px 52px}
+.hero small{opacity:.8}.hero h1{font-size:21px;margin:2px 0}
+.card{background:#fff;border-radius:16px;padding:16px;box-shadow:0 4px 18px rgba(15,23,42,.07);margin-top:14px}
+.hero+.card{margin-top:-38px}
+.card h2{font-size:14px;color:var(--mut);font-weight:600;margin-bottom:10px}
+.pill{display:inline-block;font-size:12px;font-weight:700;border-radius:99px;padding:3px 10px}
+.g{background:#dcfce7;color:#166534}.y{background:#fef3c7;color:#92400e}.r{background:#fee2e2;color:#991b1b}.n{background:#e2e8f0;color:#334155}
+.grid{display:grid;grid-template-columns:1fr 1fr;gap:12px}
+.k{font-size:12px;color:var(--mut)}.v{font-weight:700;font-size:16px;word-break:break-word}
+.banner{border-radius:12px;padding:12px 14px;margin-top:12px;font-size:14px}
+.banner.r{background:#fee2e2;color:#7f1d1d}.banner.y{background:#fef3c7;color:#78350f}.banner.g{background:#dcfce7;color:#14532d}
+.row{display:flex;justify-content:space-between;align-items:center;gap:10px;padding:11px 0;border-top:1px solid var(--line)}
+.row:first-of-type{border-top:0}
+.row .t{font-weight:600}.row .s{font-size:12.5px;color:var(--mut)}.row .a{text-align:right;white-space:nowrap}
+.btn{display:inline-block;font:600 14px system-ui;border:0;border-radius:10px;padding:10px 14px;background:var(--on);color:#fff;text-decoration:none;cursor:pointer}
+.btn.o{background:#eef2ff;color:var(--on)}.btn.sm{padding:5px 10px;font-size:12.5px}
+pre{white-space:pre-wrap;font:14px/1.5 ui-monospace,Menlo,monospace;background:#f8fafc;border:1px dashed var(--line);border-radius:10px;padding:10px;margin:8px 0}
+.empty{color:var(--mut);font-size:14px;padding:6px 0}
+#msg{max-width:760px;margin:30px auto;padding:0 16px;text-align:center;color:var(--mut)}
+#receipt{display:none}
+@media print{body>*:not(#receipt){display:none!important}#receipt{display:block!important;padding:24px;color:#000;background:#fff;font:14px/1.6 system-ui,sans-serif}#receipt h2{margin-bottom:4px}#receipt td{padding:4px 12px 4px 0}}
+</style></head><body>
+<header><div class="bar"><b>__BRAND__</b><button id="out">Keluar</button></div></header>
+<div id="msg">Memuat data…</div>
+<div id="root" hidden></div>
+<div id="receipt"></div>
+<script>
+const $=s=>document.querySelector(s);
+const esc=s=>String(s==null?'':s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const rp=n=>'Rp '+Number(n||0).toLocaleString('id-ID');
+const MON=['Januari','Februari','Maret','April','Mei','Juni','Juli','Agustus','September','Oktober','November','Desember'];
+const per=p=>{const m=/^(\d{4})-(\d{2})$/.exec(p||'');return m?MON[+m[2]-1]+' '+m[1]:(p||'')};
+const dmy=d=>{const m=/^(\d{4})-(\d{2})-(\d{2})$/.exec(d||'');return m?(+m[3])+' '+MON[+m[2]-1]+' '+m[1]:'-'};
+let D=null;
+$('#out').onclick=async()=>{await fetch('/logout',{method:'POST'}).catch(()=>{});location.href='/login'};
+const wa=txt=>D.company.wa?'https://wa.me/'+D.company.wa+'?text='+encodeURIComponent(txt):'';
+function draw(){
+  const c=D.customer,s=D.service,co=D.company;
+  const st={active:['Aktif','g'],isolir:['Terisolir','r'],stopped:['Dihentikan','n']}[s.status];
+  let ban='';
+  if(s.status==='isolir')ban='<div class="banner r"><b>Internet kamu sedang diisolir.</b> Selesaikan tagihan di bawah. Setelah dibayar dan dikonfirmasi admin, internet aktif kembali.</div>';
+  else if(s.status==='stopped')ban='<div class="banner y"><b>Layanan dihentikan.</b> Hubungi admin untuk mengaktifkan kembali.</div>';
+  else if(s.daysLeft!=null&&s.daysLeft<0)ban='<div class="banner y">Jatuh tempo sudah lewat '+(-s.daysLeft)+' hari. Segera bayar agar internet tidak terisolir.</div>';
+  else if(s.daysLeft!=null&&s.daysLeft<=3)ban='<div class="banner y">Jatuh tempo '+(s.daysLeft===0?'hari ini':s.daysLeft+' hari lagi')+'.</div>';
+  const open=D.open.map(x=>'<div class="row"><div><div class="t">'+esc(x.code)+' · '+esc(x.type)+'</div><div class="s">'+esc(per(x.period))+(x.dueDate?' · jatuh tempo '+esc(dmy(x.dueDate)):'')+(x.late?' · <b style="color:var(--bad)">terlambat</b>':'')+'</div></div><div class="a"><div class="v">'+rp(x.total)+'</div>'+(wa('Halo admin, saya '+c.username+' sudah membayar invoice '+x.code+' sebesar '+rp(x.total)+'. Berikut bukti transfernya.')?'<a class="btn sm" target="_blank" rel="noopener" href="'+esc(wa('Halo admin, saya '+c.username+' sudah membayar invoice '+x.code+' sebesar '+rp(x.total)+'. Berikut bukti transfernya.'))+'">Konfirmasi bayar</a>':'')+'</div></div>').join('');
+  const hist=D.invoices.filter(x=>x.status==='paid'||x.status==='expired').map(x=>'<div class="row"><div><div class="t">'+esc(x.code)+' · '+esc(x.type)+'</div><div class="s">'+esc(per(x.period))+(x.status==='paid'?' · dibayar '+esc(dmy(x.paidAt))+(x.method?' ('+esc(x.method)+')':''):' · kedaluwarsa')+'</div></div><div class="a"><div class="v">'+rp(x.total)+'</div>'+(x.status==='paid'?'<button class="btn o sm" data-r="'+esc(x.id)+'">Bukti</button>':'')+'</div></div>').join('');
+  $('#root').innerHTML='<div class="hero"><small>Halo,</small><h1>'+esc(c.name)+'</h1><small>@'+esc(c.username)+(c.region?' · '+esc(c.region):'')+'</small></div>'
+  +'<div class="card"><div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:12px"><h2 style="margin:0">Layanan internet</h2><span><span class="pill '+st[1]+'">'+st[0]+'</span> '+(s.status==='active'?'<span class="pill '+(s.online?'g':'n')+'">'+(s.online?'Online':'Offline')+'</span>':'')+'</span></div>'
+  +'<div class="grid"><div><div class="k">Paket</div><div class="v">'+esc(s.package||'-')+'</div></div><div><div class="k">Tarif</div><div class="v">'+(s.price?rp(s.price)+'/bln':'-')+'</div></div>'
+  +'<div><div class="k">Jatuh tempo</div><div class="v">'+esc(dmy(s.due))+'</div></div><div><div class="k">Sisa waktu</div><div class="v">'+(s.daysLeft==null?'-':s.daysLeft<0?'Lewat '+(-s.daysLeft)+' hari':s.daysLeft+' hari')+'</div></div>'
+  +(s.online?'<div><div class="k">IP saat ini</div><div class="v">'+esc(s.ip||'-')+'</div></div><div><div class="k">Terhubung</div><div class="v">'+esc(s.uptime||'-')+'</div></div>':'')+'</div>'+ban+'</div>'
+  +'<div class="card"><h2>Tagihan belum dibayar</h2>'+(open||'<div class="empty">Tidak ada tagihan. Terima kasih! 🎉</div>')+(D.open.length&&D.bank?'<div class="k" style="margin-top:10px">Cara membayar</div><pre>'+esc(D.bank)+'</pre>':'')+'</div>'
+  +'<div class="card"><h2>Riwayat pembayaran</h2>'+(hist||'<div class="empty">Belum ada riwayat.</div>')+'</div>'
+  +'<div class="card"><h2>Butuh bantuan?</h2><div style="margin-bottom:10px">'+esc(co.name)+(co.address?'<br><span class="k">'+esc(co.address)+'</span>':'')+'</div>'+(wa('Halo admin, saya '+c.username+' butuh bantuan.')?'<a class="btn" target="_blank" rel="noopener" href="'+esc(wa('Halo admin, saya '+c.username+' butuh bantuan.'))+'">Hubungi via WhatsApp</a>':'<span class="empty">Kontak admin belum diatur.</span>')+'</div>';
+  $('#root').hidden=false;$('#msg').hidden=true;
+  document.querySelectorAll('[data-r]').forEach(b=>b.onclick=()=>receipt(b.dataset.r));
+}
+function receipt(id){
+  const x=D.invoices.find(i=>i.id===id);if(!x)return;const c=D.customer,co=D.company;
+  $('#receipt').innerHTML='<h2>'+esc(co.name)+'</h2><div>'+esc(co.address)+' '+esc(co.phone)+'</div><hr style="margin:12px 0"><h2>Bukti Pembayaran</h2><table>'
+  +'<tr><td>No. invoice</td><td>'+esc(x.code)+'</td></tr><tr><td>Pelanggan</td><td>'+esc(c.name)+' (@'+esc(c.username)+')</td></tr><tr><td>Periode</td><td>'+esc(per(x.period))+'</td></tr>'
+  +'<tr><td>Keterangan</td><td>'+esc(x.type)+(x.description?' — '+esc(x.description):'')+'</td></tr><tr><td>Tanggal bayar</td><td>'+esc(dmy(x.paidAt))+'</td></tr><tr><td>Metode</td><td>'+esc(x.method||'-')+'</td></tr>'
+  +'<tr><td><b>Total</b></td><td><b>'+rp(x.total)+'</b></td></tr><tr><td>Status</td><td>LUNAS</td></tr></table>';
+  window.print();
+}
+(async()=>{
+  try{
+    const r=await fetch('/api/me');
+    if(r.status===401){location.href='/login';return}
+    const d=await r.json().catch(()=>({}));
+    if(!r.ok||!d.ok){$('#msg').textContent=d.error||'Gagal memuat data.';return}
+    D=d;draw();
+  }catch(e){$('#msg').textContent='Server tidak terjangkau.'}
+})();
+</script></body></html>

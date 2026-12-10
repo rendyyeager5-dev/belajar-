@@ -1,0 +1,34 @@
+{
+  "plans": [
+    {
+      "id": "hemat-a",
+      "name": "Hemat A",
+      "price": 100000,
+      "maxRouters": 2,
+      "maxClients": 150,
+      "maxUsers": null,
+      "periodDays": 30,
+      "active": true
+    },
+    {
+      "id": "reguler-1",
+      "name": "Reguler 1",
+      "price": 250000,
+      "maxRouters": 5,
+      "maxClients": 400,
+      "maxUsers": null,
+      "periodDays": 30,
+      "active": true
+    },
+    {
+      "id": "super",
+      "name": "Super",
+      "price": 449000,
+      "maxRouters": 10,
+      "maxClients": 2000,
+      "maxUsers": null,
+      "periodDays": 30,
+      "active": true
+    }
+  ]
+}

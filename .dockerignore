@@ -1,0 +1,12 @@
+**/node_modules
+**/data
+**/.env
+**/*.env
+**/sessions.json
+.git
+control-plane
+admin-panel
+member-area
+web-penjualan
+deploy
+scripts

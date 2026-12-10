@@ -1,0 +1,50 @@
+# Contoh nginx untuk semua pintu masuk Pulse. Ganti domain, lalu pasang sertifikat: certbot --nginx -d ...
+# Semua aplikasi Node di bawah ini cukup mendengarkan di 127.0.0.1 (bawaan); hanya nginx yang terbuka ke internet.
+
+limit_req_zone $binary_remote_addr zone=pulse_login:10m rate=10r/m;
+
+# --- Web jualan (pulse-landing, :3000) + notifikasi Midtrans ---
+server {
+  listen 443 ssl; server_name pulse.domainmu.id;
+  # ssl_certificate ...; ssl_certificate_key ...;
+  location / { proxy_pass http://127.0.0.1:3000; include /etc/nginx/pulse-proxy.conf; }
+  location = /api/login  { limit_req zone=pulse_login burst=5 nodelay; proxy_pass http://127.0.0.1:3000; include /etc/nginx/pulse-proxy.conf; }
+  location = /api/signup { limit_req zone=pulse_login burst=5 nodelay; proxy_pass http://127.0.0.1:3000; include /etc/nginx/pulse-proxy.conf; }
+}
+
+# --- Control plane: HANYA endpoint lisensi untuk instance tenant. /admin (termasuk akses database), /portal, /webhook TIDAK dibuka ---
+server {
+  listen 443 ssl; server_name cloud.domainmu.id;
+  location = /license       { proxy_pass http://127.0.0.1:5000; include /etc/nginx/pulse-proxy.conf; }
+  location = /license/usage { proxy_pass http://127.0.0.1:5000; include /etc/nginx/pulse-proxy.conf; }
+  location / { return 404; }
+}
+
+# --- Admin web (:4050): batasi ke IP kamu bila bisa ---
+server {
+  listen 443 ssl; server_name admin.domainmu.id;
+  # allow 203.0.113.10;  deny all;
+  location = /login { limit_req zone=pulse_login burst=5 nodelay; proxy_pass http://127.0.0.1:4050; include /etc/nginx/pulse-proxy.conf; }
+  location / { proxy_pass http://127.0.0.1:4050; include /etc/nginx/pulse-proxy.conf; }
+}
+
+# --- Member Area (:4060): login email + kata sandi ---
+server {
+  listen 443 ssl; server_name member.domainmu.id;
+  location = /login { limit_req zone=pulse_login burst=5 nodelay; proxy_pass http://127.0.0.1:4060; include /etc/nginx/pulse-proxy.conf; }
+  location / { proxy_pass http://127.0.0.1:4060; include /etc/nginx/pulse-proxy.conf; }
+}
+
+# --- Client Area pelanggan WiFi (satu server block per tenant; port = port host yang dipetakan ke 4070 container) ---
+server {
+  listen 443 ssl; server_name client.domainmu.id;
+  location = /login { limit_req zone=pulse_login burst=5 nodelay; proxy_pass http://127.0.0.1:4170; include /etc/nginx/pulse-proxy.conf; }
+  location / { proxy_pass http://127.0.0.1:4170; include /etc/nginx/pulse-proxy.conf; }
+}
+
+# Isi /etc/nginx/pulse-proxy.conf (dipakai bersama):
+#   proxy_set_header Host $host;
+#   proxy_set_header X-Forwarded-For $remote_addr;      # menimpa, bukan menambah: IP tidak bisa dipalsukan klien
+#   proxy_set_header X-Forwarded-Proto $scheme;
+#   proxy_read_timeout 30s;
+# Server block port 80 -> redirect ke https dibuat otomatis oleh certbot.

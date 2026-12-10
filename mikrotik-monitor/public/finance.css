@@ -1,0 +1,26 @@
+/* Menu Keuangan */
+.fn-top { display: flex; flex-wrap: wrap; gap: 12px; align-items: flex-end; justify-content: space-between; margin: 10px 0 6px; }
+.fn-per { min-width: 170px; }
+.fn-per input { padding: 9px 12px; border: 1px solid #cbd5e1; border-radius: 8px; font: 14px var(--sans); }
+.fn-btns { display: flex; flex-wrap: wrap; gap: 8px; }
+.fn-sub { margin: 4px 0 16px; overflow-x: auto; }
+.fn-sub button[hidden] { display: none; }
+.fn-in .ico { background: #dcfce7; color: #15803d; }
+.fn-out .ico { background: #fee2e2; color: #b91c1c; }
+.fn-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(240px, 1fr)); gap: 14px; }
+.fn-row { display: flex; justify-content: space-between; gap: 12px; padding: 8px 0; border-bottom: 1px solid #eef0f5; font-size: 14px; }
+.fn-row:last-child { border-bottom: 0; }
+.fn-bars { display: flex; align-items: flex-end; gap: 10px; height: 170px; padding: 8px 4px 0; }
+.fn-col { flex: 1; display: flex; flex-direction: column; align-items: center; gap: 6px; height: 100%; min-width: 0; }
+.fn-pair { flex: 1; width: 100%; display: flex; align-items: flex-end; justify-content: center; gap: 4px; }
+.fn-pair i { width: 38%; max-width: 28px; min-height: 2px; border-radius: 6px 6px 0 0; }
+.fn-pair i.in, .fn-legend i.in { background: #16a34a; }
+.fn-pair i.out, .fn-legend i.out { background: #dc2626; }
+.fn-col span { font-size: 12px; color: #64748b; }
+.fn-col.cur span { color: #0f172a; font-weight: 700; }
+.fn-legend { display: flex; flex-wrap: wrap; gap: 16px; margin-top: 10px; font-size: 12px; color: #64748b; }
+.fn-legend i { display: inline-block; width: 10px; height: 10px; border-radius: 3px; margin-right: 6px; }
+.fn-toolbar { display: flex; flex-wrap: wrap; gap: 14px; align-items: center; margin-bottom: 10px; }
+.fn-toolbar .ui-in { flex: 1 1 260px; max-width: 360px; }
+.fn-late { color: #b91c1c; font-weight: 600; }
+@media (max-width: 640px) { .fn-btns > * { flex: 1 1 100%; } }

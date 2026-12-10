@@ -1,0 +1,12 @@
+[Unit]
+Description=Pulse web penjualan (landing)
+After=network.target
+
+[Service]
+WorkingDirectory=/opt/pulse-app/web-penjualan
+ExecStart=/usr/bin/node landing.js
+Restart=always
+User=www-data
+
+[Install]
+WantedBy=multi-user.target

@@ -1,0 +1,106 @@
+/* Monitoring OLT (read-only) — gaya mengikuti kartu/tema dashboard. */
+.olt-top { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; margin: 10px 0 14px; }
+.olt-top .muted { font-size: 13px; }
+.olt-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(290px, 1fr)); gap: 12px; }
+.olt-card {
+  border: 1px solid var(--line, #e5e7ef); border-radius: var(--radius, 14px);
+  background: #fff; padding: 14px; display: flex; flex-direction: column; gap: 9px;
+  box-shadow: 0 4px 14px -12px rgba(15, 23, 42, .35);
+}
+.olt-head { display: flex; align-items: flex-start; justify-content: space-between; gap: 10px; }
+.olt-title { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+.olt-title b { font-size: 15px; color: var(--ink, #1f2937); }
+.olt-title span { font-size: 12.5px; color: #64748b; overflow: hidden; text-overflow: ellipsis; }
+.olt-badge {
+  flex: 0 0 auto; font-size: 11.5px; font-weight: 700; padding: 3px 9px; border-radius: 999px;
+  background: #f1f5f9; color: #64748b; border: 1px solid #e2e8f0;
+}
+.olt-badge.ok { background: #dcfce7; color: #166534; border-color: #bbf7d0; }
+.olt-badge.err { background: #fee2e2; color: #991b1b; border-color: #fecaca; }
+.olt-tags { display: flex; flex-wrap: wrap; gap: 5px; }
+.olt-tag { font-size: 11.5px; padding: 2px 8px; border-radius: 999px; background: #f8fafc; border: 1px solid #e5e7ef; color: #475569; }
+.olt-tag.ok { background: #eff6ff; border-color: #dbeafe; color: #1d4ed8; }
+.olt-nums { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 8px; }
+.olt-num { background: var(--soft, #f8fafc); border: 1px solid var(--line, #e5e7ef); border-radius: 10px; padding: 7px 9px; min-width: 0; }
+.olt-num small { display: block; font-size: 11.5px; color: #64748b; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.olt-num b { font-size: 17px; line-height: 1.25; color: var(--ink, #1f2937); }
+.olt-num b.ok { color: #15803d; }
+.olt-num b.warn { color: #b45309; }
+.olt-num b.bad { color: #b91c1c; }
+.olt-line { font-size: 12.5px; color: #64748b; }
+.olt-line b { color: #334155; font-weight: 600; }
+.olt-err { font-size: 12.5px; color: #991b1b; background: #fff1f2; border: 1px solid #fecdd3; border-radius: 9px; padding: 7px 9px; }
+.olt-actions { display: flex; flex-wrap: wrap; gap: 6px; margin-top: auto; padding-top: 4px; }
+.olt-empty { border: 1px dashed #cbd5e1; border-radius: 12px; padding: 28px 16px; text-align: center; color: #64748b; background: #f8fafc; }
+
+.olt-dialog { max-width: 920px; width: min(96vw, 920px); }
+.olt-form { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
+.olt-form .olt-wide { grid-column: 1 / -1; }
+.olt-src { border: 1px solid var(--line, #e5e7ef); border-radius: 12px; padding: 8px 12px 12px; margin: 12px 0; }
+.olt-src legend { font-size: 14px; font-weight: 700; color: var(--ink, #1f2937); padding: 0 6px; }
+.olt-src legend label { display: inline-flex; align-items: center; gap: 7px; cursor: pointer; }
+.olt-src legend input { width: 17px; height: 17px; accent-color: #4f46e5; }
+.olt-src.off .olt-form { opacity: .45; }
+.olt-sys { display: grid; grid-template-columns: repeat(auto-fill, minmax(175px, 1fr)); gap: 8px; }
+.olt-sys > div { background: var(--soft, #f8fafc); border: 1px solid var(--line, #e5e7ef); border-radius: 10px; padding: 8px 10px; min-width: 0; }
+.olt-sys small { display: block; font-size: 11.5px; color: #64748b; }
+.olt-sys b { font-size: 13.5px; color: #1f2937; overflow-wrap: anywhere; }
+.olt-h4 { font-size: 15px; margin: 18px 0 8px; color: var(--ink, #1f2937); }
+.olt-h4 .muted { font-weight: 400; font-size: 13px; }
+.olt-nums--wide { grid-template-columns: repeat(auto-fit, minmax(110px, 1fr)); margin-top: 10px; }
+.olt-search { width: 100%; max-width: 360px; border: 1px solid #dfe3ec; border-radius: 9px; padding: 9px 12px; font-size: 14px; margin-bottom: 8px; }
+.olt-search:focus { outline: none; border-color: #4f46e5; box-shadow: 0 0 0 3px rgba(79, 70, 229, .14); }
+.olt-onu-wrap { max-height: 52vh; overflow: auto; }
+.olt-pill { display: inline-block; font-size: 11.5px; font-weight: 700; padding: 2px 8px; border-radius: 999px; background: #f1f5f9; color: #64748b; }
+.olt-pill.ok { background: #dcfce7; color: #166534; }
+.olt-pill.bad { background: #fee2e2; color: #991b1b; }
+.olt-rx { font-variant-numeric: tabular-nums; }
+.olt-rx.warn { color: #b45309; font-weight: 700; }
+.olt-rx.bad { color: #b91c1c; font-weight: 700; }
+.olt-pre { background: #0f172a; color: #e2e8f0; border-radius: 10px; padding: 12px; font-size: 12px; line-height: 1.45; overflow: auto; max-height: 42vh; white-space: pre-wrap; }
+
+@media (max-width: 680px) {
+  .olt-form { grid-template-columns: 1fr; }
+  .olt-nums { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .olt-dialog { width: 96vw; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .olt-card, .olt-badge, .olt-tag { transition: none !important; }
+}
+
+/* ---- Form OLT: input seragam dengan modal modul lain ---- */
+.olt-dialog { max-width: 880px; }
+.olt-dialog .mod-body { padding: 18px 20px 20px; }
+.olt-dialog .mod-note { margin: 0 0 14px; }
+.olt-dialog .olt-form { gap: 12px 14px; }
+.olt-dialog .mod-lbl { font-size: 12.5px; font-weight: 600; color: #475569; gap: 6px; }
+.olt-dialog .mod-lbl input[type=text],
+.olt-dialog .mod-lbl input[type=password],
+.olt-dialog .mod-lbl input[type=number],
+.olt-dialog .mod-lbl input:not([type]),
+.olt-dialog .mod-lbl select {
+  width: 100%; box-sizing: border-box; min-height: 42px;
+  padding: 10px 12px; border: 1px solid #dbe2ef; border-radius: 10px;
+  background: #fff; color: #0f172a;
+  font: 14px var(--sans, 'Inter', system-ui, sans-serif);
+  transition: border-color .15s, box-shadow .15s;
+}
+.olt-dialog .mod-lbl input::placeholder { color: #94a3b8; }
+.olt-dialog .mod-lbl input:focus,
+.olt-dialog .mod-lbl select:focus {
+  outline: none; border-color: #6366f1; box-shadow: 0 0 0 3px rgba(79, 70, 229, .14);
+}
+.olt-dialog .olt-src {
+  margin: 14px 0 0; padding: 10px 14px 14px;
+  border: 1px solid #e5e9f2; border-radius: 12px; background: #fbfcff;
+}
+.olt-dialog .olt-src legend { color: #1f2937; }
+.olt-dialog .olt-src.off { background: #f8fafc; }
+.olt-dialog .olt-src.off .olt-form { opacity: .5; }
+.olt-dialog .olt-src legend input[type=checkbox] {
+  width: 18px; height: 18px; margin: 0; accent-color: #4f46e5;
+}
+@media (max-width: 680px) {
+  .olt-dialog .mod-body { padding: 14px; }
+  .olt-dialog .olt-src { padding: 8px 10px 12px; }
+}
