@@ -329,7 +329,7 @@ function markPaid(invoiceId, ref) {
     const t = db.prepare('SELECT * FROM tenants WHERE id=?').get(inv.tenant_id);
     const base = Math.max(t.valid_until, now);
     db.prepare("UPDATE invoices SET status='paid', ref=?, paid_at=? WHERE id=?").run(ref ? String(ref).slice(0, 200) : null, now, inv.id);
-    db.prepare('UPDATE tenants SET valid_until=? WHERE id=?').run(base + inv.period_days * DAY, t.id);
+    db.prepare('UPDATE tenants SET valid_until=?, status=\'active\' WHERE id=?').run(base + inv.period_days * DAY, t.id);
     db.prepare("UPDATE tenants SET remind_stage=NULL, remind_at=NULL, suspended_at=NULL WHERE id=?").run(t.id);
     if (inv.plan_id !== t.plan_id && getPlan(inv.plan_id)) db.prepare('UPDATE tenants SET plan_id=? WHERE id=?').run(inv.plan_id, t.id); // bayar paket lain = ganti paket
     db.exec('COMMIT');
