@@ -32,6 +32,10 @@ const BASE_DOMAIN = String(process.env.BASE_DOMAIN || '').replace(/^\.+|\.+$/g, 
 const SITE_URL = String(process.env.SITE_URL || '').replace(/\/$/, ''); // alamat web jualan, untuk tautan bayar di pesan
 const BRAND = String(process.env.BRAND_NAME || 'Pulse Billing').slice(0, 60);
 const SEND_TOKEN = String(process.env.NOTIFY_SEND_TOKEN || 'true').toLowerCase() !== 'false'; // kirim token lewat WA/email
+const TAX_PERCENT = Math.min(Math.max(parseFloat(process.env.TAX_PERCENT) || 0, 0), 100); // PPN, mis. 11
+const DUNNING_DAYS = String(process.env.DUNNING_DAYS || '7,3,1').split(',').map((x) => parseInt(x, 10)).filter((n) => Number.isInteger(n) && n > 0).sort((a, b) => b - a);
+const AUTO_SUSPEND = String(process.env.AUTO_SUSPEND || 'true').toLowerCase() !== 'false';
+const SUSPEND_GRACE_DAYS = parseInt(process.env.SUSPEND_GRACE_DAYS, 10) || 3;
 
 if (ADMIN_TOKEN.length < 16) { console.error('CLOUD_ADMIN_TOKEN wajib diisi (≥16 karakter acak).'); process.exit(1); }
 if (HOOK_SECRET.length < 8) { console.error('PAYMENT_WEBHOOK_SECRET wajib diisi.'); process.exit(1); }
@@ -84,6 +88,15 @@ db.exec(`CREATE TABLE IF NOT EXISTS signups (
   attempts INTEGER NOT NULL DEFAULT 0, sends INTEGER NOT NULL DEFAULT 1, last_sent INTEGER NOT NULL, created_at INTEGER NOT NULL
 );`);
 if (!db.prepare("SELECT 1 FROM pragma_table_info('tenants') WHERE name='pw_hash'").get()) db.exec('ALTER TABLE tenants ADD COLUMN pw_hash TEXT');
+// billing: nomor invoice berurutan, rincian pajak, jadwal pengingat
+for (const [c, d] of [['number', 'TEXT'], ['subtotal', 'INTEGER'], ['tax', 'INTEGER NOT NULL DEFAULT 0'], ['tax_rate', 'INTEGER NOT NULL DEFAULT 0'], ['months', 'INTEGER']]) {
+  if (!db.prepare("SELECT 1 FROM pragma_table_info('invoices') WHERE name=?").get(c)) db.exec('ALTER TABLE invoices ADD COLUMN ' + c + ' ' + d);
+}
+db.exec("UPDATE invoices SET subtotal=amount WHERE subtotal IS NULL");
+db.exec("CREATE UNIQUE INDEX IF NOT EXISTS idx_inv_number ON invoices(number) WHERE number IS NOT NULL");
+for (const [c, d] of [['remind_stage', 'TEXT'], ['remind_at', 'INTEGER'], ['suspended_at', 'INTEGER']]) {
+  if (!db.prepare("SELECT 1 FROM pragma_table_info('tenants') WHERE name=?").get(c)) db.exec('ALTER TABLE tenants ADD COLUMN ' + c + ' ' + d);
+}
 const notifier = require('./notify')({ db });
 
 const OTP_TTL = 10 * 60e3;
@@ -167,6 +180,19 @@ function send(res, code, obj) {
   res.writeHead(code, { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store', 'X-Content-Type-Options': 'nosniff' });
   res.end(body);
 }
+function sendCsv(res, filename, header, rows) {
+  const esc = (v) => {
+    const s = v === null || v === undefined ? '' : String(v);
+    return /[",\r\n]/.test(s) ? '"' + s.replace(/"/g, '""') + '"' : s;
+  };
+  const body = '\ufeff' + [header, ...rows].map((r) => r.map(esc).join(',')).join('\r\n') + '\r\n';
+  res.writeHead(200, {
+    'Content-Type': 'text/csv; charset=utf-8',
+    'Content-Disposition': 'attachment; filename="' + filename + '"',
+    'Cache-Control': 'no-store', 'X-Content-Type-Options': 'nosniff'
+  });
+  res.end(body);
+}
 function readBody(req, limit = 64 * 1024) {
   return new Promise((resolve, reject) => {
     const chunks = []; let n = 0;
@@ -198,7 +224,7 @@ const tenantView = (t) => ({ hasPassword: !!t.pw_hash, id: t.id, name: t.name, e
   provision: { status: t.prov_status || 'none', slug: t.slug || null, port: t.port || null, url: t.prov_url || tenantUrl(t.slug), error: t.prov_error || null },
   usage: usageView(t) });
 const usageView = (t) => ({ routers: t.usage_routers ?? null, clients: t.usage_clients ?? null, users: t.usage_users ?? null, at: t.usage_at ? new Date(t.usage_at).toISOString() : null });
-const invoiceView = (i) => ({ id: i.id, tenantId: i.tenant_id, planId: i.plan_id, amount: i.amount, periodDays: i.period_days, status: i.status, ref: i.ref, createdAt: new Date(i.created_at).toISOString(), paidAt: i.paid_at ? new Date(i.paid_at).toISOString() : null });
+const invoiceView = (i) => ({ id: i.id, number: i.number || null, tenantId: i.tenant_id, planId: i.plan_id, subtotal: i.subtotal ?? i.amount, tax: i.tax || 0, taxRate: i.tax_rate || 0, amount: i.amount, months: i.months || null, periodDays: i.period_days, status: i.status, ref: i.ref, createdAt: new Date(i.created_at).toISOString(), paidAt: i.paid_at ? new Date(i.paid_at).toISOString() : null });
 const planView = (p) => ({ id: p.id, name: p.name, price: p.price, maxRouters: p.max_routers, maxClients: p.max_clients, maxUsers: p.max_users, periodDays: p.period_days, active: !!p.active });
 
 const fmtD = (ms) => new Date(ms).toLocaleDateString('id-ID', { day: 'numeric', month: 'long', year: 'numeric' });
@@ -227,6 +253,26 @@ function signLicense(t, plan) {
 }
 
 // ---------- logika bisnis ----------
+function nextInvoiceNumber(now) {
+  const ym = new Date(now).toISOString().slice(0, 7).replace('-', '');
+  const last = db.prepare("SELECT number FROM invoices WHERE number LIKE ? ORDER BY number DESC LIMIT 1").get('INV/' + ym + '/%');
+  const seq = last ? parseInt(String(last.number).split('/')[2], 10) + 1 : 1;
+  return 'INV/' + ym + '/' + String(seq).padStart(4, '0');
+}
+// total = subtotal + PPN. 'amount' tetap diisi total agar kompatibel dengan kode lama.
+function createInvoice(t, plan, opts) {
+  const now = Date.now();
+  const months = opts.months || 1;
+  const days = opts.days || plan.period_days;
+  const subtotal = opts.subtotal;
+  const tax = Math.round(subtotal * TAX_PERCENT / 100);
+  const id = 'inv_' + crypto.randomBytes(8).toString('hex');
+  db.prepare('INSERT INTO invoices(id,tenant_id,plan_id,amount,period_days,created_at,number,subtotal,tax,tax_rate,months) VALUES(?,?,?,?,?,?,?,?,?,?,?)')
+    .run(id, t.id, plan.id, subtotal + tax, days, now, nextInvoiceNumber(now), subtotal, tax, TAX_PERCENT, months);
+  return db.prepare('SELECT * FROM invoices WHERE id=?').get(id);
+}
+const rpT = (n) => (TAX_PERCENT > 0 ? ' (termasuk PPN ' + TAX_PERCENT + '%)' : '');
+
 function generateInvoices() {
   const now = Date.now(); const created = [];
   const rows = db.prepare(`SELECT t.* FROM tenants t WHERE t.status='active' AND t.valid_until <= ?
@@ -234,12 +280,41 @@ function generateInvoices() {
   for (const t of rows) {
     const plan = getPlan(t.plan_id);
     if (!plan || !plan.active || plan.price <= 0) continue;
-    const id = 'inv_' + crypto.randomBytes(8).toString('hex');
-    db.prepare('INSERT INTO invoices(id,tenant_id,plan_id,amount,period_days,created_at) VALUES(?,?,?,?,?,?)').run(id, t.id, plan.id, plan.price, plan.period_days, now);
-    created.push(id);
-    tell(t.id, 'Tagihan ' + BRAND, 'Halo ' + t.name + ', tagihan ' + BRAND + ' ' + id + ': ' + rpf(plan.price) + ' untuk paket ' + plan.name + '. Masa aktif saat ini sampai ' + fmtD(t.valid_until) + '.' + payLine());
+    const inv = createInvoice(t, plan, { months: 1, days: plan.period_days, subtotal: plan.price });
+    created.push(inv.id);
+    tell(t.id, 'Tagihan ' + BRAND, 'Halo ' + t.name + ', tagihan ' + BRAND + ' ' + (inv.number || inv.id) + ': ' + rpf(inv.amount) + rpT(inv.amount) + ' untuk paket ' + plan.name + ' (jatuh tempo ' + fmtD(t.valid_until) + ').' + payLine());
   }
   return created;
+}
+
+// Pengingat bertingkat (H-7/H-3/H-1) + penangguhan otomatis setelah grace.
+function dunningTick() {
+  const now = Date.now(); const actions = { reminded: 0, suspended: 0 };
+  // 1) pengingat: satu kali per tahap, hanya bila ada invoice terbuka
+  for (const t of db.prepare("SELECT * FROM tenants WHERE status='active' AND valid_until>?").all(now)) {
+    const days = Math.ceil((t.valid_until - now) / DAY);
+    if (!DUNNING_DAYS.includes(days)) continue;
+    const stage = 'd' + days;
+    if (t.remind_stage === stage) continue;
+    const inv = db.prepare("SELECT * FROM invoices WHERE tenant_id=? AND status='open' ORDER BY created_at DESC LIMIT 1").get(t.id);
+    if (!inv) continue;
+    db.prepare('UPDATE tenants SET remind_stage=?, remind_at=? WHERE id=?').run(stage, now, t.id);
+    const plan = getPlan(t.plan_id);
+    tell(t.id, 'Pengingat tagihan ' + BRAND, 'Halo ' + t.name + ', masa aktif paket ' + (plan ? plan.name : '') + ' tersisa ' + days + ' hari (sampai ' + fmtD(t.valid_until) + ').\n'
+      + 'Tagihan ' + (inv.number || inv.id) + ': ' + rpf(inv.amount) + rpT(inv.amount) + '.\n'
+      + 'Mohon segera melakukan pembayaran agar layanan tidak terhenti.' + payLine());
+    actions.reminded++;
+  }
+  // 2) penangguhan otomatis setelah masa tenggang
+  if (AUTO_SUSPEND) {
+    for (const t of db.prepare("SELECT * FROM tenants WHERE status='active' AND valid_until < ?").all(now - SUSPEND_GRACE_DAYS * DAY)) {
+      db.prepare("UPDATE tenants SET status='suspended', suspended_at=? WHERE id=?").run(now, t.id);
+      tell(t.id, 'Layanan ' + BRAND + ' ditangguhkan', 'Halo ' + t.name + ', masa aktif paket Anda sudah lewat ' + SUSPEND_GRACE_DAYS + ' hari dan layanan ditangguhkan sementara. '
+        + 'Data Anda tetap aman. Setelah pembayaran diterima, layanan aktif kembali otomatis.' + payLine());
+      actions.suspended++;
+    }
+  }
+  return actions;
 }
 
 function markPaid(invoiceId, ref) {
@@ -255,9 +330,10 @@ function markPaid(invoiceId, ref) {
     const base = Math.max(t.valid_until, now);
     db.prepare("UPDATE invoices SET status='paid', ref=?, paid_at=? WHERE id=?").run(ref ? String(ref).slice(0, 200) : null, now, inv.id);
     db.prepare('UPDATE tenants SET valid_until=? WHERE id=?').run(base + inv.period_days * DAY, t.id);
+    db.prepare("UPDATE tenants SET remind_stage=NULL, remind_at=NULL, suspended_at=NULL WHERE id=?").run(t.id);
     if (inv.plan_id !== t.plan_id && getPlan(inv.plan_id)) db.prepare('UPDATE tenants SET plan_id=? WHERE id=?').run(inv.plan_id, t.id); // bayar paket lain = ganti paket
     db.exec('COMMIT');
-    tell(t.id, 'Pembayaran diterima', 'Halo ' + t.name + ', pembayaran ' + rpf(inv.amount) + ' (' + inv.id + ') sudah kami terima. Masa aktif ' + BRAND + ' Anda sekarang sampai ' + fmtD(base + inv.period_days * DAY) + '. Terima kasih.');
+    tell(t.id, 'Pembayaran diterima', 'Halo ' + t.name + ', pembayaran ' + rpf(inv.amount) + ' (' + (inv.number || inv.id) + ') sudah kami terima. Masa aktif ' + BRAND + ' Anda sekarang sampai ' + fmtD(base + inv.period_days * DAY) + '. Terima kasih.');
     return { code: 200, body: { ok: true, validUntil: new Date(base + inv.period_days * DAY).toISOString() } };
   } catch (e) { try { db.exec('ROLLBACK'); } catch (_) { /* noop */ } throw e; }
 }
@@ -445,13 +521,9 @@ async function handle(req, res) {
       let inv;
       try {
         const open = db.prepare("SELECT * FROM invoices WHERE tenant_id=? AND status='open'").all(t.id);
-        inv = open.find((i) => i.plan_id === want.id && i.amount === amount && i.period_days === days);
+        inv = open.find((i) => i.plan_id === want.id && (i.subtotal ?? i.amount) === amount && i.period_days === days);
         for (const i of open) if (!inv || i.id !== inv.id) db.prepare("UPDATE invoices SET status='void' WHERE id=?").run(i.id);
-        if (!inv) {
-          const id = 'inv_' + crypto.randomBytes(8).toString('hex');
-          db.prepare('INSERT INTO invoices(id,tenant_id,plan_id,amount,period_days,created_at) VALUES(?,?,?,?,?,?)').run(id, t.id, want.id, amount, days, Date.now());
-          inv = db.prepare('SELECT * FROM invoices WHERE id=?').get(id);
-        }
+        if (!inv) inv = createInvoice(t, want, { months, days, subtotal: amount });
         db.exec('COMMIT');
       } catch (e) { try { db.exec('ROLLBACK'); } catch (_) { /* noop */ } throw e; }
       return send(res, 200, { ok: true, invoice: invoiceView(inv), plan: { id: want.id, name: want.name }, tenant: { name: t.name, email: t.email } });
@@ -638,6 +710,10 @@ async function handle(req, res) {
     if (p === '/admin/stats' && m === 'GET') {
       const now = Date.now(); const q = (sql, ...a) => db.prepare(sql).get(...a);
       const mrr = q("SELECT COALESCE(SUM(p.price),0) v FROM tenants t JOIN plans p ON p.id=t.plan_id WHERE t.status='active' AND t.valid_until>? AND EXISTS (SELECT 1 FROM invoices i WHERE i.tenant_id=t.id AND i.status='paid')", now).v;
+      const monthStart = new Date(new Date().getFullYear(), new Date().getMonth(), 1).getTime();
+      const open = db.prepare("SELECT amount, created_at FROM invoices WHERE status='open'").all();
+      const aging = { d0_7: 0, d8_30: 0, d30p: 0 };
+      for (const i of open) { const age = (now - i.created_at) / DAY; if (age <= 7) aging.d0_7 += i.amount; else if (age <= 30) aging.d8_30 += i.amount; else aging.d30p += i.amount; }
       return send(res, 200, { ok: true, stats: {
         tenants: q('SELECT COUNT(*) c FROM tenants').c,
         active: q("SELECT COUNT(*) c FROM tenants WHERE status='active' AND valid_until>?", now).c,
@@ -645,10 +721,30 @@ async function handle(req, res) {
         expiring7: q("SELECT COUNT(*) c FROM tenants WHERE status='active' AND valid_until BETWEEN ? AND ?", now, now + 7 * DAY).c,
         expired: q("SELECT COUNT(*) c FROM tenants WHERE valid_until<=?", now).c,
         suspended: q("SELECT COUNT(*) c FROM tenants WHERE status='suspended'").c,
+        churn30: q("SELECT COUNT(*) c FROM tenants WHERE status='suspended' AND suspended_at>=?", now - 30 * DAY).c,
         openInvoices: q("SELECT COUNT(*) c FROM invoices WHERE status='open'").c,
+        openAmount: open.reduce((s, i) => s + i.amount, 0),
+        aging,
         mrr,
-        paidThisMonth: q("SELECT COALESCE(SUM(amount),0) v FROM invoices WHERE status='paid' AND paid_at>=?", new Date(new Date().getFullYear(), new Date().getMonth(), 1).getTime()).v,
+        arpu: q("SELECT COUNT(*) c FROM tenants WHERE status='active' AND valid_until>?", now).c ? Math.round(mrr / q("SELECT COUNT(*) c FROM tenants WHERE status='active' AND valid_until>?", now).c) : 0,
+        paidThisMonth: q("SELECT COALESCE(SUM(amount),0) v FROM invoices WHERE status='paid' AND paid_at>=?", monthStart).v,
+        taxThisMonth: q("SELECT COALESCE(SUM(tax),0) v FROM invoices WHERE status='paid' AND paid_at>=?", monthStart).v,
+        taxPercent: TAX_PERCENT,
       } });
+    }
+    if (p === '/admin/export/invoices.csv' && m === 'GET') {
+      const rows = db.prepare(`SELECT i.number, i.id, t.name tenant, i.plan_id, i.subtotal, i.tax, i.tax_rate, i.amount, i.status, i.created_at, i.paid_at, i.ref
+        FROM invoices i LEFT JOIN tenants t ON t.id=i.tenant_id ORDER BY i.created_at DESC LIMIT 5000`).all();
+      return sendCsv(res, 'pulse-invoices.csv',
+        ['nomor', 'id', 'tenant', 'paket', 'subtotal', 'ppn', 'tarif_ppn', 'total', 'status', 'dibuat', 'dibayar', 'ref'],
+        rows.map((r) => [r.number, r.id, r.tenant, r.plan_id, r.subtotal, r.tax, r.tax_rate, r.amount, r.status, new Date(r.created_at).toISOString(), r.paid_at ? new Date(r.paid_at).toISOString() : '', r.ref]));
+    }
+    if (p === '/admin/export/tenants.csv' && m === 'GET') {
+      const rows = db.prepare(`SELECT t.id, t.name, t.email, t.phone, t.plan_id, t.status, t.valid_until, t.created_at, t.usage_routers, t.usage_clients
+        FROM tenants t ORDER BY t.created_at DESC`).all();
+      return sendCsv(res, 'pulse-tenants.csv',
+        ['id', 'nama', 'email', 'telepon', 'paket', 'status', 'aktif_sampai', 'terdaftar', 'router', 'client'],
+        rows.map((r) => [r.id, r.name, r.email, r.phone, r.plan_id, r.status, new Date(r.valid_until).toISOString(), new Date(r.created_at).toISOString(), r.usage_routers, r.usage_clients]));
     }
     if ((mm = /^\/admin\/tenants\/([\w-]+)\/(extend|note)$/.exec(p)) && m === 'POST') {
       const t = db.prepare('SELECT * FROM tenants WHERE id=?').get(mm[1]);
@@ -662,7 +758,7 @@ async function handle(req, res) {
       return send(res, 200, { ok: true, tenant: tenantView(db.prepare('SELECT * FROM tenants WHERE id=?').get(t.id)) });
     }
 
-    if (p === '/admin/plans' && m === 'GET') return send(res, 200, { ok: true, plans: db.prepare('SELECT * FROM plans ORDER BY price').all().map(planView) });
+    if (p === '/admin/plans' && m === 'GET') return send(res, 200, { ok: true, taxPercent: TAX_PERCENT, plans: db.prepare('SELECT * FROM plans ORDER BY price').all().map(planView) });
     if (p === '/admin/plans' && m === 'PUT') {
       const b = await readJson(req); const list = Array.isArray(b) ? b : b.plans;
       if (!Array.isArray(list) || !list.length || list.length > 50) return send(res, 400, { ok: false, error: 'plans_invalid' });
@@ -710,4 +806,9 @@ server.listen(PORT, BIND, () => console.log(`[cloud] Pulse control plane di ${BI
 if (AUTO_INVOICE) {
   const tick = () => { try { const c = generateInvoices(); if (c.length) console.log('[cloud] invoice dibuat:', c.length); } catch (e) { console.error('[cloud] auto-invoice:', e.message); } };
   setTimeout(tick, 10000).unref(); setInterval(tick, 12 * 3600 * 1000).unref();
+}
+// Penagihan: pengingat + penangguhan otomatis, 6 jam sekali
+{
+  const run = () => { try { const a = dunningTick(); if (a.reminded || a.suspended) console.log('[cloud] dunning:', JSON.stringify(a)); } catch (e) { console.error('[cloud] dunning:', e.message); } };
+  setTimeout(run, 30000).unref(); setInterval(run, 6 * 3600 * 1000).unref();
 }

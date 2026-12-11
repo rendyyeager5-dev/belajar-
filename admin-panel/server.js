@@ -235,7 +235,7 @@ function proxy(req, res, pathname, search) {
     const headers = { Authorization: 'Bearer ' + TOKEN, 'Content-Type': req.headers['content-type'] || 'application/json', 'Content-Length': body.length };
     const r = http.request({ hostname: CLOUD.hostname, port: CLOUD.port || 80, path: pathname + search, method: req.method, headers, timeout: 20000 }, pr => {
       if (pr.statusCode === 401) { pr.resume(); return json(res, 502, { ok: false, error: 'CLOUD_ADMIN_TOKEN di server ini tidak cocok dengan control plane.' }); }
-      res.writeHead(pr.statusCode, { 'Content-Type': pr.headers['content-type'] || 'application/json', ...SEC });
+      res.writeHead(pr.statusCode, { 'Content-Type': pr.headers['content-type'] || 'application/json', ...(pr.headers['content-disposition'] ? { 'Content-Disposition': pr.headers['content-disposition'] } : {}), ...SEC });
       pr.pipe(res);
     });
     r.on('timeout', () => r.destroy(new Error('timeout')));

@@ -30,7 +30,7 @@ app.get('/api/plans', async (req, res) => {
     const r = await call('/admin/plans'); const d = await r.json();
     const list = (Array.isArray(d) ? d : (d.plans || [])).filter(p => p.active !== false);
     const pick = (p, ...k) => { for (const x of k) if (x in p) return p[x]; return undefined; }; // null = tanpa batas, undefined = tidak diketahui
-    res.json({ plans: list.map(p => ({ id: p.id, name: p.name, price: p.price ?? p.priceMonthly, maxRouters: pick(p, 'maxRouters', 'routers'), maxClients: pick(p, 'maxClients', 'maxAccounts', 'accounts'), maxUsers: pick(p, 'maxUsers'), periodDays: p.periodDays })) });
+    res.json({ plans: list.map(p => ({ id: p.id, name: p.name, price: p.price ?? p.priceMonthly, maxRouters: pick(p, 'maxRouters', 'routers'), maxClients: pick(p, 'maxClients', 'maxAccounts', 'accounts'), maxUsers: pick(p, 'maxUsers'), periodDays: p.periodDays })), taxPercent: Number(d.taxPercent) || 0 });
   } catch (e) { res.status(502).json({ ok: false, error: 'Server billing tidak terjangkau' }); }
 });
 
@@ -518,13 +518,16 @@ document.querySelectorAll('.f').forEach(c=>{c.addEventListener('mousemove',e=>{c
 // plans (dari API billing, fallback ke CFG.plans)
 const esc=s=>String(s==null?'':s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const lm=v=>v==null?'Tanpa batas':(+v).toLocaleString('id-ID');
-let plans=CFG.plans,mon=1;
+let plans=CFG.plans,mon=1,taxPct=0;
 function showPlans(){
  const keep=$('#sel').value;
  try{const ps=plans.map(p=>+p.price).filter(x=>x>0);if(ps.length)$('#from').textContent=rp(Math.min(...ps));
   const rr=plans.map(p=>p.routers),aa=plans.map(p=>p.accounts);if(![...rr,...aa].some(v=>v==null||!isFinite(+v))){const n=x=>(+x).toLocaleString('id-ID');$('#cb').textContent='Butuh lebih dari '+n(Math.max(...rr))+' router atau '+n(Math.max(...aa))+' client?'}}catch(e){}
  $('#plans').innerHTML=plans.map(p=>{const yr=mon===12,price=yr?p.price*10:p.price,feat=CFG.feat.map(f=>'<li>'+f+'</li>').join('');
   return `<div class="plan rv in ${p.hot?'hot':''}"><h3>${esc(p.name)}</h3>${yr?'<span class="sv">Hemat '+rp(p.price*2)+'</span>':''}<div class="pr">${rp(price)}<small> /${yr?'tahun':'bulan'}</small></div>${yr?'<p class="eq">setara '+rp(p.price*10/12)+' per bulan</p>':''}<p class="d">${esc(p.desc||'')}</p><ul><li>${lm(p.routers)} router</li><li>${lm(p.accounts)} pelanggan (client)</li><li>Akun admin dashboard tanpa batas</li><li>Trial ${CFG.trialDays} hari</li>${p.support?'<li>'+esc(p.support)+'</li>':''}</ul><details><summary>Lihat semua fitur</summary><ul>${feat}</ul></details><a class="btn ${p.hot?'on':''}" href="#daftar" data-p="${esc(p.id)}">Pilih ${esc(p.name)}</a></div>`}).join('');
+ const tnote=$('#taxnote');
+ if(taxPct>0){ if(tnote) tnote.textContent='Harga belum termasuk PPN '+taxPct+'%.'; else $('#plans').insertAdjacentHTML('beforeend','<p class="sub" id="taxnote" style="grid-column:1/-1">Harga belum termasuk PPN '+taxPct+'%.</p>'); }
+ else if(tnote) tnote.remove();
  $('#sel').innerHTML=plans.map(p=>`<option value="${esc(p.id)}">${esc(p.name)}, ${lm(p.routers)} router</option>`).join('');
  if(keep&&plans.some(p=>p.id===keep))$('#sel').value=keep;
  const yr=mon===12,R=(h,fn)=>`<tr><td>${h}</td>${plans.map(p=>'<td>'+fn(p)+'</td>').join('')}</tr>`;
@@ -540,7 +543,8 @@ showPlans();
 fetch(CFG.api+'/plans').then(r=>r.ok?r.json():Promise.reject()).then(d=>{const base=id=>CFG.plans.find(c=>c.id===id)||{};
  const l=(d.plans||d||[]).map(p=>{const c=base(p.id),has=k=>Object.prototype.hasOwnProperty.call(p,k)&&p[k]!==undefined;
   return {id:p.id,name:p.name,price:+(p.price??p.priceMonthly??c.price??0),routers:has('maxRouters')?p.maxRouters:(c.routers??null),accounts:has('maxClients')?p.maxClients:(c.accounts??null),hot:p.hot||c.hot,desc:c.desc||'',support:c.support||''}}).filter(p=>p.id&&p.name&&p.price>0);
- if(l.length){plans=l;showPlans()}}).catch(()=>{});
+ if(typeof d.taxPercent==='number')taxPct=d.taxPercent;
+ if(l.length){plans=l;showPlans()}else if(taxPct>0)showPlans()}}).catch(()=>{});
 // menu mobile
 const nav=$('nav'),bg=$('#bg');bg.onclick=()=>{const o=nav.classList.toggle('open');bg.setAttribute('aria-expanded',o);bg.innerHTML=o?ICX:ICM};
 document.querySelectorAll('#nl a').forEach(a=>a.addEventListener('click',()=>{nav.classList.remove('open');bg.setAttribute('aria-expanded','false');bg.innerHTML=ICM}));

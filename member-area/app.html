@@ -150,7 +150,7 @@ function render(){
   // tagihan terbuka
   const oi=me.openInvoice;let open='';
   if(oi){const pn=(D.plans.find(p=>p.id===oi.planId)||{}).name||oi.planId;
-    open=`<div class="card" style="border-color:var(--on)"><h2>Tagihan menunggu pembayaran</h2><div class="row" style="justify-content:space-between"><div><div style="font-size:24px;font-weight:800">${rp(oi.amount)}</div><div class="mut">${esc(pn)} · ${per(oi.periodDays)} · ${esc(oi.id)} · dibuat ${fds(oi.createdAt)}</div></div><button class="btn p" id="payopen">Bayar sekarang</button></div></div>`;}
+    open=`<div class="card" style="border-color:var(--on)"><h2>Tagihan menunggu pembayaran</h2><div class="row" style="justify-content:space-between"><div><div style="font-size:24px;font-weight:800">${rp(oi.amount)}</div><div class="mut">${esc(pn)} · ${per(oi.periodDays)} · ${esc(oi.number||oi.id)} · dibuat ${fds(oi.createdAt)}</div>${oi.tax?`<div class="mut">termasuk PPN ${oi.taxRate}%: ${rp(oi.tax)}</div>`:''}</div><button class="btn p" id="payopen">Bayar sekarang</button></div></div>`;}
 
   // bayar
   const pay=`<div class="card" id="bayar"><h2>Perpanjang / ganti paket</h2><div class="row" style="margin-bottom:12px"><div class="seg" role="group" aria-label="Periode"><button data-m="1" aria-pressed="${sel.months===1}">Bulanan</button><button data-m="12" aria-pressed="${sel.months===12}">Tahunan · hemat 2 bulan</button></div></div>
@@ -160,7 +160,7 @@ function render(){
   // histori
   const paid=D.invoices.filter(i=>i.status==='paid'),total=paid.reduce((a,i)=>a+i.amount,0);
   const hist=`<div class="card"><h2>Riwayat pembayaran</h2><div class="stats"><div><small>Total dibayar</small><b>${rp(total)}</b></div><div><small>Transaksi lunas</small><b>${paid.length}</b></div><div><small>Pembayaran terakhir</small><b>${paid[0]?fds(paid[0].paidAt):'-'}</b></div></div>
-   <div class="w"><table><tr><th>Tanggal</th><th>Invoice</th><th>Paket</th><th>Periode</th><th class="num">Nominal</th><th>Status</th><th></th></tr>${D.invoices.map(i=>`<tr><td>${fds(i.paidAt||i.createdAt)}</td><td><span class="mut">${esc(i.id)}</span>${i.ref?`<div class="mut" style="font-size:12px">${esc(i.ref)}</div>`:''}</td><td>${esc(i.planName)}</td><td>${per(i.periodDays)}</td><td class="num">${rp(i.amount)}</td><td><span class="bd ${i.status==='paid'?'ok':'wr'}">${i.status==='paid'?'Lunas':'Menunggu'}</span></td><td>${i.status==='paid'?`<button class="btn" data-r="${esc(i.id)}">Bukti</button>`:''}</td></tr>`).join('')||'<tr><td colspan="7" class="mut">Belum ada transaksi.</td></tr>'}</table></div></div>`;
+   <div class="w"><table><tr><th>Tanggal</th><th>Invoice</th><th>Paket</th><th>Periode</th><th class="num">Nominal</th><th>Status</th><th></th></tr>${D.invoices.map(i=>`<tr><td>${fds(i.paidAt||i.createdAt)}</td><td><span class="mut">${esc(i.number||i.id)}</span>${i.ref?`<div class="mut" style="font-size:12px">${esc(i.ref)}</div>`:''}</td><td>${esc(i.planName)}</td><td>${per(i.periodDays)}</td><td class="num">${rp(i.amount)}</td><td><span class="bd ${i.status==='paid'?'ok':'wr'}">${i.status==='paid'?'Lunas':'Menunggu'}</span></td><td>${i.status==='paid'?`<button class="btn" data-r="${esc(i.id)}">Bukti</button>`:''}</td></tr>`).join('')||'<tr><td colspan="7" class="mut">Belum ada transaksi.</td></tr>'}</table></div></div>`;
 
   const help=WA?`<p class="mut" style="text-align:center;margin:6px 0 20px">Butuh bantuan atau paket khusus? <a href="https://wa.me/${esc(WA)}" target="_blank" rel="noopener">Hubungi admin lewat WhatsApp</a></p>`:'';
   $('#mn').innerHTML=alerts+(open?`<div class="grid g2">${sub}${open}</div>`:sub)+usage+pay+hist+help;
@@ -207,7 +207,7 @@ async function doPay(planId,months,btn){
 
 function receipt(id){
   const i=D.invoices.find(x=>x.id===id);if(!i)return;const t=D.me.tenant;
-  $('#receipt').innerHTML=`<h1>Bukti Pembayaran</h1><p>__BRAND__</p><br><table><tr><td>Pelanggan</td><td><b>${esc(t.name)}</b></td></tr><tr><td>No. invoice</td><td>${esc(i.id)}</td></tr><tr><td>Tanggal bayar</td><td>${fd(i.paidAt)}</td></tr><tr><td>Paket</td><td>${esc(i.planName)}</td></tr><tr><td>Periode</td><td>${per(i.periodDays)}</td></tr><tr><td>Referensi</td><td>${esc(i.ref||'-')}</td></tr><tr><td>Nominal</td><td><b>${rp(i.amount)}</b></td></tr><tr><td>Status</td><td><b>LUNAS</b></td></tr></table><p style="margin-top:20px;font-size:12px">Dokumen ini dibuat otomatis dari Member Area.</p>`;
+  $('#receipt').innerHTML=`<h1>Bukti Pembayaran</h1><p>__BRAND__</p><br><table><tr><td>Pelanggan</td><td><b>${esc(t.name)}</b></td></tr><tr><td>No. invoice</td><td>${esc(i.number||i.id)}</td></tr><tr><td>Tanggal bayar</td><td>${fd(i.paidAt)}</td></tr><tr><td>Paket</td><td>${esc(i.planName)}</td></tr><tr><td>Periode</td><td>${per(i.periodDays)}</td></tr><tr><td>Subtotal</td><td>${rp(i.subtotal??i.amount)}</td></tr>${i.tax?`<tr><td>PPN ${i.taxRate}%</td><td>${rp(i.tax)}</td></tr>`:''}<tr><td>Total</td><td><b>${rp(i.amount)}</b></td></tr><tr><td>Referensi</td><td>${esc(i.ref||'-')}</td></tr><tr><td>Status</td><td><b>LUNAS</b></td></tr></table><p style="margin-top:20px;font-size:12px">Dokumen ini dibuat otomatis dari Member Area.</p>`;
   window.print();
 }
 
