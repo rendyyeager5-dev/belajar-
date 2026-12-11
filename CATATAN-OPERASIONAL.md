@@ -114,7 +114,25 @@ systemctl daemon-reload && systemctl restart pulse-cloud pulse-provisioner \
   tertulis di chat/plaintext), lalu pasang login kunci SSH dan nonaktifkan
   `PasswordAuthentication`.
 
-## 8. Yang masih perlu disiapkan pemilik
+## 8. Jika router atau akun terlihat kosong
+
+Data tidak hilang. Biasanya penyebabnya adalah **akun yang dipakai saat login**:
+
+- **Owner** (`rendy`) melihat **semua** router dan menu **Akun**.
+- **Admin Wilayah** (mis. `rian` = CIAWI JAPURA, `juhri` = ANCARAN) hanya melihat
+  router di wilayahnya (1 router) dan daftar akunnya kosong. Ini memang desain
+  pembatasan wilayah, bukan data hilang.
+- Cek badge di kanan atas: `Owner` / `Admin Wilayah - <wilayah>`.
+- Untuk melihat semuanya: tombol **Keluar**, lalu login dengan username **rendy**
+  (owner) dan hapus centang **Ingat saya** agar username admin wilayah tidak
+  terisi otomatis lagi. Dari panel admin, tombol **Buka Pulse Monitor** juga
+  masuk otomatis sebagai owner (SSO).
+- Jangan memakai `/pilih-set?k=zztest` untuk akun utama. Itu instance demo tenant
+  yang memang kosong (0 router). Untuk kembali: `/pilih-keluar`.
+- Saat berganti tenant, nginx menghapus cookie sesi (`connect.sid`) sekaligus,
+  supaya sesi aplikasi utama dan aplikasi tenant tidak saling tertukar.
+
+## 9. Yang masih perlu disiapkan pemilik
 
 1. **DNS wildcard** `*` (atau `*.ntwr-mon.web.id`) di Cloudflare, proxied, agar
    subdomain `<slug>-app` berfungsi. Tanpa itu, pakai `/pilih` (mode `path`).
