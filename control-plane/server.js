@@ -30,6 +30,8 @@ const AUTO_PROVISION = String(process.env.AUTO_PROVISION || '').toLowerCase() ==
 const PORT_BASE = parseInt(process.env.PORT_BASE, 10) || 4100;
 const BASE_DOMAIN = String(process.env.BASE_DOMAIN || '').replace(/^\.+|\.+$/g, ''); // mis. pulse.domain.id -> https://<slug>.pulse.domain.id
 const SITE_URL = String(process.env.SITE_URL || '').replace(/\/$/, ''); // alamat web jualan, untuk tautan bayar di pesan
+const TENANT_URL_MODE = String(process.env.TENANT_URL_MODE || 'subdomain').toLowerCase(); // 'subdomain' atau 'path' (bila DNS wildcard belum ada)
+const TENANT_HUB_URL = String(process.env.TENANT_HUB_URL || (BASE_DOMAIN ? 'https://bill.' + BASE_DOMAIN : '')).replace(/\/+$/, '');
 const BRAND = String(process.env.BRAND_NAME || 'Pulse Billing').slice(0, 60);
 const SEND_TOKEN = String(process.env.NOTIFY_SEND_TOKEN || 'true').toLowerCase() !== 'false'; // kirim token lewat WA/email
 const TAX_PERCENT = Math.min(Math.max(parseFloat(process.env.TAX_PERCENT) || 0, 0), 100); // PPN, mis. 11
@@ -221,7 +223,7 @@ function bearer(req) { const m = /^Bearer\s+(\S+)$/i.exec(req.headers.authorizat
 
 const getPlan = (id) => db.prepare('SELECT * FROM plans WHERE id=?').get(id);
 const tenantView = (t) => ({ hasPassword: !!t.pw_hash, id: t.id, name: t.name, email: t.email, phone: t.phone || null, note: t.note || null, planId: t.plan_id, status: t.status, validUntil: new Date(t.valid_until).toISOString(), createdAt: new Date(t.created_at).toISOString(), lastSeen: t.last_seen ? new Date(t.last_seen).toISOString() : null,
-  provision: { status: t.prov_status || 'none', slug: t.slug || null, port: t.port || null, url: t.prov_url || tenantUrl(t.slug), error: t.prov_error || null },
+  provision: { status: t.prov_status || 'none', slug: t.slug || null, port: t.port || null, url: effectiveTenantUrl(t), error: t.prov_error || null },
   usage: usageView(t) });
 const usageView = (t) => ({ routers: t.usage_routers ?? null, clients: t.usage_clients ?? null, users: t.usage_users ?? null, at: t.usage_at ? new Date(t.usage_at).toISOString() : null });
 const invoiceView = (i) => ({ id: i.id, number: i.number || null, tenantId: i.tenant_id, planId: i.plan_id, subtotal: i.subtotal ?? i.amount, tax: i.tax || 0, taxRate: i.tax_rate || 0, amount: i.amount, months: i.months || null, periodDays: i.period_days, status: i.status, ref: i.ref, createdAt: new Date(i.created_at).toISOString(), paidAt: i.paid_at ? new Date(i.paid_at).toISOString() : null });
@@ -229,7 +231,13 @@ const planView = (p) => ({ id: p.id, name: p.name, price: p.price, maxRouters: p
 
 const fmtD = (ms) => new Date(ms).toLocaleDateString('id-ID', { day: 'numeric', month: 'long', year: 'numeric' });
 const rpf = (n) => 'Rp ' + Math.round(n).toLocaleString('id-ID');
-const tenantUrl = (slug) => (BASE_DOMAIN && slug ? 'https://' + slug + '-app.' + BASE_DOMAIN : null);
+const tenantUrl = (slug) => {
+  if (!slug) return null;
+  if (TENANT_URL_MODE === 'path' && TENANT_HUB_URL) return TENANT_HUB_URL + '/pilih-set?k=' + encodeURIComponent(slug);
+  return BASE_DOMAIN ? 'https://' + slug + '-app.' + BASE_DOMAIN : null;
+};
+// prov_url dipakai apa adanya pada mode subdomain; pada mode path selalu dihitung ulang
+const effectiveTenantUrl = (t) => (TENANT_URL_MODE === 'path' ? tenantUrl(t.slug) : (t.prov_url || tenantUrl(t.slug)));
 function slugFor(name) {
   const base = (String(name).toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 22).replace(/-+$/, '')) || 'tenant';
   let s = base.length < 2 ? base + 'x' : base;
@@ -484,7 +492,7 @@ async function handle(req, res) {
         tenant: { name: t.name, email: t.email, state, planId: t.plan_id, plan: plan ? plan.name : t.plan_id, validUntil: new Date(t.valid_until).toISOString(), daysLeft: Math.ceil((t.valid_until - now) / DAY), trial: !paid },
         limits: plan ? { maxRouters: plan.max_routers, maxClients: plan.max_clients, maxUsers: plan.max_users } : null,
         usage: usageView(t),
-        instance: { status: t.prov_status || 'none', url: t.prov_url || tenantUrl(t.slug), lastSeen: t.last_seen ? new Date(t.last_seen).toISOString() : null },
+        instance: { status: t.prov_status || 'none', url: effectiveTenantUrl(t), lastSeen: t.last_seen ? new Date(t.last_seen).toISOString() : null },
         contact: { phone: t.phone || null },
         openInvoice: open ? invoiceView(open) : null,
         lastPaid: paid ? { paidAt: new Date(paid.paid_at).toISOString(), amount: paid.amount } : null,
@@ -698,7 +706,7 @@ async function handle(req, res) {
       if (!t) return send(res, 404, { ok: false, error: 'tenant_not_found' });
       const b = await readJson(req);
       if (b.ok) {
-        const url = (b.url && /^https?:\/\/\S+$/.test(String(b.url)) ? String(b.url) : tenantUrl(t.slug) || null);
+        const url = (TENANT_URL_MODE === 'path' ? tenantUrl(t.slug) : (b.url && /^https?:\/\/\S+$/.test(String(b.url)) ? String(b.url) : tenantUrl(t.slug))) || null;
         db.prepare("UPDATE tenants SET prov_status='done', prov_token=NULL, prov_error=NULL, prov_url=? WHERE id=?").run(url, t.id);
         if ((t.prov_kind || 'create') === 'create') tell(t.id, 'Dashboard ' + BRAND + ' siap', 'Halo ' + t.name + ', dashboard Pulse Anda sudah siap' + (url ? ': ' + url : '.') + '\nBuka, lalu buat akun owner pertama (halaman setup). Kami siap membantu menambahkan router.');
       } else db.prepare("UPDATE tenants SET prov_status='failed', prov_error=? WHERE id=?").run(String(b.error || 'gagal').slice(0, 300), t.id);

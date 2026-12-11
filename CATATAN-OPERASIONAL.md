@@ -23,6 +23,10 @@ dan hanya Cloudflare + localhost yang bisa menjangkau layanan internal (UFW).
 - **Cara cadangan (sudah aktif):** buka `https://bill.ntwr-mon.web.id/pilih`,
   masukkan slug tenant (mis. `zztest`), lalu login. Pilihan disimpan di cookie
   `pulse_tenant` selama 1 tahun.
+- Tautan **buka dashboard** di member area/admin otomatis memakai mode cadangan
+  (`https://bill.ntwr-mon.web.id/pilih-set?k=<slug>`) karena
+  `TENANT_URL_MODE=path` di `cloud.env`. Setelah DNS wildcard tersedia, ubah
+  menjadi `TENANT_URL_MODE=subdomain` lalu `systemctl restart pulse-cloud`.
 - Peta tenant (`/etc/nginx/conf.d/pulse-tenants-map.conf`) dan routing subdomain
   (`pulse-host-routing.conf`) dibuat otomatis dari `cloud.db` tiap 2 menit oleh
   `pulse-sync-tenants.sh` dan `pulse-sync-nginx.sh`.
@@ -113,7 +117,8 @@ systemctl daemon-reload && systemctl restart pulse-cloud pulse-provisioner \
 ## 8. Yang masih perlu disiapkan pemilik
 
 1. **DNS wildcard** `*` (atau `*.ntwr-mon.web.id`) di Cloudflare, proxied, agar
-   subdomain `<slug>-app` berfungsi. Tanpa itu, pakai `/pilih`.
+   subdomain `<slug>-app` berfungsi. Tanpa itu, pakai `/pilih` (mode `path`).
+   Setelah wildcard aktif, set `TENANT_URL_MODE=subdomain` di `cloud.env`.
 2. **Kredensial Midtrans** (atau gateway lain) untuk pembayaran otomatis.
 3. **Offsite backup** (rclone ke Google Drive/S3) agar backup tidak hanya di VPS.
 4. **WhatsApp/SMTP** di `cloud.env` (`WA_API_URL`, `SMTP_*`) agar pengingat dan
