@@ -31,6 +31,36 @@ dan hanya Cloudflare + localhost yang bisa menjangkau layanan internal (UFW).
   (`pulse-host-routing.conf`) dibuat otomatis dari `cloud.db` tiap 2 menit oleh
   `pulse-sync-tenants.sh` dan `pulse-sync-nginx.sh`.
 
+### 2.1 Daftar tenant internal (dipisah per wilayah)
+
+Dibuat 11 Des 2026 dari data instance utama. Tiap tenant punya container,
+data, dan akun owner sendiri (password sama dengan akun lamanya). Instance
+utama tetap utuh dan tetap dipegang `rendy` sebagai owner pusat.
+
+| Akun owner | Slug | Wilayah | Router | Jumlah router | Link masuk |
+|---|---|---|---|---|---|
+| azalea | `jatipancur` | JATIPANCUR | SIGNALL-AZNET | 1 | `/pilih-set?k=jatipancur` |
+| lutfi | `rando-bwa-dukuh-lor` | RANDO BWA, DUKUH LOR | (belum ada) | 0 | `/pilih-set?k=rando-bwa-dukuh-lor` |
+| juhri | `ancaran` | ANCARAN | PMY-ANC | 1 | `/pilih-set?k=ancaran` |
+| asep | `cihideng-hilir` | CIHIDENG HILIR | PMY-CHDNG HLR | 1 | `/pilih-set?k=cihideng-hilir` |
+| rian | `ciawi-japura` | CIAWI JAPURA | RO-PMY-CWI J | 1 | `/pilih-set?k=ciawi-japura` |
+| adhi | `windu-haji` | WINDU HAJI | RO-BYN-WINDU | 1 | `/pilih-set?k=windu-haji` |
+| marwan | `sepatan-benda` | SEPATAN BARU, BENDA BARU | RO-DIST-SPT01, RO-DISTRB-BENDA | 2 | `/pilih-set?k=sepatan-benda` |
+
+Awali dengan `https://bill.ntwr-mon.web.id`. Lisensi tiap tenant: plan
+**Internal** (Rp0), berlaku sampai **11 Des 2027**. Port dashboard 4201–4213,
+halaman isolir 8201–8213 (hanya di `127.0.0.1`).
+
+Catatan: `lutfi` belum punya router karena wilayahnya belum terdaftar di
+`routers.json`; router bisa ditambahkan dari dalam tenant-nya sendiri.
+
+### 2.2 Pindah antar tenant / kembali ke utama
+
+- Masuk tenant: `/pilih-set?k=<slug>` (cookie 1 tahun).
+- Kembali ke instance utama: `/pilih-keluar`.
+- Cookie sesi (`connect.sid`) ikut dihapus saat berganti tenant agar tidak
+  tertukar.
+
 ## 3. Billing
 
 Diatur lewat `/opt/pulse-app/control-plane/cloud.env` lalu
