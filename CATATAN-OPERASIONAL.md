@@ -123,3 +123,5 @@ systemctl daemon-reload && systemctl restart pulse-cloud pulse-provisioner \
 3. **Offsite backup** (rclone ke Google Drive/S3) agar backup tidak hanya di VPS.
 4. **WhatsApp/SMTP** di `cloud.env` (`WA_API_URL`, `SMTP_*`) agar pengingat dan
    invoice benar-benar terkirim. Tanpa itu pesan hanya masuk antrean.
+   Setelah WA/SMTP aktif dan DNS wildcard siap, set `AUTO_PROVISION=true` agar
+   tenant baru dibuat otomatis (sekarang masih manual lewat panel admin).
