@@ -401,7 +401,8 @@ PostDown = iptables -D FORWARD -i %i -j ACCEPT; iptables -D FORWARD -o %i -j ACC
     add(`# 2) Profil isolir "${isoName}"`);
     add('/ppp/profile');
     if (exists) {
-      add(`# Profil sudah ada — dipakai ulang tanpa perubahan.`);
+      add(`# Profil sudah ada — pastikan address-list isolir terpasang.`);
+      add(`set [find name="${ros(isoName)}"] address-list="${ros(listName)}"`);
     } else {
       const attrs = [`name="${ros(isoName)}"`, `rate-limit="${ros(rate)}"`, `address-list="${ros(listName)}"`, 'comment="Pulse isolir"'];
       if (local) attrs.push(`local-address=${ros(local)}`);
@@ -498,7 +499,8 @@ PostDown = iptables -D FORWARD -i %i -j ACCEPT; iptables -D FORWARD -o %i -j ACC
     add(`# 2) Profil isolir "${isoName}"`);
     add('/ppp/profile');
     if (exists) {
-      add('# Profil sudah ada — dipakai ulang tanpa perubahan.');
+      add('# Profil sudah ada — pastikan address-list isolir terpasang.');
+      add(`set [find name="${ros(isoName)}"] address-list="${ros(listName)}"`);
     } else {
       const attrs = [`name="${ros(isoName)}"`, `rate-limit="${ros(rate)}"`, `address-list="${ros(listName)}"`, 'comment="Pulse isolir"'];
       if (local) attrs.push(`local-address=${ros(local)}`);

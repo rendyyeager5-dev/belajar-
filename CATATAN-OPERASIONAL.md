@@ -292,3 +292,33 @@ Data tidak hilang. Biasanya penyebabnya adalah **akun yang dipakai saat login**:
   dari host.
 - Backup sebelum perubahan:
   `/opt/pulse-backups/20261214-025103-softether-ip/`.
+
+### Handover owner & isolir CIAWI (2026-12-14)
+
+- Peran **owner pusat** pada akun `rendy` dicabut (`owner` dihapus dari
+  `mikrotik-monitor/data/users.json`). Akun tetap admin pusat untuk
+  perawatan VPN/router. Login `rendy` sudah diuji (`ok:true`).
+  Backup: `/opt/pulse-backups/20261214-025652-handover-owner/users.json`.
+- Setiap tenant sudah punya owner sendiri di `data/users.json` container
+  masing-masing; pengelolaan billing ada di tangan pengelola tenant.
+- **CIAWI — isolir terpasang:**
+  - Profil `EXPIRE-USER` diberi `address-list=ISOLIR`.
+  - Filter (urutan benar): `pulse-isolir-dns` (UDP 53),
+    `pulse-isolir-allow` (TCP ke `10.90.0.2:8081`), lalu
+    `pulse-isolir-block` (drop) di posisi ketiga.
+  - NAT `pulse-isolir-http`: dstnat TCP 80 -> `10.90.0.2:8081`.
+  - Tidak ada pelanggan aktif di profil `EXPIRE-USER` saat pemasangan;
+    counter aturan masih 0. Halaman isolir sudah diuji `200` lewat tunnel.
+- **Generator skrip diperbaiki** (`vpn.js`): aturan blokir dibuat lebih
+  dulu, lalu pengecualian disisipkan `place-before=[find
+  comment="pulse-isolir-block"]`. Untuk profil yang sudah ada, skrip kini
+  menambahkan `set ... address-list="ISOLIR"` agar isolir benar-benar
+  berlaku. Sudah diverifikasi lewat API pembuatan skrip CIAWI.
+- **GitHub:** remote `origin` = `git@github.com:rendyyeager5-dev/belajar-.git`.
+  Commit lokal sudah dibuat; `git push` masih menunggu deploy key
+  `pulse-vps-deploy` didaftarkan di repo GitHub (Settings > Deploy keys,
+  centang *Allow write access*).
+  Publik key:
+  `ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIH7DAJ4/riua1txYd4DZRIBXA68Q++3Xs/dBFs9h3eak pulse-vps-deploy`
+- Skrip deploy baru: `scripts/deploy-vps.sh` (pull GitHub, backup data,
+  npm install bila perlu, restart service host).
