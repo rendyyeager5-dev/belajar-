@@ -173,3 +173,122 @@ Data tidak hilang. Biasanya penyebabnya adalah **akun yang dipakai saat login**:
    invoice benar-benar terkirim. Tanpa itu pesan hanya masuk antrean.
    Setelah WA/SMTP aktif dan DNS wildcard siap, set `AUTO_PROVISION=true` agar
    tenant baru dibuat otomatis (sekarang masih manual lewat panel admin).
+
+## 10. VPN WireGuard, Isolir, dan Ping Pelanggan (11 Des 2026)
+
+- **VPN server** memakai WireGuard `wg0` di `10.88.0.1/24`, port publik
+  `51820/udp` (UFW dibuka). Konfigurasi: `/etc/wireguard/wg0.conf`; daftar peer
+  router: `/opt/pulse-app/mikrotik-monitor/data/wireguard-peers.json`.
+  Peer ikut dipulihkan otomatis saat `wg-quick@wg0` restart (PostUp `wg addconf`).
+- **Halaman isolir** tetap di port `8081/tcp` (UFW dibuka). RouterOS 7 diarahkan
+  lewat tunnel ke `10.88.0.1:8081`; RouterOS 6 memakai URL publik
+  `http://191.222.33.37:8081/` karena belum mendukung WireGuard.
+- Menu **Mikrotik › VPN Server & Isolir**:
+  - `Siapkan / Perbarui VPN Server` membuat kunci + menyalakan `wg0` + UFW.
+  - `Buat / Perbarui VPN` membuat peer dan mengunduh skrip `.rsc` per router.
+  - Skrip **tidak** diterapkan otomatis. Tempel di WinBox › New Terminal.
+  - Profil isolir memakai profil yang sudah ada di router (mis. `prof-expire`,
+    `EXPIRE`, `EXPIRE-USER`, `isolir`, `EXPIRE_PULSE`). Profil lama **tidak
+    diubah**; skrip hanya membuat profil baru bila belum ada.
+  - Profil bisa dipaksa per router lewat kolom **Profil Isolir** di form router.
+- **Ping pelanggan**: tombol `Ping` di kartu pelanggan menjalankan `/ping` dari
+  router tempat pelanggan terdaftar. Hasil: alamat, status online, packet loss,
+  dan min/rata-rata/maks (durasi RouterOS seperti `1ms200us` sudah dikonversi).
+- **Penting (JATIPANCUR/SIGNALL-AZNET):** grup user API `pulse` belum punya
+  policy `test`, jadi ping ditolak `not enough permissions (9)`. Tambahkan
+  policy `test` ke grup/user API itu bila ping dari Pulse ingin dipakai.
+- **Image tenant:** `pulse:latest` sudah di-rebuild dengan fitur ini. Container
+  tenant yang sedang jalan masih memakai image lama sampai di-recreate
+  (`docker rm -f pulse-<slug>` + jalankan `provision.sh`). Data tenant tidak
+  terhapus. Jangan recreate tanpa persetujuan karena terjadi downtime singkat.
+
+## 2026-12-13 — Perbaikan SSTP SoftEther (upgrade 5.2.5192)
+
+- Server SoftEther di-upgrade dari paket Ubuntu 5.01.9674 ke **SoftEther VPN 5.2.5192** (build dari source, OQS/post-quantum dimatikan).
+- Lokasi baru: `/opt/softether/vpnserver/` (binary `vpnserver`, `vpncmd`, `hamcore.se2`, config `vpn_server.config`, log di `server_log/`).
+- Service: `softether-vpnserver` (systemd unit diperbarui, `WorkingDirectory=/opt/softether/vpnserver`, `ReadWritePaths=/opt/softether /var/lib/softether`).
+- `/usr/bin/vpncmd` sekarang symlink ke binary 5.2.
+- Backup sebelum upgrade: `/opt/pulse-backups/20261213-004956-softether/`.
+- Hasil uji: SSTP membalas `HTTP/1.1 200 OK`; klien SSTP `sstpc` berhasil autentikasi dan mendapat IP `10.90.0.10` peer `10.90.0.254`.
+- L2TP/IPsec tetap aktif (UDP 500/4500 listening), local bridge `PULSE -> tap_pulse` berstatus Operating.
+- Catatan: bila suatu saat paket `softether-vpnserver` dari apt di-upgrade, unit systemd bisa tertimpa; service Pulse memakai binary di `/opt/softether`, bukan paket apt.
+
+### Ping pelanggan JATIPANCUR (tertunda)
+
+- User API `pulse` di JATIPANCUR tidak punya izin `policy`, jadi `/user group set` ditolak (`not enough permissions`).
+- Jalankan di WinBox/terminal router JATIPANCUR sebagai admin penuh:
+  `/user group set [find name="pulse"] policy="read,write,sensitive,api,!local,!telnet,!ssh,!ftp,!reboot,!policy,test,!winbox,!password,!web,!sniff,!romon,!rest-api"`
+- Setelah itu ping dari Pulse ke pelanggan JATIPANCUR akan diizinkan.
+
+## 2026-12-14 — Client area baru + restrukturisasi aset panel
+
+### Client area pelanggan (`https://clientarea.ntwr-mon.web.id`)
+- `portal-pelanggan/client-web/login.html` dan `app.html` ditulis ulang:
+  login PPPoE dengan tampilan kartu modern, tombol lihat sandi, ingat username,
+  pesan galat yang jelas, dan layout responsif.
+- Dashboard pelanggan: kartu sambutan + status layanan/online, chip paket,
+  jatuh tempo & tarif, banner isolir/terlambat, data layanan (paket, IP, uptime,
+  sisa hari), tagihan belum dibayar, cara membayar (salin info), riwayat
+  pembayaran dengan modal bukti bayar + cetak, tombol WhatsApp, serta
+  refresh otomatis 60 detik.
+- Modal keluar, modal bukti pembayaran, toast, dan print memakai gaya sendiri
+  (bukan alert bawaan browser).
+- Backup sebelum perubahan: `/opt/pulse-backups/20261214-021442-portal-client/`.
+- Login diuji langsung terhadap router produksi (kredensial PPPoE valid → 200,
+  `/api/me` mengembalikan data pelanggan); validasi kosong dan sandi salah
+  menampilkan pesan yang sesuai.
+
+### Restrukturisasi aset panel (`mikrotik-monitor/public`)
+- Aset dipindah ke folder fitur (URL lama di root dihapus):
+  - `css/` — semua stylesheet panel + paket.
+  - `js/core/` — safe, dialog, app, ui, mobile, license-banner.
+  - `js/pelanggan/` — customers (tambah/semua pelanggan), catalog (paket internet).
+  - `js/jaringan/` — acs (ONT), olt, ops (interfaces/MikroTik/VPN).
+  - `js/keuangan/` — finance, invoice.
+  - `js/pengaturan/` — appsettings, modules (wilayah/daerah/integrasi), history.
+  - `js/paket/` — paket.js.
+- `index.html`, `paket.html`, dan daftar cache `sw.js` diperbarui; cache shell
+  dinaikkan ke `pulse-shell-v80`. Semua 30 tab diuji aktif tanpa galat JS/404.
+- Backup sebelum restrukturisasi: `/opt/pulse-backups/20261214-022208-public-restructure/`.
+- Image `pulse:latest` di-rebuild dan `public/` + portal baru disalin ke seluruh
+  container tenant yang berjalan; semuanya merespons 200.
+
+### Uji ulang SSTP & temuan CIAWI (2026-12-14)
+
+- Port API CIAWI `remote.digitaljb.com:30844` kini **terbuka** dari server.
+- Router CIAWI sudah punya interface SSTP bernama **PULSE**:
+  `connect-to=191.222.33.37:443`, user `pulse-ro-pmy-cwi-j`,
+  `verify-server-certificate=false`, `profile=default-encryption`,
+  tetapi masih `disabled=yes` / `running=false`. Belum diaktifkan karena
+  perubahan konfigurasi router harus disetujui admin.
+- Uji kredensial yang sama dari server berhasil: `sstpc` mendapat
+  `10.90.0.10`/`10.90.0.11` peer `10.90.0.254`, ping ke `10.90.0.1` dan
+  `10.90.0.254` lolos, dan halaman isolir `http://10.90.0.1:8081/`
+  merespons **200** lewat tunnel.
+- Setelah restart SoftEther, `tap_pulse` tampil `NO-CARRIER` tetapi local
+  bridge berstatus `Operating` dan trafik tunnel tetap jalan. Tidak perlu
+  tindakan; cukup pastikan `pulse-tap` aktif sebelum `softether-vpnserver`.
+- L2TP/IPsec: listener UDP 500/4500 aktif. CIAWI juga punya client L2TP lain
+  (`PMY`) yang sedang running, tidak diubah.
+
+### Perbaikan alamat server SoftEther (2026-12-14)
+
+- Local bridge SoftEther membuat interface **tap_tap_pulse** (bukan `tap_pulse`).
+  Host diberi alamat **10.90.0.2/24** oleh `pulse-vpn-tap-ip.service`
+  (`/usr/local/sbin/pulse-vpn-tap-ip.sh`), berjalan setelah SoftEther.
+- `10.90.0.1` adalah gateway SecureNAT dan tidak menjawab ping; karena
+  router memakai `add-default-route=no`, gateway ini tidak dipakai.
+  Halaman isolir **hanya** bisa diakses di `http://10.90.0.2:8081/`.
+- `vpn.js`: `SE_SERVER_IP` diubah dari `10.90.0.1` menjadi `10.90.0.2`
+  (dipakai untuk dst-nat HTTP isolir dan filter accept). Sudah disalin ke
+  7 container tenant dan service `pulse-monitor` di-restart.
+  **Catatan:** perubahan ini masih hasil `docker cp`; rebuild image
+  `pulse:latest` diperlukan sebelum container di-recreate.
+- Verifikasi: klien SSTP uji (`sstpc`) mendapat `10.90.0.11`, ping ke
+  `10.90.0.2` lolos, `curl http://10.90.0.2:8081/` = **200**.
+- CIAWI: interface `PULSE` diaktifkan, `running=true`, mendapat
+  `10.90.0.10/32` peer `10.90.0.254`; ping router ke `10.90.0.2` lolos.
+  `/tool fetch` di CIAWI diblokir `device-mode`, jadi uji HTTP dilakukan
+  dari host.
+- Backup sebelum perubahan:
+  `/opt/pulse-backups/20261214-025103-softether-ip/`.

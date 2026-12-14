@@ -214,7 +214,7 @@
         const body = { username: u, name: cu ? cu.name : '', region: cu ? cu.region : '', profile: cu ? cu.profile : '', amount: $('#fpAmount', c.ov).value, date: $('#fpDate', c.ov).value, period: $('#fpPeriod', c.ov).value, method: $('#fpMethod', c.ov).value, agentId: $('#fpAgent', c.ov).value, note: $('#fpNote', c.ov).value, extend: $('#fpExtend', c.ov).checked };
         c.btn.disabled = true;
         let d = await j('/api/finance/payments', 'POST', body);
-        if (d.duplicate && confirm(d.error + '\nTetap catat pembayaran lagi?')) d = await j('/api/finance/payments', 'POST', { ...body, force: true });
+        if (d.duplicate && (await pulseConfirm(d.error + '\nTetap catat pembayaran lagi?', { title: 'Pembayaran mungkin ganda', okLabel: 'Tetap catat' }))) d = await j('/api/finance/payments', 'POST', { ...body, force: true });
         c.btn.disabled = false;
         if (!d.ok) return setMsg($('#fpMsg', c.ov), false, d.error || 'Gagal menyimpan.');
         c.close(); load(true);
@@ -295,7 +295,7 @@
       (r.data || []).length ? r.data.map((s) => `<tr><td data-label="Tanggal">${fmtDate(s.date)}</td><td data-label="Jumlah"><b>${rp(s.amount)}</b></td><td data-label="Catatan">${esc(s.note) || '—'}</td><td data-label=""><button class="btn-mini" data-del-set="${esc(s.id)}">Hapus</button></td></tr>`).join('')
         : '<tr><td colspan="4" class="muted">Belum ada setoran.</td></tr>'}</tbody></table></div>`, [{ text: 'Tutup', onClick: (c) => c.close() }]);
     m.ov.addEventListener('click', async (e) => {
-      const b = e.target.closest('[data-del-set]'); if (!b || !confirm('Hapus setoran ini?')) return;
+      const b = e.target.closest('[data-del-set]'); if (!b || !(await pulseConfirm('Setoran ini akan dihapus dari riwayat.', { title: 'Hapus setoran?', danger: true, okLabel: 'Hapus' }))) return;
       const d = await j('/api/finance/settlements/' + encodeURIComponent(b.dataset.delSet), 'DELETE');
       if (d.ok) { m.close(); await load(true); histModal(a); } else alert(d.error || 'Gagal menghapus.');
     });
@@ -330,12 +330,12 @@
       const t = (a) => e.target.closest('[' + a + ']');
       let b;
       if ((b = t('data-fn-pay'))) return payModal(b.dataset.fnPay);
-      if ((b = t('data-fn-delpay'))) { if (!confirm('Hapus pembayaran ini? Jatuh tempo pelanggan tidak ikut dikembalikan.')) return; const d = await j('/api/finance/payments/' + encodeURIComponent(b.dataset.fnDelpay), 'DELETE'); return d.ok ? load(true) : alert(d.error); }
-      if ((b = t('data-fn-delexp'))) { if (!confirm('Hapus pengeluaran ini?')) return; const d = await j('/api/finance/expenses/' + encodeURIComponent(b.dataset.fnDelexp), 'DELETE'); return d.ok ? load(true) : alert(d.error); }
+      if ((b = t('data-fn-delpay'))) { if (!(await pulseConfirm('Jatuh tempo pelanggan tidak ikut dikembalikan.', { title: 'Hapus pembayaran ini?', danger: true, okLabel: 'Hapus' }))) return; const d = await j('/api/finance/payments/' + encodeURIComponent(b.dataset.fnDelpay), 'DELETE'); return d.ok ? load(true) : alert(d.error); }
+      if ((b = t('data-fn-delexp'))) { if (!(await pulseConfirm('Pengeluaran ini akan dihapus dari laporan.', { title: 'Hapus pengeluaran?', danger: true, okLabel: 'Hapus' }))) return; const d = await j('/api/finance/expenses/' + encodeURIComponent(b.dataset.fnDelexp), 'DELETE'); return d.ok ? load(true) : alert(d.error); }
       if ((b = t('data-fn-agent'))) return agentModal(agentById(b.dataset.fnAgent));
       if ((b = t('data-fn-settle'))) return settleModal(agentById(b.dataset.fnSettle));
       if ((b = t('data-fn-histo'))) return histModal(agentById(b.dataset.fnHisto));
-      if ((b = t('data-fn-delagent'))) { if (!confirm('Hapus data ini?')) return; const d = await j('/api/finance/agents/' + encodeURIComponent(b.dataset.fnDelagent), 'DELETE'); return d.ok ? load(true) : alert(d.error); }
+      if ((b = t('data-fn-delagent'))) { if (!(await pulseConfirm('Reseller/Biller ini akan dihapus. Riwayat pembayaran yang sudah tercatat tetap ada.', { title: 'Hapus data reseller/biller?', danger: true, okLabel: 'Hapus' }))) return; const d = await j('/api/finance/agents/' + encodeURIComponent(b.dataset.fnDelagent), 'DELETE'); return d.ok ? load(true) : alert(d.error); }
     });
   }
   if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', init); else init();

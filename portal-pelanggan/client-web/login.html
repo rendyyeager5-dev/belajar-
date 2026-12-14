@@ -1,45 +1,172 @@
 <!DOCTYPE html>
 <html lang="id"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="robots" content="noindex,nofollow">
+<meta name="theme-color" content="#4f46e5">
 <title>Masuk — Client Area __BRAND__</title>
 <style>
-:root{--ink:#0f172a;--mut:#64748b;--line:#d5dbe8;--on:#4f46e5;--card:#fff}
+:root{
+  --ink:#0f172a;--mut:#64748b;--line:#e6e8ef;--soft:#f6f7fb;
+  --brand:#4f46e5;--brand-2:#4338ca;--danger:#dc2626;
+}
 *{box-sizing:border-box;margin:0}
-body{min-height:100vh;display:grid;place-items:center;padding:20px;font:15px/1.5 system-ui,-apple-system,Segoe UI,Roboto,sans-serif;color:var(--ink);background:linear-gradient(135deg,#1d4ed8,#4f46e5 60%,#6d28d9)}
-main{width:100%;max-width:400px;background:var(--card);border-radius:18px;padding:28px 26px;box-shadow:0 18px 50px rgba(15,23,42,.35)}
-.tag{display:inline-block;font-size:11.5px;font-weight:700;letter-spacing:.06em;text-transform:uppercase;color:var(--on);background:#eef2ff;border-radius:99px;padding:3px 10px;margin-bottom:10px}
-h1{font-size:22px;margin-bottom:4px}p{color:var(--mut);font-size:13.5px;margin-bottom:16px}
-label{display:block;font-size:12.5px;font-weight:600;color:var(--mut);margin:12px 0 4px}
-input[type=text],input[type=password]{width:100%;font:16px system-ui,sans-serif;padding:11px 12px;border:1px solid var(--line);border-radius:10px}
-input:focus-visible,button:focus-visible{outline:3px solid #c7d2fe;outline-offset:1px;border-color:var(--on)}
-.show{display:flex;align-items:center;gap:6px;font-weight:400;margin-top:10px}
-button{width:100%;margin-top:18px;font:600 15px system-ui,sans-serif;padding:12px;border:0;border-radius:10px;background:var(--on);color:#fff;cursor:pointer}
-button:disabled{opacity:.6;cursor:wait}
-.err{color:#dc2626;font-size:13px;min-height:20px;margin-top:10px}
-.help{margin-top:18px;padding-top:14px;border-top:1px solid #eef0f6;font-size:13px;color:var(--mut)}
+html,body{height:100%}
+body{
+  min-height:100dvh;display:grid;place-items:center;padding:22px;
+  font:15px/1.55 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;color:var(--ink);
+  background:#f7f8fc;position:relative;overflow-x:hidden;-webkit-font-smoothing:antialiased;
+}
+body::before,body::after{
+  content:"";position:fixed;border-radius:50%;filter:blur(70px);opacity:.5;pointer-events:none;z-index:0;
+}
+body::before{width:420px;height:420px;background:#c7d2fe;top:-160px;left:-120px}
+body::after{width:460px;height:460px;background:#e9d5ff;bottom:-200px;right:-140px}
+main{
+  position:relative;z-index:1;width:100%;max-width:396px;background:#fff;border:1px solid var(--line);
+  border-radius:22px;padding:30px 28px 24px;
+  box-shadow:0 1px 2px rgba(15,23,42,.04),0 24px 60px -22px rgba(15,23,42,.22);
+}
+.brand{display:flex;align-items:center;gap:11px;margin-bottom:22px}
+.brand .logo{
+  width:38px;height:38px;border-radius:12px;display:grid;place-items:center;flex:0 0 auto;
+  background:linear-gradient(145deg,var(--brand),var(--brand-2));color:#fff;
+  box-shadow:0 8px 18px -8px rgba(79,70,229,.8);
+}
+.brand .logo svg{width:20px;height:20px}
+.brand .txt b{display:block;font-size:15px;letter-spacing:-.01em;line-height:1.2}
+.brand .txt small{color:var(--mut);font-size:12px}
+h1{font-size:21px;letter-spacing:-.02em;line-height:1.25;margin-bottom:5px}
+p.lead{color:var(--mut);font-size:13.5px;margin-bottom:20px}
+label.fld{display:block;font-size:12.5px;font-weight:600;color:#334155;margin:14px 0 6px}
+.control{position:relative}
+input[type=text],input[type=password]{
+  width:100%;font:15px system-ui,sans-serif;color:var(--ink);padding:12px 44px 12px 13px;
+  border:1px solid #dbe0ea;border-radius:11px;background:#fff;
+  transition:border-color .15s,box-shadow .15s;appearance:none;
+}
+input::placeholder{color:#a3abb9}
+input:focus{outline:none;border-color:#818cf8;box-shadow:0 0 0 4px rgba(99,102,241,.13)}
+.toggle{
+  position:absolute;top:50%;right:6px;transform:translateY(-50%);
+  width:34px;height:34px;border:0;border-radius:8px;background:transparent;color:#94a3b8;
+  display:grid;place-items:center;cursor:pointer;
+}
+.toggle:hover{background:#f1f5f9;color:#475569}
+.toggle svg{width:18px;height:18px}
+.row{display:flex;align-items:center;justify-content:space-between;gap:10px;margin-top:12px}
+.remember{display:flex;align-items:center;gap:8px;font-size:12.5px;color:var(--mut);cursor:pointer;user-select:none}
+.remember input{width:15px;height:15px;accent-color:var(--brand);cursor:pointer}
+.err{
+  display:none;margin-top:14px;padding:10px 12px;border-radius:10px;font-size:13px;line-height:1.5;
+  background:#fef2f2;color:#b91c1c;border:1px solid #fecaca;
+}
+.err.on{display:flex;gap:8px;align-items:flex-start}
+.err svg{width:16px;height:16px;flex:0 0 auto;margin-top:2px}
+button.submit{
+  width:100%;margin-top:18px;font:600 14.5px system-ui,sans-serif;padding:12px;border:0;border-radius:11px;
+  background:linear-gradient(180deg,var(--brand),var(--brand-2));color:#fff;cursor:pointer;
+  box-shadow:0 10px 22px -12px rgba(79,70,229,.9);transition:filter .15s,transform .1s;
+  display:flex;align-items:center;justify-content:center;gap:9px;min-height:46px;
+}
+button.submit:hover{filter:brightness(1.06)}
+button.submit:active{transform:translateY(1px)}
+button.submit:disabled{opacity:.65;cursor:wait;filter:none}
+.spin{width:16px;height:16px;border:2px solid rgba(255,255,255,.45);border-top-color:#fff;border-radius:50%;animation:sp .7s linear infinite;display:none}
+button.submit.busy .spin{display:block}
+@keyframes sp{to{transform:rotate(360deg)}}
+.help{
+  margin-top:20px;padding-top:16px;border-top:1px solid #f1f3f8;
+  font-size:12.5px;line-height:1.6;color:var(--mut);
+}
+.help b{color:#334155;font-weight:600}
+@media (max-width:420px){
+  main{padding:26px 20px 22px;border-radius:18px}
+  body{padding:14px}
+}
 </style></head><body>
 <main>
-<span class="tag">Client Area</span>
-<h1>__BRAND__</h1><p>Cek status internet, tagihan, dan riwayat pembayaranmu.</p>
-<form id="f" autocomplete="off">
-<label for="u">Username internet</label><input id="u" type="text" autocomplete="username" autocapitalize="off" spellcheck="false" required autofocus>
-<label for="p">Kata sandi internet</label><input id="p" type="password" autocomplete="current-password" required>
-<label class="show"><input id="s" type="checkbox"> Tampilkan kata sandi</label>
-<div class="err" id="e" role="alert"></div>
-<button id="b" type="submit">Masuk</button>
-</form>
-<div class="help">Gunakan username dan kata sandi PPPoE yang sama dengan di modem/router kamu. Lupa? Hubungi admin.</div>
+  <div class="brand">
+    <span class="logo" aria-hidden="true">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12.55a11 11 0 0 1 14.08 0"/><path d="M1.42 9a16 16 0 0 1 21.16 0"/><path d="M8.53 16.11a6 6 0 0 1 6.95 0"/><circle cx="12" cy="20" r="1" fill="currentColor"/></svg>
+    </span>
+    <span class="txt"><b>__BRAND__</b><small>Client Area</small></span>
+  </div>
+
+  <h1>Masuk ke client area</h1>
+  <p class="lead">Pantau status internet, tagihan, dan riwayat pembayaran Anda.</p>
+
+  <form id="f" autocomplete="on" novalidate>
+    <label class="fld" for="u">Username internet</label>
+    <div class="control">
+      <input id="u" type="text" autocomplete="username" autocapitalize="off" spellcheck="false" placeholder="contoh: budi01" required autofocus>
+    </div>
+
+    <label class="fld" for="p">Kata sandi</label>
+    <div class="control">
+      <input id="p" type="password" autocomplete="current-password" placeholder="Kata sandi PPPoE" required>
+      <button type="button" class="toggle" id="eye" aria-label="Tampilkan kata sandi" aria-pressed="false">
+        <svg id="eyeOn" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M2 12s3-7 10-7 10 7 10 7-3 7-10 7-10-7-10-7Z"/><circle cx="12" cy="12" r="3"/></svg>
+        <svg id="eyeOff" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" style="display:none"><path d="M9.88 9.88a3 3 0 1 0 4.24 4.24M10.73 5.08A10.43 10.43 0 0 1 12 5c7 0 10 7 10 7a13.16 13.16 0 0 1-1.67 2.68M6.61 6.61A13.53 13.53 0 0 0 2 12s3 7 10 7a9.74 9.74 0 0 0 5.39-1.61M2 2l20 20"/></svg>
+      </button>
+    </div>
+
+    <div class="row">
+      <label class="remember"><input id="remember" type="checkbox"> Ingat username saya</label>
+    </div>
+
+    <div class="err" id="e" role="alert">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="12" cy="12" r="10"/><path d="M12 8v4M12 16h.01"/></svg>
+      <span id="eText"></span>
+    </div>
+
+    <button class="submit" id="b" type="submit"><span class="spin" aria-hidden="true"></span><span id="bText">Masuk</span></button>
+  </form>
+
+  <div class="help">
+    Gunakan <b>username dan kata sandi PPPoE</b> yang sama dengan yang dipakai modem/router Anda.
+    Lupa kata sandi atau akun terkunci? Hubungi admin layanan untuk dibantu.
+  </div>
 </main>
 <script>
-const $=s=>document.querySelector(s);
-$('#s').onchange=()=>{$('#p').type=$('#s').checked?'text':'password'};
-$('#f').onsubmit=async ev=>{
-  ev.preventDefault();$('#e').textContent='';$('#b').disabled=true;
-  try{
-    const r=await fetch('/login',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({username:$('#u').value.trim(),password:$('#p').value})});
-    const d=await r.json().catch(()=>({}));
-    if(r.ok&&d.ok){location.href='/';return}
-    $('#e').textContent=d.error||('Gagal ('+r.status+')');
-  }catch(e){$('#e').textContent='Server tidak terjangkau.'}
-  $('#b').disabled=false;
-};
+(function(){
+  var $=function(s){return document.querySelector(s)};
+  var u=$('#u'),p=$('#p'),e=$('#e'),eT=$('#eText'),b=$('#b'),bT=$('#bText'),eye=$('#eye');
+  var remember=$('#remember');
+
+  try{ var last=localStorage.getItem('pulse_client_user'); if(last){ u.value=last; remember.checked=true; p.focus(); } }catch(_){}
+
+  eye.onclick=function(){
+    var show=p.type==='password';
+    p.type=show?'text':'password';
+    eye.setAttribute('aria-pressed',show?'true':'false');
+    eye.setAttribute('aria-label',show?'Sembunyikan kata sandi':'Tampilkan kata sandi');
+    $('#eyeOn').style.display=show?'none':'';
+    $('#eyeOff').style.display=show?'':'none';
+  };
+
+  function showErr(msg){
+    eT.textContent=msg||'Gagal masuk.';
+    e.classList.add('on');
+  }
+  function busy(on){
+    b.disabled=on; b.classList.toggle('busy',on); bT.textContent=on?'Memeriksa…':'Masuk';
+  }
+  [u,p].forEach(function(el){ el.addEventListener('input',function(){ e.classList.remove('on'); }); });
+
+  $('#f').onsubmit=async function(ev){
+    ev.preventDefault(); e.classList.remove('on');
+    var user=u.value.trim(), pass=p.value;
+    if(!user){ showErr('Username belum diisi.'); u.focus(); return; }
+    if(!pass){ showErr('Kata sandi belum diisi.'); p.focus(); return; }
+    busy(true);
+    try{
+      var r=await fetch('/login',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({username:user,password:pass})});
+      var d=await r.json().catch(function(){return {}});
+      if(r.ok&&d.ok){
+        try{ if(remember.checked) localStorage.setItem('pulse_client_user',user); else localStorage.removeItem('pulse_client_user'); }catch(_){}
+        location.href='/'; return;
+      }
+      showErr(d.error||('Gagal masuk ('+r.status+').'));
+    }catch(err){ showErr('Server tidak terjangkau. Periksa koneksi Anda lalu coba lagi.'); }
+    busy(false);
+  };
+})();
 </script></body></html>

@@ -146,7 +146,7 @@
   }
 
   async function expireInvoice(inv) {
-    if (!confirm(`Expired-kan ${inv.username}?\n\nPelanggan dipindah ke profil isolir dan sesi aktifnya diputus. Invoice ${inv.code} ditandai Expired.`)) return;
+    if (!(await pulseConfirm(`Pelanggan dipindah ke profil isolir dan sesi aktifnya diputus. Invoice ${inv.code} ditandai Expired.`, { title: `Expired-kan ${inv.username}?`, danger: true, okLabel: 'Expired-kan' }))) return;
     const b = await j('/api/ppp/bulk', 'POST', { action: 'expire', usernames: [inv.username] });
     if (!b.ok) return alert(b.error || 'Gagal meng-expired-kan pelanggan.');
     const already = (b.failed || []).find((f) => f.u === inv.username && /sudah expired/.test(f.error));
@@ -176,7 +176,7 @@
       </dl><p class="mod-msg" id="ivDMsg"></p>`, [
       { text: 'Tutup', onClick: (c) => c.close() },
       ...(inv.status === 'debt' || inv.status === 'expired' ? [{ text: 'Buka Kembali', onClick: async (c) => { const d = await j('/api/invoices/' + encodeURIComponent(inv.id) + '/reopen', 'POST'); if (!d.ok) return setMsg($('#ivDMsg', c.ov), false, d.error); c.close(); load(true); } }] : []),
-      ...(inv.status !== 'paid' ? [{ text: 'Hapus', onClick: async (c) => { if (!confirm(`Hapus invoice ${inv.code}? Nomor kode ini tidak dipakai lagi.`)) return; const d = await j('/api/invoices/' + encodeURIComponent(inv.id), 'DELETE'); if (!d.ok) return setMsg($('#ivDMsg', c.ov), false, d.error); c.close(); setMsg($('#ivMsg'), true, `${inv.code} dihapus.`); load(true); } }] : []),
+      ...(inv.status !== 'paid' ? [{ text: 'Hapus', onClick: async (c) => { if (!(await pulseConfirm(`Nomor kode ${inv.code} tidak dipakai lagi setelah dihapus.`, { title: `Hapus invoice ${inv.code}?`, danger: true, okLabel: 'Hapus' }))) return; const d = await j('/api/invoices/' + encodeURIComponent(inv.id), 'DELETE'); if (!d.ok) return setMsg($('#ivDMsg', c.ov), false, d.error); c.close(); setMsg($('#ivMsg'), true, `${inv.code} dihapus.`); load(true); } }] : []),
       { text: 'Cetak', primary: true, onClick: () => printDialog(inv) },
     ]);
     return m;
@@ -368,7 +368,7 @@
         if (!n) return setMsg(msgEl, false, G.mode === 'all'
           ? (customers.length ? 'Belum ada pelanggan dengan harga paket. Isi harga di menu Paket Internet dulu.' : 'Tidak ada pelanggan aktif.')
           : (type === 'Perpanjangan' ? 'Pelanggan terpilih belum punya harga paket.' : 'Pilih minimal satu pelanggan.'));
-        if (!confirm(`Buat ${n} invoice ${type} periode ${perLabel(period)}${body.broadcast ? ' dan kirim WhatsApp ke pelanggan' : ''}?`)) return;
+        if (!(await pulseConfirm(`Buat ${n} invoice ${type} periode ${perLabel(period)}${body.broadcast ? ' dan kirim WhatsApp ke pelanggan' : ''}?`, { title: 'Generate invoice', okLabel: 'Generate' }))) return;
         c.btn.disabled = true; c.btn.textContent = 'Membuat…';
         const d = await j('/api/invoices/generate', 'POST', body);
         c.btn.disabled = false; c.btn.textContent = 'Generate Invoice';

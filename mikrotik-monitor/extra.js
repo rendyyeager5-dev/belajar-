@@ -658,29 +658,86 @@ module.exports = function setup(ctx) {
     if (Number.isNaN(price)) return fail(res, 'Harga paket tidak valid.', 400);
     const region = activeRegion(req);
     if (!region && isScopedUser(req)) return fail(res, 'Router ini belum punya wilayah.', 403);
-    try { await api(req, '/ppp/profile/add', ['=name=' + name, ...profParams(b)]); savePriceFor(req, region, name, price); audit(req, 'Tambah paket', name + (price ? ` (${rupiah(price)}${region ? ', wilayah ' + region : ''})` : '')); res.json({ ok: true }); }
-    catch (e) { fail(res, e, e && e.status); }
+    const routers = routersForRegion(req, region);
+    if (!routers.length) return fail(res, 'Tidak ada router aktif di wilayah ini.', 400);
+    try {
+      const errors = [];
+      for (const r of routers) {
+        try {
+          await withRouter(req, r.id, async (x, call) => {
+            const found = await call('/ppp/profile/print', ['?name=' + name, '=.proplist=.id']).catch(() => []);
+            if (found.length) await call('/ppp/profile/set', ['=.id=' + found[0]['.id'], ...profParams(b)]);
+            else await call('/ppp/profile/add', ['=name=' + name, ...profParams(b)]);
+          });
+        } catch (e) { errors.push(`${r.label || r.host}: ${(e && e.message) || e}`); }
+      }
+      if (errors.length === routers.length) return fail(res, errors.join('; '));
+      savePriceFor(req, region, name, price);
+      audit(req, 'Tambah paket', name + (price ? ` (${rupiah(price)}${region ? ', wilayah ' + region : ''})` : '') + ` — ${routers.length - errors.length}/${routers.length} router`);
+      res.json({ ok: true, applied: routers.length - errors.length, routers: routers.length, errors });
+    } catch (e) { fail(res, e, e && e.status); }
   });
   app.put('/api/ppp/profiles/:id', requireAuth, async (req, res) => {
     const b = req.body || {};
     const price = b.price === undefined ? undefined : parsePrice(b.price);
     if (Number.isNaN(price)) return fail(res, 'Harga paket tidak valid.', 400);
-    if (price !== undefined && !activeRegion(req) && isScopedUser(req)) return fail(res, 'Router ini belum punya wilayah.', 403);
+    const name = String(b.name || '').trim();
+    if (!name) return fail(res, 'Nama paket wajib diisi.', 400);
+    const region = activeRegion(req);
+    if (price !== undefined && !region && isScopedUser(req)) return fail(res, 'Router ini belum punya wilayah.', 403);
+    const routers = routersForRegion(req, region);
+    if (!routers.length) return fail(res, 'Tidak ada router aktif di wilayah ini.', 400);
     try {
-      await api(req, '/ppp/profile/set', ['=.id=' + req.params.id, ...profParams(b)]);
-      const name = String(b.name || '').trim();
-      if (price !== undefined && name) savePriceFor(req, activeRegion(req), name, price);
-      audit(req, 'Edit paket', (name || req.params.id) + (price ? ` (${rupiah(price)}${activeRegion(req) ? ', wilayah ' + activeRegion(req) : ''})` : '')); res.json({ ok: true });
+      const errors = [];
+      for (const r of routers) {
+        try {
+          await withRouter(req, r.id, async (x, call) => {
+            const found = await call('/ppp/profile/print', ['?name=' + name, '=.proplist=.id']).catch(() => []);
+            if (found.length) await call('/ppp/profile/set', ['=.id=' + found[0]['.id'], ...profParams(b)]);
+            else await call('/ppp/profile/add', ['=name=' + name, ...profParams(b)]);
+          });
+        } catch (e) { errors.push(`${r.label || r.host}: ${(e && e.message) || e}`); }
+      }
+      if (errors.length === routers.length) return fail(res, errors.join('; '));
+      if (price !== undefined) savePriceFor(req, region, name, price);
+      audit(req, 'Edit paket', name + (price ? ` (${rupiah(price)}${region ? ', wilayah ' + region : ''})` : '') + ` — ${routers.length - errors.length}/${routers.length} router`);
+      res.json({ ok: true, applied: routers.length - errors.length, routers: routers.length, errors });
     } catch (e) { fail(res, e, e && e.status); }
   });
 
   // IP statik pelanggan = remote-address pada PPP secret (kosong = ambil dari pool paket)
   const IPV4_RE = /^(25[0-5]|2[0-4]\d|1?\d?\d)(\.(25[0-5]|2[0-4]\d|1?\d?\d)){3}$/;
-  async function checkStaticIp(req, ip, exceptName) {
+  async function checkStaticIp(req, ip, exceptName, call) {
     if (!IPV4_RE.test(ip) || ip.startsWith('0.') || ip.startsWith('127.') || /^2(2[4-9]|[3-5]\d)\./.test(ip)) return 'IP statik tidak valid (contoh 10.20.30.40).';
-    const rows = await api(req, '/ppp/secret/print', ['?remote-address=' + ip, '=.proplist=name']).catch(() => []);
+    const run = call || ((cmd, params) => api(req, cmd, params));
+    const rows = await run('/ppp/secret/print', ['?remote-address=' + ip, '=.proplist=name']).catch(() => []);
     const dup = rows.find((x) => x.name !== exceptName);
     return dup ? `IP ${ip} sudah dipakai pelanggan lain (${dup.name}).` : '';
+  }
+
+  // Koneksi sementara ke router tertentu (bukan hanya router yang sedang aktif di sesi).
+  // Dipakai agar akun wilayah yang punya beberapa router bisa mengelola pelanggan di router mana pun.
+  async function withRouter(req, routerId, fn) {
+    const routers = visibleRouters(req, { includeDisabled: true }) || [];
+    const want = String(routerId || '').trim();
+    const r = (want && routers.find((x) => x.id === want)) || routers.find((x) => x.id === (req.session && req.session.activeRouterId));
+    if (!r) { const e = new Error('Router pelanggan tidak ditemukan atau di luar akses akun Anda.'); e.status = 404; throw e; }
+    if (r.enabled === false) { const e = new Error('Router sedang nonaktif.'); e.status = 400; throw e; }
+    let conn = null;
+    try {
+      conn = await connectWithCreds({ host: r.host, user: r.user, password: r.password || '', port: r.port, ssl: !!r.ssl });
+      const call = (cmd, params, ms) => rosWrite(conn, cmd, params, ms);
+      return await fn(r, call);
+    } finally { if (conn) safeClose(conn); }
+  }
+
+  // Semua router aktif dalam satu wilayah. Dipakai agar paket/profil yang dibuat
+  // atau diubah langsung tersedia di semua router wilayah itu (bukan hanya router aktif).
+  function routersForRegion(req, region) {
+    const all = (loadRouters() || []).filter((r) => r.enabled !== false && regionAllowed(req.user, r.region));
+    if (region) return all.filter((r) => norm(r.region) === norm(region));
+    const active = all.find((r) => r.id === (req.session && req.session.activeRouterId));
+    return active ? [active] : all.filter((r) => !norm(r.region));
   }
 
   // ---------- Tambah pelanggan (PPP secret) ----------
@@ -893,50 +950,21 @@ module.exports = function setup(ctx) {
     if (action === 'delete' && !isAdmin(req)) return fail(res, 'Hanya admin yang boleh menghapus pelanggan.', 403);
     const due = String(b.due || '');
     if (action === 'due' && due && !/^\d{4}-\d{2}-\d{2}$/.test(due)) return fail(res, 'Tanggal jatuh tempo tidak valid.', 400);
-    try {
-      if (action === 'expire') {
-        const pf = await api(req, '/ppp/profile/print', ['?name=' + ISOLIR, '=.proplist=name']).catch(() => []);
-        if (!pf.length) return fail(res, `Profil isolir "${ISOLIR}" belum ada di router. Buat dulu di Paket Internet (atau set ISOLIR_PROFILE di .env).`, 400);
-      }
-      const rows = await api(req, '/ppp/secret/print', ['=.proplist=.id,name,comment,profile,disabled']);
-      const orig = rd('expired.json', {});
-      const byName = new Map(rows.map((r) => [r.name, r]));
-      const act = await api(req, '/ppp/active/print', ['=.proplist=.id,name']).catch(() => []);
-      const dueMap = rd('due.json', {}); const notes = rd('notes.json', {});
-      const done = []; const failed = [];
-      for (const u of names) {
-        const row = byName.get(u);
-        if (!row) { failed.push({ u, error: 'tidak ditemukan' }); continue; }
-        if (!regionAllowed(req.user, parseCustomerComment(row.comment, u, '').region)) { failed.push({ u, error: 'di luar wilayah akun' }); continue; }
-        try {
-          if (action === 'due') { if (due) dueMap[u] = due; else delete dueMap[u]; }
-          else {
-            if (action === 'delete') { await api(req, '/ppp/secret/remove', ['=.id=' + row['.id']]); delete orig[u]; }
-            else if (action === 'expire') {
-              if (row.profile === ISOLIR) { failed.push({ u, error: 'sudah expired' }); continue; }
-              orig[u] = row.profile;
-              await api(req, '/ppp/secret/set', ['=.id=' + row['.id'], '=profile=' + ISOLIR]);
-            } else if (action === 'stop') {
-              if (row.disabled === 'true') { failed.push({ u, error: 'sudah berhenti' }); continue; }
-              await api(req, '/ppp/secret/disable', ['=.id=' + row['.id']]);
-            } else {
-              const wasOff = row.disabled === 'true', wasIso = row.profile === ISOLIR;
-              if (!wasOff && !wasIso) { failed.push({ u, error: 'tidak sedang expired/berhenti' }); continue; }
-              if (wasIso && !orig[u]) { failed.push({ u, error: 'paket asal tidak diketahui, ubah lewat Edit' }); continue; }
-              if (wasIso) { await api(req, '/ppp/secret/set', ['=.id=' + row['.id'], '=profile=' + orig[u]]); delete orig[u]; }
-              if (wasOff) await api(req, '/ppp/secret/enable', ['=.id=' + row['.id']]);
-            }
-            for (const x of act.filter((a) => a.name === u)) await api(req, '/ppp/active/remove', ['=.id=' + x['.id']]).catch(() => {});
-            if (action === 'delete') { delete dueMap[u]; delete notes[u]; delAreaOf(u); }
-          }
+
+    const done = []; const failed = [];
+    const dueMap = rd('due.json', {}); const notes = rd('notes.json', {}); const orig = rd('expired.json', {});
+
+    // ---------- Jatuh tempo: data lokal Pulse (tidak perlu konek router) ----------
+    if (action === 'due') {
+      try {
+        const allow = await visibleUsernames(req).catch(() => null);
+        for (const u of names) {
+          if (allow && !allow.has(u)) { failed.push({ u, error: 'di luar wilayah akun' }); continue; }
+          if (due) dueMap[u] = due; else delete dueMap[u];
           done.push(u);
-        } catch (e) { failed.push({ u, error: (e && e.message) || String(e) }); }
-      }
-      if (action !== 'due') wr('expired.json', orig);
-      if (action === 'due' || action === 'delete') wr('due.json', dueMap);
-      if (action === 'delete') wr('notes.json', notes);
-      // Pindah jatuh tempo juga menyegarkan invoice yang belum dibayar agar tampilannya langsung ikut berubah.
-      if (action === 'due') {
+        }
+        wr('due.json', dueMap);
+        // Invoice yang belum dibayar ikut disegarkan agar tampilannya langsung berubah.
         const inv = rd('invoices.json', null);
         if (inv && Array.isArray(inv.items)) {
           let touched = 0;
@@ -947,8 +975,78 @@ module.exports = function setup(ctx) {
           }
           if (touched) wr('invoices.json', inv);
         }
+        audit(req, 'Aksi massal: due', `${done.length} berhasil, ${failed.length} gagal (${due || 'dihapus'})`);
+        return res.json({ ok: true, done: done.length, failed });
+      } catch (e) { return fail(res, e); }
+    }
+
+    // ---------- Aksi router: kelompokkan pelanggan per router asal ----------
+    // UI mengirim { username, routerId } supaya akun wilayah yang punya beberapa
+    // router bisa mengelola pelanggan di router mana pun, bukan hanya router aktif.
+    const targets = Array.isArray(b.targets) ? b.targets : [];
+    const targetRouter = new Map();
+    targets.forEach((t) => { if (t && t.username) targetRouter.set(String(t.username), String(t.routerId || '').trim()); });
+    const routers = visibleRouters(req, { includeDisabled: true }) || [];
+    const activeId = String((req.session && req.session.activeRouterId) || '');
+    const pickRouter = (routerId) => (routerId && routers.find((r) => r.id === routerId))
+      || routers.find((r) => r.id === activeId) || null;
+    const groups = new Map();
+    for (const u of names) {
+      const router = pickRouter(targetRouter.get(u));
+      if (!router) { failed.push({ u, error: 'router tidak ditemukan atau di luar akses akun' }); continue; }
+      if (router.enabled === false) { failed.push({ u, error: 'router sedang nonaktif' }); continue; }
+      if (!groups.has(router.id)) groups.set(router.id, { router, names: [] });
+      groups.get(router.id).names.push(u);
+    }
+
+    try {
+      for (const { router, names: groupNames } of groups.values()) {
+        const isolir = String(router.isolirProfile || ISOLIR).trim() || ISOLIR;
+        try {
+          await withRouter(req, router.id, async (r, call) => {
+            if (action === 'expire') {
+              const pf = await call('/ppp/profile/print', ['?name=' + isolir, '=.proplist=name']).catch(() => []);
+              if (!pf.length) {
+                groupNames.forEach((u) => failed.push({ u, error: `profil isolir "${isolir}" belum ada di router ${router.label || router.host}` }));
+                return;
+              }
+            }
+            const rows = await call('/ppp/secret/print', ['=.proplist=.id,name,comment,profile,disabled']);
+            const byName = new Map(rows.map((row) => [row.name, row]));
+            const act = await call('/ppp/active/print', ['=.proplist=.id,name']).catch(() => []);
+            for (const u of groupNames) {
+              const row = byName.get(u);
+              if (!row) { failed.push({ u, error: 'tidak ditemukan di ' + (router.label || router.host) }); continue; }
+              if (!regionAllowed(req.user, parseCustomerComment(row.comment, u, router.region || '').region)) { failed.push({ u, error: 'di luar wilayah akun' }); continue; }
+              try {
+                if (action === 'delete') { await call('/ppp/secret/remove', ['=.id=' + row['.id']]); delete orig[u]; }
+                else if (action === 'expire') {
+                  if (row.profile === isolir) { failed.push({ u, error: 'sudah expired' }); continue; }
+                  orig[u] = row.profile;
+                  await call('/ppp/secret/set', ['=.id=' + row['.id'], '=profile=' + isolir]);
+                } else if (action === 'stop') {
+                  if (row.disabled === 'true') { failed.push({ u, error: 'sudah berhenti' }); continue; }
+                  await call('/ppp/secret/disable', ['=.id=' + row['.id']]);
+                } else {
+                  const wasOff = row.disabled === 'true', wasIso = row.profile === isolir;
+                  if (!wasOff && !wasIso) { failed.push({ u, error: 'tidak sedang expired/berhenti' }); continue; }
+                  if (wasIso && !orig[u]) { failed.push({ u, error: 'paket asal tidak diketahui, ubah lewat Edit' }); continue; }
+                  if (wasIso) { await call('/ppp/secret/set', ['=.id=' + row['.id'], '=profile=' + orig[u]]); delete orig[u]; }
+                  if (wasOff) await call('/ppp/secret/enable', ['=.id=' + row['.id']]);
+                }
+                for (const x of act.filter((a) => a.name === u)) await call('/ppp/active/remove', ['=.id=' + x['.id']]).catch(() => {});
+                if (action === 'delete') { delete dueMap[u]; delete notes[u]; delAreaOf(u); }
+                done.push(u);
+              } catch (e) { failed.push({ u, error: (e && e.message) || String(e) }); }
+            }
+          });
+        } catch (e) {
+          groupNames.forEach((u) => failed.push({ u, error: (e && e.message) || String(e) }));
+        }
       }
-      audit(req, 'Aksi massal: ' + action, `${done.length} berhasil, ${failed.length} gagal` + (action === 'due' ? ` (${due || 'dihapus'})` : ''));
+      wr('expired.json', orig);
+      if (action === 'delete') { wr('due.json', dueMap); wr('notes.json', notes); }
+      audit(req, 'Aksi massal: ' + action, `${done.length} berhasil, ${failed.length} gagal`);
       res.json({ ok: true, done: done.length, failed });
     } catch (e) { fail(res, e); }
   });
@@ -971,11 +1069,19 @@ module.exports = function setup(ctx) {
   // ---------- Edit pelanggan (nama, wilayah, telepon, paket, password) ----------
   app.put('/api/ppp/secrets/:username', requireAuth, async (req, res) => {
     const b = req.body || {}; const u = req.params.username;
+    let conn = null;
     try {
-      const rows = await api(req, '/ppp/secret/print', ['?name=' + u, '=.proplist=.id,name,comment,profile,remote-address']);
+      const routerId = String(b.routerId || '').trim();
+      const routers = visibleRouters(req, { includeDisabled: true }) || [];
+      const router = (routerId && routers.find((x) => x.id === routerId)) || routers.find((x) => x.id === (req.session && req.session.activeRouterId));
+      if (!router) return fail(res, 'Router pelanggan tidak ditemukan atau di luar akses akun Anda.', 404);
+      if (router.enabled === false) return fail(res, 'Router sedang nonaktif.', 400);
+      conn = await connectWithCreds({ host: router.host, user: router.user, password: router.password || '', port: router.port, ssl: !!router.ssl });
+      const call = (cmd, params, ms) => rosWrite(conn, cmd, params, ms);
+      const rows = await call('/ppp/secret/print', ['?name=' + u, '=.proplist=.id,name,comment,profile,remote-address']);
       const row = rows[0];
-      if (!row) return fail(res, 'Secret PPPoE tidak ditemukan (akun mungkin dikelola RADIUS).', 404);
-      const curRouter = loadRouters().find((x) => x.id === (req.session && req.session.activeRouterId)); // wilayah router = cadangan bila comment berisi nama wilayah lama
+      if (!row) return fail(res, 'Secret PPPoE tidak ditemukan di router ' + (router.label || router.host) + ' (akun mungkin dikelola RADIUS).', 404);
+      const curRouter = router; // wilayah router = cadangan bila comment berisi nama wilayah lama
       const cur = parseCustomerComment(row.comment, u, curRouter ? curRouter.region : '');
       if (!regionAllowed(req.user, cur.region)) return fail(res, 'Pelanggan di luar wilayah akun Anda.', 403);
       const name = b.name !== undefined ? String(b.name).trim() || u : cur.name;
@@ -1010,14 +1116,14 @@ module.exports = function setup(ctx) {
       const realRegion = region && region !== 'Tanpa wilayah' ? region : '';
       const comment = [name, realRegion, phone].filter((x, i) => i === 0 || x).join(sep);
       const params = ['=.id=' + row['.id'], '=comment=' + comment];
-      const act = await api(req, '/ppp/active/print', ['?name=' + u, '=.proplist=.id']).catch(() => []);
+      const act = await call('/ppp/active/print', ['?name=' + u, '=.proplist=.id']).catch(() => []);
       const online = act.length > 0;
       // Username & password hanya boleh diubah saat pelanggan OFFLINE
       const newName = b.username !== undefined ? String(b.username).trim() : u;
       const renamed = newName !== u;
       if (renamed) {
         if (!/^[^\s=,"'<>|]{1,64}$/.test(newName)) return fail(res, 'Username tidak valid (tanpa spasi atau karakter khusus).', 400);
-        const dup = await api(req, '/ppp/secret/print', ['?name=' + newName, '=.proplist=.id']).catch(() => []);
+        const dup = await call('/ppp/secret/print', ['?name=' + newName, '=.proplist=.id']).catch(() => []);
         if (dup.length) return fail(res, `Username ${newName} sudah dipakai.`, 400);
       }
       if ((renamed || b.password) && online) return fail(res, 'Username dan password hanya bisa diubah saat pelanggan offline. Putuskan dulu sesinya atau tunggu pelanggan offline.', 409);
@@ -1028,11 +1134,11 @@ module.exports = function setup(ctx) {
       // Validasi IP statik dulu, supaya IP yang salah tidak membuat perubahan lain tersimpan sebagian
       const newIp = b.staticIp !== undefined ? String(b.staticIp || '').trim() : null;
       const ipChanged = newIp !== null && newIp !== (row['remote-address'] || '');
-      if (ipChanged && newIp) { const err = await checkStaticIp(req, newIp, u); if (err) return fail(res, err, 400); }
-      await api(req, '/ppp/secret/set', params);
+      if (ipChanged && newIp) { const err = await checkStaticIp(req, newIp, u, call); if (err) return fail(res, err, 400); }
+      await call('/ppp/secret/set', params);
       if (ipChanged) {
-        if (newIp) await api(req, '/ppp/secret/set', ['=.id=' + row['.id'], '=remote-address=' + newIp]);
-        else await api(req, '/ppp/secret/unset', ['=.id=' + row['.id'], '=value-name=remote-address']);
+        if (newIp) await call('/ppp/secret/set', ['=.id=' + row['.id'], '=remote-address=' + newIp]);
+        else await call('/ppp/secret/unset', ['=.id=' + row['.id'], '=value-name=remote-address']);
       }
       if (renamed) { // catatan pelanggan ikut pindah ke username baru
         const n = rd('notes.json', {});
@@ -1065,11 +1171,12 @@ module.exports = function setup(ctx) {
       // Paket / IP berubah -> sesi aktif langsung diputus supaya konfigurasi baru berlaku
       let kicked = 0;
       if ((profileChanged || ipChanged) && online) {
-        for (const x of act) { await api(req, '/ppp/active/remove', ['=.id=' + x['.id']]).then(() => { kicked++; }).catch(() => {}); }
+        for (const x of act) { await call('/ppp/active/remove', ['=.id=' + x['.id']]).then(() => { kicked++; }).catch(() => {}); }
       }
       audit(req, 'Edit pelanggan', u + (renamed ? ` → ${newName}` : '') + (b.password ? ' (password diganti)' : '') + (profileChanged ? ` (paket → ${b.profile})` : '') + (ipChanged ? ` (IP statik → ${b.staticIp || 'pool'})` : ''));
       res.json({ ok: true, disconnected: kicked > 0 });
-    } catch (e) { fail(res, e); }
+    } catch (e) { fail(res, e, e && e.status); }
+    finally { if (conn) safeClose(conn); }
   });
 
   // ---------- Anomali login ----------

@@ -368,7 +368,7 @@
       }
       if ((b = t('data-olt-del'))) {
         const o = O.list.find((x) => x.id === b.dataset.oltDel);
-        if (!o || !confirm('Hapus OLT "' + o.name + '" dari daftar?')) return;
+        if (!o || !(await pulseConfirm('OLT "' + o.name + '" akan dihapus dari daftar Pulse. Data di perangkat tidak berubah.', { title: 'Hapus OLT?', danger: true, okLabel: 'Hapus' }))) return;
         const d = await j('/api/olt/' + encodeURIComponent(o.id), 'DELETE');
         if (!d.ok) return alert(d.error || 'Gagal menghapus.');
         await load();

@@ -808,11 +808,11 @@ module.exports = function setup(ctx) {
       ],
       keys, providers,
     };
-    res.json({ ok: true, ...info, admin: globalAdmin(req) });
+    res.json({ ok: true, ...info, admin: !!req.user && req.user.role === 'admin', keysAdmin: !!req.user && req.user.role === 'admin' });
   });
 
   app.put('/api/integrations/providers/:key', (req, res) => {
-    if (!globalAdmin(req)) return FAIL(res, 'Hanya admin semua wilayah yang bisa mengubah integrasi.', 403);
+    if (!req.user || req.user.role !== 'admin') return FAIL(res, 'Hanya admin yang bisa mengubah integrasi.', 403);
     const def = PROVIDERS.find((p) => p.key === req.params.key);
     if (!def) return FAIL(res, 'Penyedia integrasi tidak dikenal.', 404);
     try {
@@ -840,7 +840,7 @@ module.exports = function setup(ctx) {
   });
 
   app.post('/api/integrations/keys', (req, res) => {
-    if (!globalAdmin(req)) return FAIL(res, 'Hanya admin semua wilayah yang bisa membuat API key.', 403);
+    if (!req.user || req.user.role !== 'admin') return FAIL(res, 'Hanya admin yang bisa membuat API key.', 403);
     const name = text((req.body || {}).name, 80);
     if (!name) return FAIL(res, 'Nama integrasi wajib diisi.', 400);
     const token = 'pulse_' + crypto.randomBytes(24).toString('hex');
@@ -851,7 +851,7 @@ module.exports = function setup(ctx) {
   });
 
   app.delete('/api/integrations/keys/:id', (req, res) => {
-    if (!globalAdmin(req)) return FAIL(res, 'Hanya admin semua wilayah yang bisa mencabut API key.', 403);
+    if (!req.user || req.user.role !== 'admin') return FAIL(res, 'Hanya admin yang bisa mencabut API key.', 403);
     const list = keyList(); const k = list.find((x) => x.id === req.params.id);
     if (!k) return FAIL(res, 'API key tidak ditemukan.', 404);
     k.revokedAt = nowIso();

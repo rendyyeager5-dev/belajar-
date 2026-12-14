@@ -54,6 +54,7 @@
     p.innerHTML = html;
     $('#panel-account').parentNode.appendChild(p);
     b.addEventListener('click', () => {
+      document.querySelectorAll('.mod-overlay').forEach((el) => el.remove());
       $$('.tab').forEach((t) => t.classList.remove('active'));
       $$('.panel').forEach((x) => x.classList.remove('active'));
       b.classList.add('active'); p.classList.add('active');
@@ -220,7 +221,7 @@
       };
       const act = $('#psbActivate', m.ov);
       if (act) act.onclick = async () => {
-        if (!confirm('Aktifkan layanan dan buat PPP secret di router wilayah ' + x.region + '?')) return;
+        if (!(await pulseConfirm('PPP secret akan dibuat di router wilayah ' + x.region + '.', { title: 'Aktifkan layanan?', okLabel: 'Aktifkan' }))) return;
         act.disabled = true;
         const d = await j('/api/psb/' + encodeURIComponent(x.id) + '/activate', 'POST', { username: $('#psbActUser', m.ov).value, password: $('#psbActPass', m.ov).value, profile: $('#psbActProfile', m.ov).value, createSecret: true });
         act.disabled = false;
@@ -229,7 +230,7 @@
       };
       const act2 = $('#psbActivateNoSecret', m.ov);
       if (act2) act2.onclick = async () => {
-        if (!confirm('Tandai PSB aktif tanpa membuat PPP secret?')) return;
+        if (!(await pulseConfirm('Layanan ditandai aktif tanpa membuat PPP secret di router.', { title: 'Aktifkan tanpa secret?', okLabel: 'Aktifkan' }))) return;
         const d = await j('/api/psb/' + encodeURIComponent(x.id) + '/activate', 'POST', { createSecret: false });
         if (!d.ok) return alert(d.error || 'Gagal aktivasi.');
         await psbLoad(); m.close();
@@ -566,7 +567,7 @@
           <details><summary>IP pool <span class="ops-chip">${(r.pools || []).length}</span></summary><ul>${(r.pools || []).map((x) => `<li><b>${esc(x.name)}</b> · ${esc(x.ranges || '—')}</li>`).join('') || '<li>—</li>'}</ul></details>
           <details><summary>Simple queue <span class="ops-chip">${(r.queues || []).length}</span></summary><ul>${(r.queues || []).slice(0, 40).map((x) => `<li><b>${esc(x.name)}</b> · ${esc(x.target || '—')} · ${esc(x.maxLimit || '—')}</li>`).join('') || '<li>—</li>'}</ul></details>
         </div>
-        <div class="ops-actions"><button type="button" class="btn-mini" data-cfg-open>Buka pengelolaan router (TTL PPPoE, portal, aktif/nonaktif)</button></div>
+        <div class="ops-actions"><button type="button" class="btn-mini" data-cfg-open>Atur TTL PPPoE, portal, dan status router</button></div>
       </div>`;
     }).join('');
   }
@@ -608,7 +609,7 @@
         ${table(['Metode', 'Path', 'Auth', 'Keterangan'], (d.endpoints || []).map((e) => `<tr><td data-label="Metode"><b>${esc(e.method)}</b></td><td data-label="Path"><code>${esc(e.path)}</code></td><td data-label="Auth">${esc(e.auth)}</td><td data-label="Keterangan">${esc(e.desc)}</td></tr>`))}
       </div>
       <div class="ops-card" style="margin-top:12px">
-        <div class="ops-pop-head"><h4 class="ops-h4" style="margin:0">API key</h4>${d.admin ? '<button type="button" class="btn-mini" id="intAddKey">Buat API key</button>' : ''}</div>
+        <div class="ops-pop-head"><h4 class="ops-h4" style="margin:0">API key</h4>${(d.keysAdmin !== undefined ? d.keysAdmin : d.admin) ? '<button type="button" class="btn-mini" id="intAddKey">Buat API key</button>' : ''}</div>
         <p class="mod-note">Kirim token lewat header <code>Authorization: Bearer &lt;token&gt;</code>. Token hanya ditampilkan sekali saat dibuat.</p>
         ${keyRows ? table(['Nama', 'Dibuat', 'Terakhir dipakai', 'Status', 'Aksi'], [keyRows]) : empty('Belum ada API key.')}
       </div>`;
@@ -618,7 +619,7 @@
       if (p) intProviderForm(p);
     });
     $$('[data-int-revoke]').forEach((b) => b.onclick = async () => {
-      if (!confirm('Cabut API key ini? Integrasi yang memakainya akan berhenti.')) return;
+      if (!(await pulseConfirm('Integrasi yang memakai key ini akan berhenti bekerja saat key dicabut.', { title: 'Cabut API key?', danger: true, okLabel: 'Cabut' }))) return;
       const r = await j('/api/integrations/keys/' + encodeURIComponent(b.dataset.intRevoke), 'DELETE');
       if (!r.ok) return alert(r.error || 'Gagal mencabut.');
       intLoad();
@@ -628,7 +629,7 @@
     const fields = (p.fields || []).map((f) => `<label class="mod-lbl ops-wide">${esc(f.label)}${f.secret ? ' <em>rahasia</em>' : ''}<input id="intp_${esc(f.key)}" type="${f.secret ? 'password' : 'text'}" value="${esc(f.secret ? '' : f.value)}" placeholder="${esc(f.secret ? (f.hasValue ? 'Tersimpan — kosongkan bila tidak diubah' : f.ph || '') : (f.ph || ''))}" autocomplete="off"></label>`).join('');
     modal('Integrasi — ' + p.name, `
       <div class="ops-form">${fields}
-        <label class="mod-lbl ops-wide">Status<input id="intpEnabled" type="checkbox" ${p.enabled ? 'checked' : ''}> Aktif</label>
+        <label class="mod-lbl ops-wide chk-row"><input id="intpEnabled" type="checkbox" ${p.enabled ? 'checked' : ''}><span>Aktifkan integrasi ini</span></label>
       </div>
       <p class="mod-msg" id="intpMsg"></p>
       <p class="mod-note">${esc(p.desc)}</p>`, [
@@ -725,7 +726,7 @@
       <label class="mod-lbl">Urutan tampil<input id="ppOrder" type="number" min="0" step="1" value="${o.order != null ? esc(o.order) : ''}" placeholder="0"></label>
       <label class="mod-lbl ops-wide">Deskripsi (opsional)<textarea id="ppDesc" rows="2" maxlength="240">${esc(o.description || '')}</textarea></label>
       <label class="mod-lbl ops-wide">Profil PPPoE untuk isi otomatis (opsional)<input id="ppProfile" maxlength="64" value="${esc(o.profile || '')}" placeholder="mis. 10Mbps"><p class="ui-hint">Hanya dipakai saat "Buat Pelanggan" dari PSB; tidak memengaruhi tampilan publik.</p></label>
-      <label class="mod-lbl ops-wide">Tampilkan di halaman publik <input type="checkbox" id="ppActive" ${o.active === false ? '' : 'checked'}></label>
+      <label class="mod-lbl ops-wide chk-row">Tampilkan di halaman publik <input type="checkbox" id="ppActive" ${o.active === false ? '' : 'checked'}></label>
     </div><p class="mod-msg" id="ppFormMsg"></p>`;
     modal(row ? 'Edit paket publik' : 'Tambah paket publik', body, [
       { text: 'Batal', onClick: ({ close }) => close() },
@@ -741,7 +742,7 @@
     ]);
   }
   async function ppImport() {
-    if (!confirm('Impor paket dari Katalog Paket Internet sebagai titik awal? Paket dengan nama yang sudah ada akan dilewati.')) return;
+    if (!(await pulseConfirm('Paket dengan nama yang sudah ada akan dilewati.', { title: 'Impor paket dari katalog?', okLabel: 'Impor' }))) return;
     setMsg($('#ppMsg'), true, 'Mengimpor…');
     const d = await j('/api/public-packages/import', 'POST', {});
     if (!d.ok) return setMsg($('#ppMsg'), false, d.error || 'Gagal mengimpor.');
@@ -758,8 +759,17 @@
     addTab('business', 'Mitra ISP', bzHtml, bzLoad);
     addTab('hotspot', 'Hotspot', hsHtml, hsLoad);
     addTab('public-packages', 'Paket Publik', ppHtml, ppLoad);
-    addTab('mikrotik-config', 'Konfigurasi MikroTik', cfgHtml, cfgLoad);
     addTab('integrations', 'Integrasi & API', intHtml, intLoad);
+
+    // Konfigurasi MikroTik read-only digabung ke halaman MikroTik (satu menu).
+    const cfgMount = $('#mikrotikConfigMount');
+    if (cfgMount) {
+      cfgMount.innerHTML = cfgHtml;
+      const rl = $('#cfgReload'); if (rl) rl.onclick = cfgLoad;
+      let cfgLoaded = false;
+      const routerTab = $('.tab[data-tab="routers"]');
+      if (routerTab) routerTab.addEventListener('click', () => { if (!cfgLoaded) { cfgLoaded = true; cfgLoad(); } });
+    }
 
     // PSB events
     $('#psbAdd').onclick = () => psbForm(null);
@@ -778,7 +788,7 @@
         return;
       }
       if ((b = t('data-psb-edit'))) { const o = P.list.find((x) => x.id === b.dataset.psbEdit); return o && psbForm(o); }
-      if ((b = t('data-psb-del'))) { const o = P.list.find((x) => x.id === b.dataset.psbDel); if (!o || !confirm('Hapus data PSB "' + o.name + '"?')) return; const d = await j('/api/psb/' + encodeURIComponent(o.id), 'DELETE'); if (!d.ok) return alert(d.error || 'Gagal menghapus.'); await psbLoad(); }
+      if ((b = t('data-psb-del'))) { const o = P.list.find((x) => x.id === b.dataset.psbDel); if (!o || !(await pulseConfirm('Data pemasangan ini akan dihapus dari daftar PSB.', { title: 'Hapus data PSB "' + o.name + '"?', danger: true, okLabel: 'Hapus' }))) return; const d = await j('/api/psb/' + encodeURIComponent(o.id), 'DELETE'); if (!d.ok) return alert(d.error || 'Gagal menghapus.'); await psbLoad(); }
     });
 
     // Tiket events
@@ -791,7 +801,7 @@
       const t = (a) => e.target.closest('[' + a + ']'); let b;
       if ((b = t('data-tk-view'))) return tkDetail(b.dataset.tkView);
       if ((b = t('data-tk-edit'))) { const o = T.list.find((x) => x.id === b.dataset.tkEdit); return o && tkForm(o); }
-      if ((b = t('data-tk-del'))) { const o = T.list.find((x) => x.id === b.dataset.tkDel); if (!o || !confirm('Hapus tiket "' + o.title + '"?')) return; const d = await j('/api/tickets/' + encodeURIComponent(o.id), 'DELETE'); if (!d.ok) return alert(d.error || 'Gagal menghapus.'); await tkLoad(); }
+      if ((b = t('data-tk-del'))) { const o = T.list.find((x) => x.id === b.dataset.tkDel); if (!o || !(await pulseConfirm('Tiket dan riwayat percakapannya akan dihapus.', { title: 'Hapus tiket "' + o.title + '"?', danger: true, okLabel: 'Hapus' }))) return; const d = await j('/api/tickets/' + encodeURIComponent(o.id), 'DELETE'); if (!d.ok) return alert(d.error || 'Gagal menghapus.'); await tkLoad(); }
     });
 
     // Mitra ISP events
@@ -803,9 +813,9 @@
     $('#panel-business').addEventListener('click', async (e) => {
       const t = (a) => e.target.closest('[' + a + ']'); let b;
       if ((b = t('data-bz-pop-edit'))) { const o = B.pops.find((x) => x.id === b.dataset.bzPopEdit); return o && bzPopForm(o); }
-      if ((b = t('data-bz-pop-del'))) { const o = B.pops.find((x) => x.id === b.dataset.bzPopDel); if (!o || !confirm('Hapus POP "' + o.name + '"?')) return; const d = await j('/api/business/pops/' + encodeURIComponent(o.id), 'DELETE'); if (!d.ok) return alert(d.error || 'Gagal menghapus.'); await bzLoad(); }
+      if ((b = t('data-bz-pop-del'))) { const o = B.pops.find((x) => x.id === b.dataset.bzPopDel); if (!o || !(await pulseConfirm('POP ini akan dihapus dari daftar mitra.', { title: 'Hapus POP "' + o.name + '"?', danger: true, okLabel: 'Hapus' }))) return; const d = await j('/api/business/pops/' + encodeURIComponent(o.id), 'DELETE'); if (!d.ok) return alert(d.error || 'Gagal menghapus.'); await bzLoad(); }
       if ((b = t('data-bz-edit'))) { const o = B.clients.find((x) => x.id === b.dataset.bzEdit); return o && bzForm(o); }
-      if ((b = t('data-bz-del'))) { const o = B.clients.find((x) => x.id === b.dataset.bzDel); if (!o || !confirm('Hapus mitra "' + o.name + '"?')) return; const d = await j('/api/business/clients/' + encodeURIComponent(o.id), 'DELETE'); if (!d.ok) return alert(d.error || 'Gagal menghapus.'); await bzLoad(); }
+      if ((b = t('data-bz-del'))) { const o = B.clients.find((x) => x.id === b.dataset.bzDel); if (!o || !(await pulseConfirm('Data mitra ISP ini akan dihapus.', { title: 'Hapus mitra "' + o.name + '"?', danger: true, okLabel: 'Hapus' }))) return; const d = await j('/api/business/clients/' + encodeURIComponent(o.id), 'DELETE'); if (!d.ok) return alert(d.error || 'Gagal menghapus.'); await bzLoad(); }
       if ((b = t('data-bz-check'))) { b.disabled = true; setMsg($('#bzMsg'), true, 'Mengecek koneksi…'); const d = await j('/api/business/clients/' + encodeURIComponent(b.dataset.bzCheck) + '/check', 'POST'); b.disabled = false; if (!d.ok) return setMsg($('#bzMsg'), false, d.error || 'Gagal cek.'); setMsg($('#bzMsg'), d.online, `${d.router}: ${d.detail}`); await bzLoad(); }
     });
 
@@ -820,13 +830,16 @@
       const t = (a) => e.target.closest('[' + a + ']'); let b;
       if ((b = t('data-hs-print'))) return hsPrint(b.dataset.hsPrint);
       if ((b = t('data-hs-sync'))) { b.disabled = true; const d = await j('/api/hotspot/vouchers/' + encodeURIComponent(b.dataset.hsSync) + '/sync', 'POST'); b.disabled = false; if (!d.ok) return alert(d.error || 'Gagal sinkron.'); setMsg($('#hsMsg'), true, 'Voucher ' + d.data.code + ' tersinkron ke ' + d.router + '.'); await hsLoad(); }
-      if ((b = t('data-hs-del'))) { if (!confirm('Hapus voucher ini dari Pulse? (tidak menghapus user di router)')) return; const d = await j('/api/hotspot/vouchers/' + encodeURIComponent(b.dataset.hsDel), 'DELETE'); if (!d.ok) return alert(d.error || 'Gagal menghapus.'); await hsLoad(); }
+      if ((b = t('data-hs-del'))) { if (!(await pulseConfirm('Voucher dihapus dari Pulse. User hotspot di router TIDAK ikut dihapus.', { title: 'Hapus voucher?', danger: true, okLabel: 'Hapus' }))) return; const d = await j('/api/hotspot/vouchers/' + encodeURIComponent(b.dataset.hsDel), 'DELETE'); if (!d.ok) return alert(d.error || 'Gagal menghapus.'); await hsLoad(); }
     });
 
-    // Konfigurasi MikroTik
-    $('#cfgReload').onclick = cfgLoad;
-    $('#panel-mikrotik-config').addEventListener('click', (e) => {
-      if (e.target.closest('[data-cfg-open]')) { const tb = $('.tab[data-tab="routers"]'); if (tb) tb.click(); }
+    // Konfigurasi MikroTik (read-only) sudah dipasang di halaman MikroTik.
+    const cfgMountEl = $('#mikrotikConfigMount');
+    if (cfgMountEl) cfgMountEl.addEventListener('click', (e) => {
+      if (e.target.closest('[data-cfg-open]')) {
+        const form = $('#routerFormTitle');
+        if (form) form.scrollIntoView({ behavior: 'smooth', block: 'center' });
+      }
     });
 
     // Integrasi
@@ -841,7 +854,7 @@
     $('#panel-public-packages').addEventListener('click', async (e) => {
       const t = (a) => e.target.closest('[' + a + ']'); let b;
       if ((b = t('data-pp-edit'))) { const o = PP.list.find((x) => x.id === b.dataset.ppEdit); return o && ppForm(o); }
-      if ((b = t('data-pp-del'))) { const o = PP.list.find((x) => x.id === b.dataset.ppDel); if (!o || !confirm('Hapus paket "' + o.name + '" dari halaman publik?')) return; const d = await j('/api/public-packages/' + encodeURIComponent(o.id), 'DELETE'); if (!d.ok) return alert(d.error || 'Gagal menghapus.'); await ppLoad(); }
+      if ((b = t('data-pp-del'))) { const o = PP.list.find((x) => x.id === b.dataset.ppDel); if (!o || !(await pulseConfirm('Paket ini tidak akan tampil lagi di halaman publik.', { title: 'Hapus paket publik "' + o.name + '"?', danger: true, okLabel: 'Hapus' }))) return; const d = await j('/api/public-packages/' + encodeURIComponent(o.id), 'DELETE'); if (!d.ok) return alert(d.error || 'Gagal menghapus.'); await ppLoad(); }
     });
   }
 

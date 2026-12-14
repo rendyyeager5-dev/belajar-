@@ -109,6 +109,18 @@
   color: var(--ink, #1f2937); font: 14px var(--sans, 'Inter', sans-serif);
 }
 .ops-form textarea { height: auto; min-height: 76px; padding: 10px 12px; resize: vertical; }
+/* Checkbox jangan ikut aturan input full-width (dulu jadi kotak besar 42px). */
+.ops-form input[type=checkbox] {
+  width: 15px; height: 15px; min-width: 15px; padding: 0; margin: 0;
+  border-radius: 4px; vertical-align: middle; accent-color: var(--accent, #2563eb); cursor: pointer;
+}
+.ops-form label.chk-row {
+  display: flex; flex-direction: row; align-items: center; gap: 8px;
+  height: 42px; padding: 0 12px; border: 1px solid #dbe2ef; border-radius: 10px; background: #fff;
+  font-size: 13.5px; font-weight: 600; color: #334155; cursor: pointer; box-sizing: border-box;
+}
+.ops-form label.chk-row input[type=checkbox] { flex: 0 0 auto; }
+.ops-form label.chk-row span { font-weight: 500; }
 .ops-form .mod-lbl,
 .ops-activate .mod-lbl { font-size: 12px; font-weight: 600; color: #475569; }
 .ops-activate { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 10px 14px; }

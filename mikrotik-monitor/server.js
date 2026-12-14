@@ -865,6 +865,61 @@ function publicRouter(r) {
   return { ...rest, hasPassword: !!password, hasAcsPassword: !!acsPassword };
 }
 
+// Router ber-IP privat hanya boleh dijangkau lewat tunnel VPN Pulse (WireGuard).
+// Router dengan IP publik milik sendiri boleh langsung. VPN pihak ketiga tidak didukung.
+function isPrivateHost(host) {
+  const s = String(host || '').trim();
+  return /^10\./.test(s)
+    || /^192\.168\./.test(s)
+    || /^172\.(1[6-9]|2\d|3[01])\./.test(s)
+    || /^100\.(6[4-9]|[7-9]\d|1[01]\d|12[0-7])\./.test(s)
+    || /^127\./.test(s) || s === 'localhost';
+}
+
+// Peer VPN Pulse untuk sebuah router (dibaca dari store modul VPN).
+function pulsePeerFor(routerId) {
+  try {
+    const file = path.join(DATA_DIR, 'wireguard-peers.json');
+    const d = JSON.parse(fs.readFileSync(file, 'utf8'));
+    const peers = Array.isArray(d && d.peers) ? d.peers : [];
+    const peer = peers.find((p) => p.routerId === routerId);
+    if (peer) return peer;
+  } catch (e) { /* lanjut cek SoftEther */ }
+  // RouterOS 6 memakai akun SoftEther (SSTP/L2TP), bukan peer WireGuard.
+  try {
+    const file = path.join(DATA_DIR, 'softether-users.json');
+    const d = JSON.parse(fs.readFileSync(file, 'utf8'));
+    const u = d && d.users && d.users[routerId];
+    if (u && u.username) return { softether: true, username: u.username };
+  } catch (e) { /* tidak ada */ }
+  return null;
+}
+
+// Konversi rentang IP pool (mis. 10.10.0.2-10.10.0.254) menjadi daftar CIDR
+// agar bisa dipakai sebagai address-list di router.
+function ipv4ToInt(ip) {
+  return ip.split('.').reduce((a, b) => ((a << 8) + (parseInt(b, 10) & 255)) >>> 0, 0);
+}
+function intToIpv4(n) {
+  return [24, 16, 8, 0].map((s) => Math.floor(n / Math.pow(2, s)) % 256).join('.');
+}
+function rangeToCidrs(startIp, endIp) {
+  let s = ipv4ToInt(startIp);
+  const e = ipv4ToInt(endIp);
+  const out = [];
+  while (s <= e && out.length < 200) {
+    let chosen = 32;
+    for (let p = 0; p <= 32; p++) {
+      const size = Math.pow(2, 32 - p);
+      if (s % size === 0 && s + size - 1 <= e) { chosen = p; break; }
+    }
+    const size = Math.pow(2, 32 - chosen);
+    out.push(intToIpv4(s) + '/' + chosen);
+    s += size;
+  }
+  return out;
+}
+
 // Router yang boleh dilihat user: admin = semua, operator = hanya router yang wilayahnya cocok.
 // Router yang dinonaktifkan (enabled === false) tidak dipakai modul billing/invoice/keuangan,
 // tetapi tetap ditampilkan di halaman pengelolaan router supaya bisa diaktifkan kembali.
@@ -916,9 +971,13 @@ app.get('/api/routers/status', async (req, res) => {
 });
 
 app.post('/api/routers', (req, res) => {
-  const { label, host, user, password, port, ssl, acsUrl, acsUser, acsPassword, region, enabled, ttlPppoe, portalIsolir } = req.body || {};
+  const { label, host, user, password, port, ssl, acsUrl, acsUser, acsPassword, region, enabled, ttlPppoe, portalIsolir, isolirProfile } = req.body || {};
   if (!label || !String(label).trim() || !host || !String(host).trim() || !user || !String(user).trim()) {
     return res.status(400).json({ ok: false, error: 'Label, host, dan username wajib diisi.' });
+  }
+  const hostClean = String(host).trim();
+  if (/^https?:\/\//i.test(hostClean) || /[\/\s]/.test(hostClean)) {
+    return res.status(400).json({ ok: false, error: 'Host diisi IP atau domain saja, tanpa http://, port, atau spasi.' });
   }
   // Admin Wilayah: router baru wajib berada di salah satu wilayahnya
   if (isScoped(req.user)) {
@@ -930,14 +989,17 @@ app.post('/api/routers', (req, res) => {
     id: crypto.randomUUID(),
     label: String(label).trim(),
     region: region ? String(region).trim() : '',
-    host: String(host).trim(),
+    host: hostClean,
     user: String(user).trim(),
     password: password || '',
     port: parseInt(port, 10) || (ssl ? 8729 : 8728),
     ssl: !!ssl,
     enabled: enabled === undefined ? true : !!enabled,
+    // Router privat wajib memakai tunnel VPN Pulse sebelum bisa dihubungkan.
+    vpnRequired: isPrivateHost(hostClean),
     ttlPppoe: ttlPppoe === undefined ? '' : String(ttlPppoe).trim().slice(0, 40),
     portalIsolir: portalIsolir === undefined ? '' : String(portalIsolir).trim().slice(0, 240),
+    isolirProfile: isolirProfile === undefined ? '' : String(isolirProfile).trim().slice(0, 80),
     acsUrl: acsUrl ? String(acsUrl).trim() : '',
     acsUser: acsUser ? String(acsUser).trim() : '',
     acsPassword: acsPassword || '',
@@ -960,6 +1022,7 @@ app.delete('/api/routers/:id', (req, res) => {
   }
   audit(req, 'Hapus router', target.label || target.host);
   saveRouters(routers.filter((r) => r.id !== req.params.id));
+  try { if (req.app.locals.pulseVpn) req.app.locals.pulseVpn.removeRouter(req.params.id); } catch (e) {}
   if (req.session.activeRouterId === req.params.id) {
     req.session.activeRouterId = null;
   }
@@ -1000,9 +1063,13 @@ app.put('/api/routers/:id', (req, res) => {
   const idx = routers.findIndex((r) => r.id === req.params.id);
   if (idx === -1) return res.status(404).json({ ok: false, error: 'Router tidak ditemukan.' });
 
-  const { label, host, user, password, port, ssl, acsUrl, acsUser, acsPassword, region, enabled, ttlPppoe, portalIsolir } = req.body || {};
+  const { label, host, user, password, port, ssl, acsUrl, acsUser, acsPassword, region, enabled, ttlPppoe, portalIsolir, isolirProfile } = req.body || {};
   if (!label || !String(label).trim() || !host || !String(host).trim() || !user || !String(user).trim()) {
     return res.status(400).json({ ok: false, error: 'Label, host, dan username wajib diisi.' });
+  }
+  const hostClean = String(host).trim();
+  if (/^https?:\/\//i.test(hostClean) || /[\/\s]/.test(hostClean)) {
+    return res.status(400).json({ ok: false, error: 'Host diisi IP atau domain saja, tanpa http://, port, atau spasi.' });
   }
 
   const existing = routers[idx];
@@ -1017,13 +1084,15 @@ app.put('/api/routers/:id', (req, res) => {
     ...existing,
     label: String(label).trim(),
     region: region ? String(region).trim() : '',
-    host: String(host).trim(),
+    host: hostClean,
     user: String(user).trim(),
     port: parseInt(port, 10) || (ssl ? 8729 : 8728),
     ssl: !!ssl,
     enabled: enabled === undefined ? existing.enabled !== false : !!enabled,
+    vpnRequired: isPrivateHost(hostClean),
     ttlPppoe: ttlPppoe === undefined ? (existing.ttlPppoe || '') : String(ttlPppoe).trim().slice(0, 40),
     portalIsolir: portalIsolir === undefined ? (existing.portalIsolir || '') : String(portalIsolir).trim().slice(0, 240),
+    isolirProfile: isolirProfile === undefined ? (existing.isolirProfile || '') : String(isolirProfile).trim().slice(0, 80),
     acsUrl: acsUrl ? String(acsUrl).trim() : '',
     acsUser: acsUser ? String(acsUser).trim() : '',
     password: password ? password : existing.password,
@@ -1050,6 +1119,79 @@ app.put('/api/routers/:id', (req, res) => {
   res.json({ ok: true, data: publicRouter(updated) });
 });
 
+// Pasang / perbarui aturan TTL PPPoE. TTL hanya diterapkan pada paket yang
+// menuju IP pelanggan PPPoE (address-list dari pool PPP), sehingga client biasa
+// tetap normal tetapi perangkat yang di-tether (forward lagi) akan terputus.
+// Aturan lama buatan Pulse diganti agar tidak menumpuk. TTL kosong = hapus aturan.
+app.post('/api/routers/:id/ttl', async (req, res) => {
+  const routers = loadRouters();
+  const router = routers.find((r) => r.id === req.params.id);
+  if (!router) return res.status(404).json({ ok: false, error: 'Router tidak ditemukan.' });
+  if (!regionAllowed(req.user, router.region)) return res.status(403).json({ ok: false, error: 'Router ini di luar wilayah akun Anda.' });
+  if (router.enabled === false) return res.status(400).json({ ok: false, error: 'Router sedang nonaktif.' });
+  const raw = String((req.body || {}).ttl == null ? '' : (req.body || {}).ttl).trim();
+  let ttl = 0;
+  if (raw) {
+    ttl = parseInt(raw, 10);
+    if (!Number.isFinite(ttl) || ttl < 1 || ttl > 255) return res.status(400).json({ ok: false, error: 'TTL harus angka 1-255.' });
+  }
+  let conn = null;
+  try {
+    conn = await connectWithCreds({ host: router.host, user: router.user, password: router.password || '', port: router.port, ssl: !!router.ssl });
+    const call = (cmd, params, ms) => rosWrite(conn, cmd, params, ms);
+    // Kumpulkan pool yang dipakai profil PPP (fallback: semua pool).
+    let cidrs = [];
+    if (ttl) {
+      const pools = await call('/ip/pool/print', ['=.proplist=name,ranges'], 12000).catch(() => []);
+      const profiles = await call('/ppp/profile/print', ['=.proplist=name,remote-address'], 12000).catch(() => []);
+      const poolByName = new Map(pools.map((p) => [String(p.name || ''), String(p.ranges || '')]));
+      const wanted = new Set();
+      for (const pf of profiles) {
+        const rem = String(pf['remote-address'] || '').trim();
+        if (!rem) continue;
+        if (poolByName.has(rem)) wanted.add(rem);
+        else if (/^\d+\.\d+\.\d+\.\d+$/.test(rem)) cidrs.push(rem + '/32');
+      }
+      if (!wanted.size && !cidrs.length) pools.forEach((p) => wanted.add(String(p.name || '')));
+      for (const name of wanted) {
+        const ranges = poolByName.get(name) || '';
+        for (const part of ranges.split(',')) {
+          const m = /^\s*(\d+\.\d+\.\d+\.\d+)\s*-\s*(\d+\.\d+\.\d+\.\d+)\s*$/.exec(part);
+          if (m) cidrs.push(...rangeToCidrs(m[1], m[2]));
+          else if (/^\s*\d+\.\d+\.\d+\.\d+\s*$/.test(part)) cidrs.push(part.trim() + '/32');
+        }
+      }
+      cidrs = [...new Set(cidrs)];
+      if (!cidrs.length) return res.status(400).json({ ok: false, error: 'Tidak ada pool/IP pelanggan PPP yang bisa dipakai untuk aturan TTL.' });
+    }
+    // Bersihkan aturan + address-list lama buatan Pulse.
+    const oldRules = await call('/ip/firewall/mangle/print', ['=.proplist=.id,comment'], 12000).catch(() => []);
+    const oldAddrs = await call('/ip/firewall/address-list/print', ['?list=PULSE-TTL-PPPOE-CLIENTS', '=.proplist=.id'], 12000).catch(() => []);
+    for (const r of oldRules) if (String(r.comment || '').startsWith('PULSE-TTL-PPPOE')) await call('/ip/firewall/mangle/remove', ['=.id=' + r['.id']]).catch(() => {});
+    for (const a of oldAddrs) await call('/ip/firewall/address-list/remove', ['=.id=' + a['.id']]).catch(() => {});
+    if (ttl) {
+      for (const c of cidrs) {
+        await call('/ip/firewall/address-list/add', ['=list=PULSE-TTL-PPPOE-CLIENTS', '=address=' + c, '=comment=PULSE-TTL-PPPOE'], 12000);
+      }
+      await call('/ip/firewall/mangle/add', [
+        '=chain=forward', '=action=change-ttl', '=new-ttl=set:' + ttl,
+        '=dst-address-list=PULSE-TTL-PPPOE-CLIENTS', '=comment=PULSE-TTL-PPPOE', '=disabled=no',
+      ], 12000);
+    }
+    const list = loadRouters();
+    const i = list.findIndex((r) => r.id === router.id);
+    if (i !== -1) { list[i].ttlPppoe = ttl ? String(ttl) : ''; list[i].updatedAt = new Date().toISOString(); saveRouters(list); }
+    audit(req, ttl ? 'Terapkan TTL PPPoE' : 'Hapus TTL PPPoE', `${router.label || router.host}` + (ttl ? ` (TTL ${ttl}, ${cidrs.length} CIDR)` : ''));
+    res.json({
+      ok: true,
+      message: ttl ? `TTL ${ttl} diterapkan ke ${router.label || router.host} (${cidrs.length} blok IP pelanggan).` : `Aturan TTL dihapus dari ${router.label || router.host}.`,
+      data: publicRouter((i !== -1 && list[i]) || router),
+    });
+  } catch (e) {
+    res.status(500).json({ ok: false, error: (e && e.message) || String(e) });
+  } finally { if (conn) safeClose(conn); }
+});
+
 // Konek ke router tersimpan - password dibaca dari server, TIDAK perlu dikirim ulang dari browser
 app.post('/api/routers/:id/connect', async (req, res) => {
   const routers = loadRouters();
@@ -1060,6 +1202,11 @@ app.post('/api/routers/:id/connect', async (req, res) => {
   }
   if (router.enabled === false) {
     return res.status(400).json({ ok: false, error: 'Router sedang nonaktif. Aktifkan dulu di halaman Mikrotik.' });
+  }
+  // Router ber-IP privat wajib lewat tunnel VPN Pulse. Peer harus dibuat dulu dari
+  // panel VPN, lalu skrip RouterOS ditempel di router, baru bisa dihubungkan.
+  if (router.vpnRequired && !pulsePeerFor(router.id)) {
+    return res.status(400).json({ ok: false, error: 'Router memakai IP privat. Buat peer VPN Pulse di halaman MikroTik → VPN, tempel skrip di router, lalu hubungkan kembali.' });
   }
 
   const creds = {
@@ -1403,6 +1550,88 @@ app.get('/api/ppp/customers', requireAuth, async (req, res) => {
     else if (/ECONNRESET|EPIPE|closed|RosException/i.test(raw) || !raw) friendly = 'koneksi ke router terputus, coba lagi';
     else if (/cannot log in|invalid user/i.test(raw)) friendly = 'login router ditolak (cek user & password)';
     res.status(500).json({ ok: false, error: friendly });
+  }
+});
+
+// ---- Tes ping satu pelanggan (dari router tempat pelanggan terdaftar) ----
+// Dipakai tombol "Ping" di kartu pelanggan. Bisa untuk pelanggan online
+// (pakai IP sesi aktif) maupun offline yang punya IP statik.
+app.post('/api/ppp/customers/:username/ping', requireAuth, async (req, res) => {
+  const username = String(req.params.username || '').trim();
+  if (!username) return res.status(400).json({ ok: false, error: 'Username wajib diisi.' });
+  const count = Math.min(Math.max(parseInt((req.body || {}).count, 10) || 4, 1), 10);
+  const routers = visibleRouters(req);
+  const routerId = String((req.body || {}).routerId || '').trim();
+  const router = (routerId && routers.find((r) => r.id === routerId)) || routers.find((r) => r.id === req.session.activeRouterId);
+  if (!router) return res.status(404).json({ ok: false, error: 'Router pelanggan tidak ditemukan atau di luar akses akun Anda.' });
+  if (router.enabled === false) return res.status(400).json({ ok: false, error: 'Router sedang nonaktif.' });
+
+  let conn = null;
+  let temp = false;
+  try {
+    if (router.id === req.session.activeRouterId) {
+      conn = await getConnection(req);
+    } else {
+      conn = await connectWithCreds({ host: router.host, user: router.user, password: router.password || '', port: router.port, ssl: !!router.ssl });
+      temp = true;
+    }
+    const [active, secrets] = await Promise.all([
+      rosWrite(conn, '/ppp/active/print', [`?name=${username}`, '=.proplist=name,address,uptime'], 15000).catch(() => []),
+      rosWrite(conn, '/ppp/secret/print', [`?name=${username}`, '=.proplist=name,remote-address,disabled,profile'], 15000).catch(() => []),
+    ]);
+    const ses = (active || [])[0] || null;
+    const sec = (secrets || [])[0] || null;
+    if (!ses && !sec) return res.status(404).json({ ok: false, error: `Pelanggan "${username}" tidak ditemukan di router ${router.label || router.host}.` });
+    const address = String((ses && ses.address) || (sec && sec['remote-address']) || '').trim();
+    if (!net.isIP(address)) {
+      return res.status(400).json({ ok: false, error: ses ? 'Sesi aktif tidak punya alamat IP.' : 'Pelanggan sedang offline dan tidak punya IP statik. Ping hanya bisa saat online.' });
+    }
+    const rows = await rosWrite(conn, '/ping', [`=address=${address}`, `=count=${count}`], 25000);
+    const last = (rows && rows[rows.length - 1]) || {};
+    const replies = (rows || []).filter((r) => String(r.status || '').toLowerCase() === 'echo reply');
+    const sent = Number(last.sent) || count;
+    const received = last.received !== undefined ? Number(last.received) : replies.length;
+    const loss = last['packet-loss'] !== undefined ? Number(last['packet-loss']) : (sent ? Math.round(((sent - received) / sent) * 1000) / 10 : 100);
+    // RouterOS mengirim durasi seperti "1ms200us" / "12ms" / "1s50ms".
+    const durMs = (v) => {
+      if (v == null || v === '') return null;
+      if (typeof v === 'number') return v;
+      const s = String(v).trim();
+      if (/^\d+(\.\d+)?$/.test(s)) return Number(s);
+      const units = { w: 604800000, d: 86400000, h: 3600000, ms: 1, us: 0.001, s: 1000, m: 60000 };
+      const re = /(\d+(?:\.\d+)?)(ms|us|w|d|h|s|m)/g;
+      let total = 0, hit = false, m;
+      while ((m = re.exec(s))) { hit = true; total += Number(m[1]) * units[m[2]]; }
+      return hit ? Math.round(total * 1000) / 1000 : null;
+    };
+    const rtts = replies.map((r) => durMs(r.time)).filter((x) => x != null);
+    const avgOf = (arr) => (arr.length ? Math.round((arr.reduce((a, b) => a + b, 0) / arr.length) * 1000) / 1000 : null);
+    const minRtt = durMs(last['min-rtt']) ?? (rtts.length ? Math.min(...rtts) : null);
+    const avgRtt = durMs(last['avg-rtt']) ?? avgOf(rtts);
+    const maxRtt = durMs(last['max-rtt']) ?? (rtts.length ? Math.max(...rtts) : null);
+    res.json({
+      ok: true,
+      data: {
+        username,
+        router: { id: router.id, label: router.label || router.host, region: router.region || '' },
+        address,
+        online: !!ses,
+        uptime: (ses && ses.uptime) || '',
+        profile: (sec && sec.profile) || '',
+        sent, received, loss,
+        min: minRtt, avg: avgRtt, max: maxRtt,
+      },
+    });
+  } catch (err) {
+    const raw = String((err && (err.message || err.code || err.errno)) || err || '');
+    let friendly = raw || 'Gagal menjalankan ping.';
+    if (/timeout|ETIMEDOUT/i.test(raw)) friendly = 'Router tidak merespons (timeout).';
+    else if (/ECONNREFUSED/i.test(raw)) friendly = 'Koneksi API router ditolak.';
+    else if (/cannot log in|invalid user/i.test(raw)) friendly = 'Login ke router ditolak.';
+    else if (/not enough permissions|permission denied/i.test(raw)) friendly = 'Akun API router tidak punya izin "test" untuk ping. Tambahkan policy test pada user API router, lalu coba lagi.';
+    res.status(500).json({ ok: false, error: friendly });
+  } finally {
+    if (temp && conn) safeClose(conn);
   }
 });
 
@@ -3110,6 +3339,10 @@ require('./acs')({ hooks, app, dataDir: DATA_DIR, regionAllowed, loadRouters, co
 // Monitoring OLT (read-only): Web Hioso, SNMP generik, SSH opsional. Kredensial disimpan di data/olts.json.
 require('./olt')({ hooks, app, dataDir: DATA_DIR, regionAllowed, audit: (...a) => audit(...a) });
 require('./ops')({ hooks, app, loadRouters, visibleRouters, regionAllowed, connectWithCreds, safeClose, rosWrite, mapWithConcurrency, dataDir: DATA_DIR, audit: (...a) => audit(...a) });
+
+// VPN WireGuard + generator skrip isolir MikroTik. Server VPN hanya diubah
+// setelah admin menekan tombol di menu Mikrotik > VPN & Isolir.
+require('./vpn')({ app, dataDir: DATA_DIR, loadRouters, visibleRouters, regionAllowed, connectWithCreds, safeClose, rosWrite, audit: (...a) => audit(...a) });
 
 // Paket Halaman Publik: daftar paket manual (nama, Mbps, harga) untuk halaman /paket,
 // terpisah dari katalog billing dan tidak terikat profil PPPoE router.

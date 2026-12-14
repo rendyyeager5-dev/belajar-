@@ -376,7 +376,7 @@
         await reload(); load(true);
       } },
       { text: 'Reboot ONT', icon: 'zap', danger: true, onClick: async ({ btn }) => {
-        if (!confirm('Reboot ONT ini sekarang?\n\nInternet pelanggan terputus sementara (biasanya 1–3 menit).')) return;
+        if (!(await pulseConfirm('Internet pelanggan akan terputus sementara (biasanya 1–3 menit).', { title: 'Reboot ONT sekarang?', danger: true, okLabel: 'Reboot' }))) return;
         btn.disabled = true;
         const r = await api(`/api/acs/devices/${encodeURIComponent(dev.id)}/reboot`, 'POST', { src: dev.src });
         btn.disabled = false;

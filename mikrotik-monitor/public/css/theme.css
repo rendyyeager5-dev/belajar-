@@ -457,3 +457,34 @@ tbody td:first-child { font-weight: 600; color: var(--ink); }
 .ov-router select:disabled { opacity: .6; }
 .sr-only { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
 @media (max-width: 640px) { .ov-router { flex: 1 1 100%; } .ov-router select { width: 100%; max-width: none; } }
+
+/* ---------- Login minimalis (referensi app.billingradius.com) ---------- */
+.login-overlay {
+  background: #fafafa;
+  background-image: none;
+}
+#appAuthOverlay { padding: 24px 16px 40px; }
+.auth-shell { max-width: 392px; }
+.auth-outer { background: transparent; border-radius: 0; padding: 0; box-shadow: none; }
+.auth-head { text-align: left; padding: 0 2px 16px; }
+.auth-head h1 { margin: 0 0 4px; font-size: 21px; letter-spacing: -.02em; }
+.auth-head p { font-size: 13.5px; color: #6b7280; }
+.auth-card {
+  border: 1px solid #e5e7eb; border-radius: 16px; padding: 22px 22px 20px; gap: 14px;
+  box-shadow: 0 1px 2px rgba(15,23,42,.04), 0 12px 32px rgba(15,23,42,.05);
+}
+.auth-foot {
+  position: static; margin-top: 18px; padding: 0; color: #6b7280; background: transparent;
+  border: 0; font-size: 12.5px;
+}
+.auth-card .field { font-size: 12.5px; color: #374151; gap: 6px; }
+.auth-card .field input { border-color: #e5e7eb; border-radius: 9px; padding: 11px 12px; }
+.auth-card .field input:focus { border-color: #9ca3af; box-shadow: 0 0 0 3px #f3f4f6; }
+.auth-card .checkbox-field { font-size: 12.5px; font-weight: 500; color: #6b7280; gap: 7px; }
+.auth-card .checkbox-field input { width: 15px; height: 15px; }
+.btn-login, .btn-connect { background: #111827; border-radius: 9px; font-size: 14.5px; }
+.btn-login:hover, .btn-connect:hover { background: #1f2937; }
+#loginOverlay .login-card {
+  border: 1px solid #e5e7eb; border-radius: 16px;
+  box-shadow: 0 1px 2px rgba(15,23,42,.04), 0 12px 32px rgba(15,23,42,.05);
+}

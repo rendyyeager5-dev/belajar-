@@ -121,6 +121,7 @@
     $('#panel-account').parentNode.appendChild(p);
     showHooks[id] = onShow;
     b.addEventListener('click', () => {
+      document.querySelectorAll('.mod-overlay').forEach((el) => el.remove());
       $$('.tab').forEach((t) => t.classList.remove('active'));
       $$('.panel').forEach((x) => x.classList.remove('active'));
       b.classList.add('active'); p.classList.add('active');
@@ -250,7 +251,7 @@
     const del = e.target.closest('[data-rg-del]');
     if (del) {
       const r = regions.find((x) => x.id === del.dataset.rgDel);
-      if (!r || !confirm(`Hapus wilayah "${r.name}"?`)) return;
+      if (!r || !(await pulseConfirm(`Wilayah "${r.name}" akan dihapus dari daftar. Pelanggan dan router yang memakainya tidak dihapus otomatis.`, { title: 'Hapus wilayah?', danger: true, okLabel: 'Hapus' }))) return;
       const d = await j('/api/regions/' + encodeURIComponent(r.id), 'DELETE');
       if (!d.ok) alert(d.error || 'Gagal menghapus.'); refreshRegions(); return;
     }
@@ -358,7 +359,7 @@
       let t;
       if ((t = g('data-tpl-edit'))) return tplEditor(t);
       if ((t = g('data-tpl-prev'))) return modal('Preview: ' + t.name, `<div class="wa-bubble">${esc(sampleRender(t.body))}</div><p class="mod-note">Tampilan dengan data contoh; placeholder lain akan diisi saat dikirim.</p>`, [{ text: 'Tutup', onClick: (c) => c.close() }]);
-      if ((t = g('data-tpl-del'))) { if (confirm('Hapus template "' + t.name + '"?')) { await j('/api/wa/templates/' + encodeURIComponent(t.id), 'DELETE'); loadTemplates(); } }
+      if ((t = g('data-tpl-del'))) { if (await pulseConfirm('Template ini tidak dipakai lagi untuk pesan otomatis.', { title: 'Hapus template "' + t.name + '"?', danger: true, okLabel: 'Hapus' })) { await j('/api/wa/templates/' + encodeURIComponent(t.id), 'DELETE'); loadTemplates(); } }
     });
     $('#tplGrid').addEventListener('change', async (e) => {
       const el = e.target.closest('[data-tpl-def]'); if (!el) return;
@@ -469,7 +470,7 @@
         { text: 'Batal', onClick: (c) => c.close() },
         { text: 'Tambah', primary: true, onClick: async (c) => { const d = await j('/api/wa/external', 'POST', { name: $('#vnName', c.ov).value, label: $('#vnLabel', c.ov).value }); if (!d.ok) return msg($('#vnMsg', c.ov), false, d.error); XA.vid = d.data.id; c.close(); xaLoad(); } }]);
     };
-    $('#xaDel').onclick = async () => { const v = xaVendor(); if (v && confirm('Hapus vendor "' + v.name + '" beserta semua event-nya?')) { await j('/api/wa/external/' + encodeURIComponent(v.id), 'DELETE'); XA.vid = null; xaLoad(); } };
+    $('#xaDel').onclick = async () => { const v = xaVendor(); if (v && await pulseConfirm('Semua event dan pengaturan vendor ini akan dihapus.', { title: 'Hapus vendor "' + v.name + '"?', danger: true, okLabel: 'Hapus' })) { await j('/api/wa/external/' + encodeURIComponent(v.id), 'DELETE'); XA.vid = null; xaLoad(); } };
     const body = $('#xaBody'); let lastField = null;
     body.addEventListener('focusin', (e) => { if (e.target.matches('input[type=text],textarea')) lastField = e.target; });
     bindChips(body, () => lastField && body.contains(lastField) ? lastField : $('#xaTpl'));
@@ -544,7 +545,7 @@
       const cnt = await j('/api/wa/broadcast', 'POST', payload(true));
       if (!cnt.ok) return msg(out, false, cnt.error);
       const ask = tg ? `Kirim pesan ke grup Telegram wilayah ${$(I('Region')).value}?` : `Kirim ke ${cnt.recipients} penerima di wilayah ${$(I('Region')).value}?`;
-      if (!confirm(ask)) return;
+      if (!(await pulseConfirm(ask, { title: 'Kirim pesan sekarang?', okLabel: 'Kirim' }))) return;
       const d = await j('/api/wa/broadcast', 'POST', payload(false));
       if (!d.ok) return msg(out, false, d.error);
       if (!d.jobId) return msg(out, true, 'Terkirim ke grup Telegram wilayah.');
@@ -735,7 +736,7 @@
         setTimeout(() => { const i = document.getElementById('arEdName'); if (i) { i.focus(); i.select(); } }, 30);
         if (lockReg) setTimeout(() => { const r = document.getElementById('arEdReg'); if (r) r.disabled = true; }, 0);
         return;
-      } else if (confirm('Hapus daerah "' + a.name + '"?')) {
+      } else if (await pulseConfirm('Daerah ini akan dihapus dari daftar. Pelanggan yang memakainya tidak dihapus.', { title: 'Hapus daerah "' + a.name + '"?', danger: true, okLabel: 'Hapus' })) {
         const d = await j('/api/areas/' + encodeURIComponent(a.id), 'DELETE');
         msg($('#arMsg'), !!d.ok, d.ok ? 'Daerah dihapus.' : d.error); refreshAreas(true);
       }
@@ -1197,6 +1198,7 @@
     detail: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M14 3h7v7M10 14 21 3M19 14v5a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V7a2 2 0 0 1 2-2h5"/></svg>',
     edit: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 20h9M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4Z"/></svg>',
     note: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M14 3H6a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V9Z"/><path d="M14 3v6h6M8 13h8M8 17h6"/></svg>',
+    ping: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M2 12h4l3-8 4 16 3-8h6"/></svg>',
     copy: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="9" y="9" width="12" height="12" rx="2"/><path d="M5 15V5a2 2 0 0 1 2-2h10"/></svg>',
     wa: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 11.5a8.4 8.4 0 0 1-12.4 7.4L3 20.5l1.7-5.4A8.4 8.4 0 1 1 21 11.5z"/></svg>',
   };
@@ -1216,7 +1218,13 @@
     const names = one ? [one] : [...PC.sel]; if (!names.length) return;
     const lbl = { delete: 'HAPUS', expire: 'Expired (pindah ke profil isolir)', stop: 'Berhenti (nonaktifkan akun + putuskan sesi)', activate: 'Aktifkan kembali (paket asal / akun aktif lagi)', due: 'Edit jatuh tempo' }[action];
     const run = async (x, due) => {
-      const d = await j('/api/ppp/bulk', 'POST', { action, usernames: names, due });
+      // Kirim router asal tiap pelanggan supaya akun wilayah yang punya >1 router
+      // tetap bisa mengubah paket/jatuh tempo pelanggan di router mana pun.
+      const targets = names.map((u) => {
+        const c = PC.all.find((it) => it.username === u);
+        return { username: u, routerId: (c && c.routerId) || '' };
+      });
+      const d = await j('/api/ppp/bulk', 'POST', { action, usernames: names, targets, due });
       if (!d.ok) return x ? msg($('#pcBMsg', x.ov), false, d.error || 'Gagal.') : msg($('#pcMsg'), false, d.error || 'Gagal.');
       if (x) x.close();
       PC.sel.clear(); await pcLoad(true);
@@ -1228,8 +1236,8 @@
       return;
     }
     const warn = action === 'delete' ? 'Secret PPPoE akan dihapus PERMANEN dari router.' : action === 'stop' ? 'Secret dinonaktifkan dan sesi diputus.' : action === 'expire' ? 'Paket dipindah ke profil isolir dan sesi aktif diputus agar langsung berlaku.' : 'Paket dikembalikan ke paket sebelum expired.';
-    if (!confirm(`${lbl} ${names.length} pelanggan?\n${warn}`)) return;
-    if (action === 'delete' && names.length > 5 && prompt(`Ketik ${names.length} untuk konfirmasi hapus:`) !== String(names.length)) return;
+    if (!(await pulseConfirm(`${lbl} ${names.length} pelanggan?\n\n${warn}`, { title: 'Konfirmasi tindakan massal', danger: action === 'delete' || action === 'stop', okLabel: 'Lanjutkan' }))) return;
+    if (action === 'delete' && names.length > 5 && (await pulsePrompt(`Tindakan ini permanen. Ketik ${names.length} untuk konfirmasi.`, '', { title: 'Konfirmasi hapus permanen', required: true, emptyText: `Ketik angka ${names.length}.`, okLabel: 'Hapus', danger: true })) !== String(names.length)) return;
     run(null);
   }
   function pcFiltered() {
@@ -1269,6 +1277,7 @@
       <div class="pc-btns">
         ${PC.expired.includes(c.username) || PC.stopped.includes(c.username) ? `<button class="pc-act on" data-pc="activate">${ic('checkCircle', 16)}<span>Aktifkan</span></button>` : ''}${PC.stopped.includes(c.username) ? '' : PC.expired.includes(c.username) ? `<button class="pc-act stop" data-pc="stop">${ic('alert', 16)}<span>Berhenti</span></button>` : ''}
         <button data-pc="detail">${pcIcon.detail}<span>Detail</span></button>
+        <button data-pc="ping">${pcIcon.ping}<span>Ping</span></button>
         <button data-pc="edit">${pcIcon.edit}<span>Edit</span></button>
         <button data-pc="note">${pcIcon.note}<span>Note</span></button>
       </div></article>`;
@@ -1315,6 +1324,30 @@
     $$('#panel-pppoe > .page-head, #panel-pppoe > .table-wrap').forEach((x) => { x.hidden = v === 'cards'; });
     if (v === 'cards') pcLoad(PC.loaded);
   }
+  async function pcPing(c) {
+    const m = modal('Tes Ping — ' + c.username, `<p class="mod-note" style="margin-top:0">Ping dijalankan dari router <b>${esc(c.router || '-')}</b> ke alamat pelanggan. Untuk pelanggan offline, ping hanya bisa jika punya IP statik.</p><div id="pcPingOut"><p class="mod-note">Mengirim ping…</p></div>`, [{ text: 'Tutup', onClick: (x) => x.close() }], { icon: 'network' });
+    const out = $('#pcPingOut', m.ov);
+    if (!out) return;
+    try {
+      const d = await j('/api/ppp/customers/' + encodeURIComponent(c.username) + '/ping', 'POST', { routerId: c.routerId, count: 4 });
+      if (!d.ok) { out.innerHTML = `<p class="mod-msg err">${esc(d.error || 'Gagal menjalankan ping.')}</p>`; return; }
+      const r = d.data || {};
+      const row = (label, val) => `<tr><td data-label="${label}">${label}</td><td data-label="Hasil"><b>${val}</b></td></tr>`;
+      const rtt = [r.min, r.avg, r.max].some((x) => x != null) ? `${r.min ?? '-'} / ${r.avg ?? '-'} / ${r.max ?? '-'} ms` : '—';
+      out.innerHTML = `<div class="table-wrap"><table class="table-stack"><tbody>
+        ${row('Alamat', esc(r.address || '—'))}
+        ${row('Status', r.online ? '<span class="mod-pill on">Online</span>' : '<span class="mod-pill bad">Offline</span>')}
+        ${row('Router', esc((r.router && r.router.label) || c.router || '—'))}
+        ${row('Paket / profil', esc(r.profile || c.profile || '—'))}
+        ${row('Ping dikirim', String(r.sent ?? 4))}
+        ${row('Ping diterima', String(r.received ?? 0))}
+        ${row('Packet loss', r.loss == null ? '—' : `<span style="color:${Number(r.loss) === 0 ? 'var(--accent)' : 'var(--danger)'}">${r.loss}%</span>`)}
+        ${row('Min / rata-rata / maks', rtt)}
+      </tbody></table></div>`;
+    } catch (e) {
+      out.innerHTML = `<p class="mod-msg err">${esc(e.message || 'Gagal menjalankan ping.')}</p>`;
+    }
+  }
   function pcDetail(c) {
     const on = !!c.online;
     const init = String(c.name || c.username || '?').trim().charAt(0).toUpperCase();
@@ -1340,7 +1373,7 @@
       ])}
       ${sec('Riwayat', [item('calendar', 'Terakhir putus', c.lastLoggedOut, { copy: false }), item('alert', 'Alasan putus', c.reason, { copy: false })])}
       ${sec('Kontak & Catatan', [item('phone', 'Telepon', c.phone), item('info', 'Comment router', c.comment, { copy: false }), item('tag', 'Catatan', PC.notes[c.username], { copy: false })])}`;
-    const m = modal('Detail pelanggan', html, [{ text: 'Tutup', onClick: (x) => x.close() }], { icon: 'user' });
+    const m = modal('Detail pelanggan', html, [{ text: 'Tutup', onClick: (x) => x.close() }, { text: 'Tes Ping', icon: 'network', onClick: (x) => { x.close(); pcPing(c); } }], { icon: 'user' });
     $$('.dt-it', m.ov).forEach((el, i) => el.style.setProperty('--i', i));
     m.ov.addEventListener('click', async (e) => {
       const b = e.target.closest('[data-copy]'); if (!b) return;
@@ -1375,7 +1408,7 @@
       </div><p class="mod-note">${c.online ? 'Pelanggan sedang <b>online</b>: username &amp; password terkunci dan hanya bisa diubah saat offline. ' : ''}Jika paket atau IP statik diubah, sesi pelanggan otomatis diputus supaya langsung berlaku.</p>${r.ok ? '' : '<p class="mod-msg err">Daftar paket gagal dimuat: ' + esc(r.error || '') + '</p>'}<p class="mod-msg" id="pcEMsg"></p>`, [
       { text: 'Batal', onClick: (x) => x.close() },
       { text: 'Simpan', primary: true, onClick: async (x) => {
-        const body = { name: $('#pcName', x.ov).value, phone: $('#pcPhone', x.ov).value, region: $('#pcReg', x.ov).value, area: $('#pcArea2', x.ov).value, profile: $('#pcProf', x.ov).value, staticIp: $('#pcIp', x.ov).value.trim() };
+        const body = { name: $('#pcName', x.ov).value, phone: $('#pcPhone', x.ov).value, region: $('#pcReg', x.ov).value, area: $('#pcArea2', x.ov).value, profile: $('#pcProf', x.ov).value, staticIp: $('#pcIp', x.ov).value.trim(), routerId: c.routerId || '' };
         const dueNow = $('#pcDue2', x.ov).value;
         if (dueNow !== dueInit) body.due = dueNow;
         const un = $('#pcUser', x.ov).value.trim(); if (!c.online && un && un !== c.username) body.username = un;
@@ -1452,8 +1485,9 @@
       const a = b.dataset.pc;
       if (a === 'activate' || a === 'stop') return pcBulk(a, c.username);
       if (a === 'wa') window.open('https://wa.me/' + waNum(c.phone), '_blank', 'noopener');
-      else if (a === 'copy') { (navigator.clipboard ? navigator.clipboard.writeText(c.phone) : Promise.reject()).then(() => { b.lastChild.textContent = ' Tersalin'; setTimeout(() => { b.lastChild.textContent = ' Copy'; }, 1200); }).catch(() => prompt('Salin nomor:', c.phone)); }
+      else if (a === 'copy') { (navigator.clipboard ? navigator.clipboard.writeText(c.phone) : Promise.reject()).then(() => { b.lastChild.textContent = ' Tersalin'; setTimeout(() => { b.lastChild.textContent = ' Copy'; }, 1200); }).catch(() => pulsePrompt('Salin nomor pelanggan secara manual:', c.phone, { title: 'Nomor telepon', required: false, okLabel: 'Selesai', select: true })); }
       else if (a === 'detail') pcDetail(c);
+      else if (a === 'ping') pcPing(c);
       else if (a === 'edit') pcEdit(c);
       else if (a === 'note') pcNote(c);
     });

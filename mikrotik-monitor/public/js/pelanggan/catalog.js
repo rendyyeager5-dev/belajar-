@@ -185,7 +185,7 @@
   async function removeSelected() {
     const ids = [...S.sel];
     if (!ids.length) return flash(false, 'Belum ada paket yang dipilih.');
-    if (!confirm(`Hapus ${ids.length} paket terpilih dari katalog?\n\nProfile PPPoE di MikroTik, harga, dan pelanggan yang memakainya TIDAK ikut dihapus.`)) return;
+    if (!(await pulseConfirm('Profile PPPoE di MikroTik, harga, dan pelanggan yang memakainya TIDAK ikut dihapus.', { title: `Hapus ${ids.length} paket terpilih?`, danger: true, okLabel: 'Hapus' }))) return;
     const d = await M.j('/api/catalog/bulk-delete', 'POST', { ids });
     if (!d.ok) return flash(false, d.error || 'Gagal menghapus paket.');
     S.sel.clear();
@@ -195,7 +195,7 @@
   }
 
   async function removePkg(p) {
-    if (!confirm(`Hapus paket "${p.name}" dari katalog?\n\nProfile "${p.profileName}" di MikroTik, harga, dan pelanggan yang memakainya TIDAK ikut dihapus.`)) return;
+    if (!(await pulseConfirm(`Profile "${p.profileName}" di MikroTik, harga, dan pelanggan yang memakainya TIDAK ikut dihapus.`, { title: `Hapus paket "${p.name}"?`, danger: true, okLabel: 'Hapus' }))) return;
     const d = await M.j('/api/catalog/' + encodeURIComponent(p.id), 'DELETE');
     if (!d.ok) return flash(false, d.error || 'Gagal menghapus paket.');
     flash(true, `Paket ${p.name} dihapus dari katalog.`);

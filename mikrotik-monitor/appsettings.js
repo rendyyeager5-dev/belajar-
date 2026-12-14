@@ -24,6 +24,18 @@ module.exports = function setup(ctx) {
   const DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
   const W = (c, cmd, p) => rosWrite(c, cmd, p, 30000);
   const ISOLIR = () => String(process.env.ISOLIR_PROFILE || 'EXPIRE_PULSE').trim();
+  // Profil isolir yang sudah ada di router dipakai lebih dulu supaya pool/local-address
+  // dan aturan yang sudah berjalan tidak berubah. Urutan ini sama dengan vpn.js.
+  function pickIsolirProfile(profiles) {
+    const list = Array.isArray(profiles) ? profiles : [];
+    const names = list.map((p) => String(p.name || '').toLowerCase());
+    const preferred = ['expire_pulse', 'prof-expire', 'isolir', 'expire-user', 'expire', 'expired_billingradius'];
+    for (const name of preferred) {
+      if (names.includes(name)) return list.find((p) => String(p.name || '').toLowerCase() === name).name;
+    }
+    const hit = list.find((p) => /(expire|isolir)/i.test(String(p.name || '')) && !/(free|vpn|remote|dummy|test)/i.test(String(p.name || '')));
+    return hit ? hit.name : '';
+  }
 
   // ---------- Default & migrasi ----------
   const DEFAULTS = {
@@ -419,7 +431,7 @@ module.exports = function setup(ctx) {
     const job = jobStatus.isolir;
     if (job.running) return { error: 'Proses isolir sedang berjalan.' };
     job.running = true;
-    const today = todayIso(); const iso = ISOLIR();
+    const today = todayIso();
     const dueMap = rd('due.json', {}); const orig = rd('expired.json', {});
     const debtSet = debtUsers();
     const routers = loadRouters().filter((r) => {
@@ -435,7 +447,9 @@ module.exports = function setup(ctx) {
         const exempt = pol.allowDebt && !pol.requirePrepaid ? debtSet : new Set();
         try {
           conn = await connectWithCreds({ host: r.host, user: r.user, password: r.password || '', port: r.port, ssl: !!r.ssl });
-          const pf = await W(conn, '/ppp/profile/print', ['?name=' + iso, '=.proplist=name']);
+          const profs = await W(conn, '/ppp/profile/print', ['=.proplist=name,address-list']);
+          const iso = String((r.isolirProfile || '') || pickIsolirProfile(profs) || ISOLIR()).trim();
+          const pf = profs.filter((p) => p.name === iso);
           if (!pf.length) { out.routerErrors.push(`${r.label || r.host}: profil isolir "${iso}" belum ada`); continue; }
           const secrets = await W(conn, '/ppp/secret/print', ['=.proplist=.id,name,profile,disabled']);
           const list = [];

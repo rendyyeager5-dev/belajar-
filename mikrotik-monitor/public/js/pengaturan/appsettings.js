@@ -280,7 +280,7 @@
       Brand.logo = d.logo; paintLogo(); applyBrand(); setMsg(lm, true, 'Logo diganti. Dipakai di halaman login, menu, dan kop invoice.');
     });
     $('#asLogoDel', root).addEventListener('click', async () => {
-      if (!confirm('Hapus logo? Invoice akan memakai ikon aplikasi.')) return;
+      if (!(await pulseConfirm('Invoice akan memakai ikon aplikasi setelah logo dihapus.', { title: 'Hapus logo?', danger: true, okLabel: 'Hapus' }))) return;
       const d = await j('/api/app-settings/logo', 'DELETE');
       if (!d.ok) return setMsg(lm, false, d.error);
       Brand.logo = ''; paintLogo(); applyBrand(); setMsg(lm, true, 'Logo dihapus.');
@@ -288,7 +288,7 @@
     // Jalankan sekarang / simulasi
     $$('[data-run]', root).forEach((b) => b.addEventListener('click', async () => {
       const kind = b.dataset.run; const dry = kind === 'isolir-dry'; const job = kind === 'invoice' ? 'invoice' : 'isolir';
-      if (job === 'invoice' && !confirm('Buat invoice otomatis sekarang untuk pelanggan yang jatuh temponya masuk jendela? (memakai pengaturan yang TERSIMPAN)')) return;
+      if (job === 'invoice' && !(await pulseConfirm('Memakai pengaturan yang TERSIMPAN. Invoice hanya dibuat untuk pelanggan yang jatuh temponya masuk jendela.', { title: 'Buat invoice otomatis sekarang?', okLabel: 'Buat sekarang' }))) return;
       b.disabled = true; const st = $(`[data-jobst="${job}"]`, root); if (st) st.textContent = 'Memproses… (membaca semua router)';
       const d = await j('/api/app-settings/run/' + job, 'POST', { dry });
       b.disabled = false;
@@ -316,7 +316,7 @@
     if (d.dry && d.candidateCount > 0) {
       const g = document.createElement('button'); g.type = 'button'; g.className = 'btn-login'; g.style.cssText = 'flex:0 0 auto;width:auto;padding:9px 16px'; g.textContent = `Isolir ${d.candidateCount} sekarang`;
       g.onclick = async () => {
-        if (!confirm(`Isolir ${d.candidateCount} pelanggan sekarang? Sesi PPPoE mereka akan diputus.`)) return;
+        if (!(await pulseConfirm(`Sesi PPPoE ${d.candidateCount} pelanggan akan diputus. Tindakan ini langsung diterapkan ke router.`, { title: 'Isolir sekarang?', danger: true, okLabel: 'Isolir' }))) return;
         g.disabled = true; const r = await j(runUrl || '/api/app-settings/run/isolir', 'POST', { dry: false, force: d.candidateCount > 100 });
         close(); if (r.ok) isolirResult(r, root, runUrl); else alert(r.error);
         const s = await j('/api/app-settings'); if (s.ok) { S._jobs = s.jobs; paintJobs(); }
@@ -329,7 +329,7 @@
   async function save() {
     const msg = $('#asMsg'); const btn = $('#asSave'); btn.disabled = true; setMsg(msg, true, 'Menyimpan…');
     const body = collect();
-    if (body.policy.autoIsolir && !S.policy.autoIsolir && !confirm('Auto Isolir akan memutus pelanggan yang lewat jatuh tempo secara otomatis. Disarankan klik "Simulasi" dulu untuk melihat siapa saja yang terkena. Lanjut aktifkan?')) { btn.disabled = false; setMsg(msg, true, ''); return; }
+    if (body.policy.autoIsolir && !S.policy.autoIsolir && !(await pulseConfirm('Auto Isolir akan memutus pelanggan yang lewat jatuh tempo secara otomatis. Disarankan klik "Simulasi" dulu untuk melihat siapa saja yang terkena.', { title: 'Aktifkan Auto Isolir?', danger: true, okLabel: 'Aktifkan' }))) { btn.disabled = false; setMsg(msg, true, ''); return; }
     const d = await j('/api/app-settings', 'PUT', body);
     btn.disabled = false;
     if (!d.ok) return setMsg(msg, false, d.error);
@@ -438,7 +438,7 @@
       paintLogo(r.logo); setMsg(lm, true, 'Logo wilayah diganti. Dipakai di kop invoice wilayah ini.');
     };
     $('#asrLogoDel', body).onclick = async () => {
-      if (!confirm(`Hapus logo wilayah ${name}? Invoice akan memakai logo aplikasi.`)) return;
+      if (!(await pulseConfirm(`Logo wilayah ${name} akan dihapus. Invoice wilayah ini memakai logo aplikasi.`, { title: 'Hapus logo wilayah?', danger: true, okLabel: 'Hapus' }))) return;
       const r = await j(url + '/logo', 'DELETE');
       if (!r.ok) return setMsg(lm, false, r.error);
       paintLogo(''); setMsg(lm, true, 'Logo wilayah dihapus.');
@@ -456,12 +456,12 @@
         policy: ck('asr_poOn') ? { autoInvoice: ck('asr_autoInvoice'), autoInvoiceDays: v('asr_autoInvoiceDays'), autoInvoiceWa: ck('asr_autoInvoiceWa'), autoIsolir: ck('asr_autoIsolir'), isolirDays: v('asr_isolirDays'), prorata: ck('asr_prorata'), uniqueCode: ck('asr_uniqueCode'), allowDebt: ck('asr_allowDebt'), requirePrepaid: ck('asr_requirePrepaid') } : null,
       };
       const wasIso = !!(e.policy && e.policy.autoIsolir);
-      if (payload.policy && payload.policy.autoIsolir && !wasIso && !confirm(`Auto Isolir akan memutus pelanggan di router wilayah ${name} yang lewat jatuh tempo secara otomatis. Disarankan klik "Simulasi Isolir" dulu. Lanjut aktifkan?`)) return;
+      if (payload.policy && payload.policy.autoIsolir && !wasIso && !(await pulseConfirm(`Auto Isolir akan memutus pelanggan di router wilayah ${name} yang lewat jatuh tempo secara otomatis. Disarankan klik "Simulasi Isolir" dulu.`, { title: 'Aktifkan Auto Isolir wilayah?', danger: true, okLabel: 'Aktifkan' }))) return;
       setMsg(msg, true, 'Menyimpan…');
       await put(payload, 'Pengaturan wilayah tersimpan.');
     };
     $('#asrReset', body).onclick = async () => {
-      if (!confirm(`Hapus semua pengaturan khusus wilayah ${name} dan kembali ke pengaturan global?`)) return;
+      if (!(await pulseConfirm(`Semua pengaturan khusus wilayah ${name} akan dihapus dan kembali mengikuti pengaturan global.`, { title: 'Kembali ke pengaturan global?', danger: true, okLabel: 'Kembalikan' }))) return;
       await put({ company: null, tax: null, policy: null }, 'Wilayah kembali memakai pengaturan global.');
     };
     $('#asrDry', body).onclick = async (ev) => {
@@ -471,7 +471,7 @@
       setMsg(msg, true, ''); isolirResult(r, body, url + '/run/isolir');
     };
     $('#asrInv', body).onclick = async (ev) => {
-      if (!confirm(`Buat invoice otomatis sekarang untuk pelanggan wilayah ${name} yang jatuh temponya masuk jendela? (memakai pengaturan yang TERSIMPAN)`)) return;
+      if (!(await pulseConfirm(`Memakai pengaturan wilayah ${name} yang TERSIMPAN. Invoice hanya dibuat untuk pelanggan yang jatuh temponya masuk jendela.`, { title: 'Buat invoice otomatis wilayah ini?', okLabel: 'Buat sekarang' }))) return;
       const b = ev.currentTarget; b.disabled = true; setMsg(msg, true, 'Memproses… (membaca router wilayah ini)');
       const r = await j(url + '/run/invoice', 'POST', {}); b.disabled = false;
       if (!r.ok) return setMsg(msg, false, r.error);
