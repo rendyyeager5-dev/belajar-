@@ -31,6 +31,13 @@ module.exports = function setup(ctx) {
   const PEER_FILE = 'wireguard-peers.json';
   const SE_FILE = 'softether.json';
   const SE_USERS_FILE = 'softether-users.json';
+  const OVPN_FILE = 'openvpn.json';
+  const OVPN_USERS_FILE = 'openvpn-users.json';
+  const OVPN_DIR = '/etc/openvpn/pulse';
+  const OVPN_USERS_TXT = path.join(OVPN_DIR, 'users.txt');
+  const OVPN_PORT = 1194;
+  const OVPN_NET = '10.91.0.0/24';
+  const OVPN_SERVER_IP = '10.91.0.1';
   const VPNCMD = '/usr/bin/vpncmd';
   const SE_HUB = 'PULSE';
   const SE_NET = '10.90.0.0/24';
@@ -306,6 +313,72 @@ PostDown = iptables -D FORWARD -i %i -j ACCEPT; iptables -D FORWARD -o %i -j ACC
     return !!u;
   }
 
+  // ---------------------------------------------------- OpenVPN (TCP 1194)
+  // OpenVPN menjadi jalur utama baru: satu akun per router, autentikasi
+  // user/password (tanpa impor sertifikat di RouterOS), dan halaman isolir
+  // diakses lewat IP server tunnel 10.91.0.1.
+  function ovpnUsers() {
+    const d = rd(OVPN_USERS_FILE, { users: {} });
+    return (d && d.users && typeof d.users === 'object') ? d.users : {};
+  }
+  function saveOvpnUsers(users) { wr(OVPN_USERS_FILE, { updatedAt: nowIso(), users }); }
+  function ovpnActive() {
+    const r = spawnSync('systemctl', ['is-active', 'openvpn@pulse'], { encoding: 'utf8', timeout: 8000 });
+    return String(r.stdout || '').trim() === 'active';
+  }
+  function ovpnInstalled() {
+    return ['/usr/sbin/openvpn', '/usr/bin/openvpn', '/sbin/openvpn'].some((p) => { try { return fs.existsSync(p); } catch (e) { return false; } });
+  }
+  function ovpnStatus() {
+    const c = config();
+    return {
+      installed: ovpnInstalled(),
+      active: ovpnActive(),
+      endpoint: c.endpoint,
+      port: OVPN_PORT,
+      protocol: 'tcp',
+      network: OVPN_NET,
+      serverIp: OVPN_SERVER_IP,
+      userCount: Object.keys(ovpnUsers()).length,
+      isolirPort: c.isolirPort,
+      configPath: '/etc/openvpn/pulse.conf',
+    };
+  }
+  // Tulis ulang file autentikasi OpenVPN (dipakai auth.sh setiap koneksi).
+  // Di container tenant folder ini tidak ada, jadi kegagalan diabaikan.
+  function ovpnSyncUsersFile(users) {
+    try {
+      fs.mkdirSync(OVPN_DIR, { recursive: true });
+      const body = Object.keys(users).map((id) => `${users[id].username} ${users[id].password}`).join('\n');
+      fs.writeFileSync(OVPN_USERS_TXT, body ? body + '\n' : '', { mode: 0o600 });
+    } catch (e) { /* server OpenVPN hanya di host utama */ }
+  }
+  function ovpnEnsureUser(router) {
+    const users = ovpnUsers();
+    let u = users[router.id];
+    if (!u) {
+      u = {
+        username: `pulse-${seSlug(router.label || router.host)}`,
+        password: crypto.randomBytes(12).toString('base64url').replace(/[^A-Za-z0-9]/g, '').slice(0, 20) || crypto.randomBytes(10).toString('hex'),
+        createdAt: nowIso(),
+      };
+      users[router.id] = u;
+      saveOvpnUsers(users);
+    }
+    ovpnSyncUsersFile(users);
+    return u;
+  }
+  function ovpnDeleteUser(routerId) {
+    const users = ovpnUsers();
+    const u = users[routerId];
+    if (u) {
+      delete users[routerId];
+      saveOvpnUsers(users);
+      ovpnSyncUsersFile(users);
+    }
+    return !!u;
+  }
+
   function ros(v) { return String(v == null ? '' : v).replace(/\\/g, '\\\\').replace(/"/g, '\\"'); }
   function rosVer(v) { return String(v || '').replace(/[^0-9.]/g, ''); }
   function majorOf(v) { const n = parseInt(rosVer(v).split('.')[0], 10); return Number.isFinite(n) ? n : 0; }
@@ -543,6 +616,91 @@ PostDown = iptables -D FORWARD -i %i -j ACCEPT; iptables -D FORWARD -o %i -j ACC
     };
   }
 
+  // Skrip OpenVPN untuk RouterOS 6/7: klien ovpn-client + isolir.
+  function buildOvpnScript(router, info, user) {
+    const c = config();
+    const target = OVPN_SERVER_IP;
+    const targetPort = c.isolirPort;
+    const profiles = info.profiles || [];
+    const wanted = String(router.isolirProfile || '').trim();
+    const forced = wanted ? (profiles.find((p) => String(p.name || '').toLowerCase() === wanted.toLowerCase()) || null) : null;
+    const iso = wanted ? forced : pickIsolirProfile(profiles, router);
+    const isoName = iso ? String(iso.name) : (wanted || String(process.env.ISOLIR_PROFILE || 'EXPIRE_PULSE'));
+    const exists = !!iso;
+    const src = sourceProfile(profiles, iso);
+    const listName = String((iso && iso['address-list']) || 'ISOLIR').trim() || 'ISOLIR';
+    const local = String((iso && iso['local-address']) || (src && src['local-address']) || '').trim();
+    const remote = String((iso && iso['remote-address']) || (src && src['remote-address']) || '').trim();
+    const rate = String((iso && iso['rate-limit']) || '16k/16k').trim() || '16k/16k';
+    const lines = [];
+    const add = (s) => lines.push(s);
+
+    add('# ============================================================');
+    add('# Pulse — Tunnel OpenVPN + Isolir');
+    add('# by pulse app');
+    add(`# Router : ${router.label || router.host} (${router.region || 'tanpa wilayah'})`);
+    add(`# Versi  : ${info.version || 'tidak diketahui'}`);
+    add(`# Dibuat : ${new Date().toLocaleString('id-ID')}`);
+    add('# Cara   : buka WinBox > New Terminal, tempel seluruh isi file ini.');
+    add('#          Skrip aman dijalankan ulang (tidak menggandakan aturan).');
+    add('# ============================================================');
+    add('');
+    add(`# 1) Klien OpenVPN ke server Pulse (${c.endpoint}:${OVPN_PORT} TCP)`);
+    add('/interface ovpn-client');
+    add(':if ([:len [find name="pulse-ovpn"]] = 0) do={');
+    add(`  add name="pulse-ovpn" connect-to=${c.endpoint} port=${OVPN_PORT} mode=ip user="${ros(user.username)}" password="${ros(user.password)}" auth=sha1 cipher=aes256-cbc verify-server-certificate=no add-default-route=no disabled=no comment="Pulse OpenVPN"`);
+    add('} else={');
+    add(`  set [find name="pulse-ovpn"] connect-to=${c.endpoint} port=${OVPN_PORT} mode=ip user="${ros(user.username)}" password="${ros(user.password)}" auth=sha1 cipher=aes256-cbc verify-server-certificate=no add-default-route=no disabled=no comment="Pulse OpenVPN"`);
+    add('}');
+    add('# Tunggu tunnel aktif (server tunnel ada di 10.91.0.1).');
+    add(':delay 6s');
+    add('');
+    add(`# 2) Profil isolir "${isoName}"`);
+    add('/ppp/profile');
+    if (exists) {
+      add('# Profil sudah ada — pastikan address-list isolir terpasang.');
+      add(`set [find name="${ros(isoName)}"] address-list="${ros(listName)}"`);
+    } else {
+      const attrs = [`name="${ros(isoName)}"`, `rate-limit="${ros(rate)}"`, `address-list="${ros(listName)}"`, 'comment="Pulse isolir"'];
+      if (local) attrs.push(`local-address=${ros(local)}`);
+      if (remote) attrs.push(`remote-address="${ros(remote)}"`);
+      add(`add ${attrs.join(' ')}`);
+    }
+    add('');
+    add('# 3) Redirect HTTP pelanggan isolir ke halaman Pulse');
+    add('/ip/firewall/nat');
+    add('remove [find comment="pulse-isolir-http"]');
+    add(`add chain=dstnat src-address-list="${ros(listName)}" protocol=tcp dst-port=80 action=dst-nat to-addresses=${target} to-ports=${targetPort} comment="pulse-isolir-http"`);
+    add('');
+    add('# 4) Hanya halaman isolir + DNS yang diizinkan, sisanya diblokir');
+    add('/ip/firewall/filter');
+    add('remove [find comment="pulse-isolir-allow"]');
+    add('remove [find comment="pulse-isolir-dns"]');
+    add('remove [find comment="pulse-isolir-block"]');
+    add(`add chain=forward src-address-list="${ros(listName)}" action=drop comment="pulse-isolir-block" place-before=0`);
+    add(`add chain=forward src-address-list="${ros(listName)}" protocol=udp dst-port=53 action=accept comment="pulse-isolir-dns" place-before=[find comment="pulse-isolir-block"]`);
+    add(`add chain=forward src-address-list="${ros(listName)}" protocol=tcp dst-address=${target} dst-port=${targetPort} action=accept comment="pulse-isolir-allow" place-before=[find comment="pulse-isolir-block"]`);
+    add('');
+    add(`# Selesai. Pelanggan yang pindah ke profil "${isoName}" hanya bisa membuka`);
+    add('# halaman isolir sampai layanan diaktifkan kembali.');
+    add('');
+
+    return {
+      script: lines.join('\n'),
+      filename: `pulse-${seSlug(router.slug || router.label || router.id)}-openvpn.rsc`,
+      isolirProfile: isoName,
+      isolirProfileExists: exists,
+      addressList: listName,
+      kind: 'openvpn',
+      kindName: 'OpenVPN',
+      interfaceName: 'pulse-ovpn',
+      target,
+      targetPort,
+      version: info.version || '',
+    };
+  }
+
+
   async function routerInfo(router) {
     const conn = await connectWithCreds({ host: router.host, user: router.user, password: router.password || '', port: router.port, ssl: !!router.ssl });
     try {
@@ -605,22 +763,25 @@ PostDown = iptables -D FORWARD -i %i -j ACCEPT; iptables -D FORWARD -o %i -j ACC
       const dump = wgDump();
       const peers = readPeers();
       const seMap = seUsers();
+      const ovpnMap = ovpnUsers();
       const routers = visibleRouters(req, { includeDisabled: true });
       const data = routers.map((r) => {
         const p = peers.find((x) => x.routerId === r.id);
         const st = p ? peerStatus(p, dump) : null;
         const se = seMap[r.id];
+        const ov = ovpnMap[r.id];
         return {
           id: r.id, label: r.label, region: r.region || '', host: r.host, enabled: r.enabled !== false,
           isolirProfile: r.isolirProfile || '',
           vpn: st, configured: !!p,
           softether: se ? { configured: true, username: se.username, createdAt: se.createdAt || '' } : { configured: false },
+          openvpn: ov ? { configured: true, username: ov.username, createdAt: ov.createdAt || '' } : { configured: false },
           version: p && p.version || '', wireguardSupported: p ? p.wireguardSupported !== false : null,
           isolirInfo: p ? { profile: p.isolirProfile || '', version: p.version || '', generatedAt: p.generatedAt || '' } : null,
           endpoint: `${conf.endpoint}:${conf.port}`,
         };
       });
-      res.json({ ok: true, data, server: serverStatus(), config: conf });
+      res.json({ ok: true, data, server: serverStatus(), openvpnServer: ovpnStatus(), config: conf });
     } catch (e) { fail(res, e, 500); }
   });
 
@@ -766,6 +927,66 @@ PostDown = iptables -D FORWARD -i %i -j ACCEPT; iptables -D FORWARD -o %i -j ACC
     } catch (e) { fail(res, e, 500); }
   });
 
+  // ------------------------------------------------- OpenVPN routes
+
+  app.get('/api/vpn/openvpn', (req, res) => {
+    try {
+      const users = ovpnUsers();
+      res.json({
+        ok: true,
+        data: ovpnStatus(),
+        users: Object.keys(users).map((id) => ({ routerId: id, username: users[id].username, createdAt: users[id].createdAt || '' })),
+      });
+    } catch (e) { fail(res, e, 500); }
+  });
+
+  app.post('/api/vpn/openvpn/:id', async (req, res) => {
+    try {
+      const router = visibleRouters(req, { includeDisabled: true }).find((r) => r.id === req.params.id);
+      if (!canManageRouter(req, router)) return fail(res, 'Router tidak ditemukan atau di luar akses akun Anda.', 404);
+      const st = ovpnStatus();
+      if (!st.installed) throw new Error('OpenVPN belum terpasang di server ini.');
+      if (!st.active) throw new Error('Layanan OpenVPN belum aktif. Hubungi admin server.');
+      const user = ovpnEnsureUser(router);
+      const info = await routerInfo(router);
+      const built = buildOvpnScript(router, info, user);
+      audit(req, 'Buat skrip OpenVPN', `${router.label} (${user.username})`);
+      res.json({
+        ok: true,
+        data: {
+          router: { id: router.id, label: router.label, region: router.region || '' },
+          server: st,
+          ...built,
+          user: { username: user.username },
+        },
+      });
+    } catch (e) { fail(res, e, 500); }
+  });
+
+  app.get('/api/vpn/openvpn/:id/script', async (req, res) => {
+    try {
+      const router = visibleRouters(req, { includeDisabled: true }).find((r) => r.id === req.params.id);
+      if (!canManageRouter(req, router)) return fail(res, 'Router tidak ditemukan atau di luar akses akun Anda.', 404);
+      const user = ovpnUsers()[router.id];
+      if (!user) return fail(res, 'Belum ada akun OpenVPN untuk router ini. Tekan tombol OpenVPN dulu.', 404);
+      const info = await routerInfo(router);
+      const built = buildOvpnScript(router, info, user);
+      res.setHeader('Content-Type', 'text/plain; charset=utf-8');
+      res.setHeader('Content-Disposition', `attachment; filename="${built.filename}"`);
+      res.send(built.script);
+    } catch (e) { fail(res, e, 500); }
+  });
+
+  app.delete('/api/vpn/openvpn/:id', (req, res) => {
+    try {
+      const router = visibleRouters(req, { includeDisabled: true }).find((r) => r.id === req.params.id);
+      if (!canManageRouter(req, router)) return fail(res, 'Router tidak ditemukan atau di luar akses akun Anda.', 404);
+      const removed = ovpnDeleteUser(router.id);
+      audit(req, 'Hapus akun OpenVPN', router.label);
+      res.json({ ok: true, removed, data: ovpnStatus() });
+    } catch (e) { fail(res, e, 500); }
+  });
+
   app.delete('/api/vpn/routers/:id', (req, res) => {
     try {
       const router = visibleRouters(req, { includeDisabled: true }).find((r) => r.id === req.params.id);
@@ -791,6 +1012,7 @@ PostDown = iptables -D FORWARD -i %i -j ACCEPT; iptables -D FORWARD -o %i -j ACC
         changed = true;
       }
       try { if (seDeleteUser(routerId)) changed = true; } catch (e) { /* abaikan */ }
+      try { if (ovpnDeleteUser(routerId)) changed = true; } catch (e) { /* abaikan */ }
       return changed;
     } catch (e) { return false; }
   }

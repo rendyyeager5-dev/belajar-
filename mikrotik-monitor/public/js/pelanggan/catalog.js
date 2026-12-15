@@ -130,7 +130,7 @@
           <span class="pkc-bd ${off ? 'gray' : 'green'}">${off ? 'Nonaktif' : 'Aktif'}</span>
           <span class="pkc-bd ${p.speedType === 'burst' ? 'amber' : 'blue'}" ${burstTip ? `title="${esc(burstTip)}"` : ''}>${ic(p.speedType === 'burst' ? 'zap' : 'wifi', 11)}${p.speedType === 'burst' ? 'Burst' : 'Fix'}</span>
           ${p.showUpgrade ? '<span class="pkc-bd green-s">Tampil Upgrade</span>' : ''}
-          ${p.public === false ? '<span class="pkc-bd gray">Tidak di portal</span>' : ''}
+          ${p.public === false ? '<span class="pkc-bd gray">Tidak tampil publik</span>' : '<span class="pkc-bd green-s">Tampil publik</span>'}
           ${Number(p.tax) > 0 ? `<span class="pkc-bd blue">PPN ${esc(p.tax)}%</span>` : ''}
           ${p.selfChange ? '<span class="pkc-bd green-s">Pindah sendiri</span>' : ''}
           ${p.legacy ? '<span class="pkc-bd gray">Legacy</span>' : ''}
@@ -278,7 +278,7 @@
         ${chk('pkcUpg', 'Tampilkan di Halaman Upgrade Aplikasi Pelanggan', 'Paket akan ditampilkan di halaman upgrade aplikasi pelanggan.', cur.showUpgrade)}
         ${chk('pkcLegacy', 'Paket Legacy', 'Tandai jika paket ini merupakan paket lama (legacy).', cur.legacy)}
         ${chk('pkcActive', 'Paket Aktif', 'Paket nonaktif tetap tersimpan tetapi ditandai Nonaktif di katalog.', edit ? cur.active !== false : true)}
-        ${chk('pkcPublic', 'Tampilkan di portal pelanggan', 'Paket muncul di halaman paket aplikasi pelanggan.', cur.public !== false)}
+        ${chk('pkcPublic', 'Tampilkan di halaman paket publik', 'Centang agar paket muncul di halaman /<wilayah>/paket dan portal pelanggan.', cur.public !== false)}
         ${chk('pkcSelf', 'Pelanggan boleh pindah ke paket ini', 'Izinkan pelanggan memilih paket ini sendiri dari portal.', cur.selfChange)}
         <div class="pkc-two">
           <label class="ui-f"><span class="ui-fl">PPN <em>%</em></span><span class="ui-in"><input id="pkcTax" type="number" min="0" max="100" step="any" inputmode="decimal" value="${esc(cur.tax || 0)}" placeholder="0"/></span><span class="ui-hint">Informasi pajak di katalog. Tidak mengubah nominal invoice yang sudah berjalan.</span></label>

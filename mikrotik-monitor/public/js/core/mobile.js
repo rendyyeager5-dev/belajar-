@@ -43,8 +43,7 @@
       { tab: 'paket', label: 'Paket Internet' },
       { tab: 'interfaces', label: 'Interfaces', admin: true },
       { tab: 'psb', label: 'PSB (Pendaftaran)' },
-      { tab: 'anomali', label: 'Anomali Login', admin: true },
-      { tab: 'public-packages', label: 'Paket Halaman Publik' } ] },
+      { tab: 'anomali', label: 'Anomali Login', admin: true } ] },
     { tab: 'traffic', label: 'Traffic', icon: 'chart', admin: true },
     { tab: 'acs', label: 'ONT / ACS', icon: 'router', admin: true },
     { tab: 'keuangan', label: 'Keuangan', icon: 'chart', admin: true },
@@ -55,8 +54,7 @@
       { tab: 'hotspot', label: 'Hotspot & Voucher' } ] },
     { tab: 'olt', label: 'OLT', icon: 'server', admin: true },
     { label: 'Servers', icon: 'server', children: [
-      { tab: 'routers', label: 'Mikrotik', admin: true },
-      { tab: 'mikrotik-config', label: 'Konfigurasi MikroTik', admin: true } ] },
+      { tab: 'routers', label: 'Mikrotik', admin: true } ] },
     { label: 'Whatsapp', icon: 'chat', children: [
       { tab: 'wa-broadcast', label: 'Broadcast' },
       { tab: 'wa-api', label: 'WhatsApp External API', admin: true },

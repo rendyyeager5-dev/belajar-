@@ -1560,10 +1560,11 @@ async function loadVpnPanel() {
   vpnState.loading = true;
   const statusEl = $('#vpnStatus');
   try {
-    const [sres, rres, seres] = await Promise.all([
+    const [sres, rres, seres, ores] = await Promise.all([
       fetch('/api/vpn/status').then((x) => x.json()),
       fetch('/api/vpn/routers').then((x) => x.json()),
       fetch('/api/vpn/softether').then((x) => x.json()).catch(() => ({ ok: false })),
+      fetch('/api/vpn/openvpn').then((x) => x.json()).catch(() => ({ ok: false })),
     ]);
     if (!sres.ok) throw new Error(sres.error || 'Gagal memuat status VPN.');
     if (!rres.ok) throw new Error(rres.error || 'Gagal memuat daftar router.');
@@ -1571,14 +1572,17 @@ async function loadVpnPanel() {
     vpnState.config = rres.config || sres.config;
     vpnState.routers = rres.data || [];
     vpnState.softether = (seres && seres.ok) ? seres.data : null;
+    vpnState.openvpn = (ores && ores.ok) ? ores.data : null;
     const st = vpnState.status;
     const se = vpnState.softether;
+    const ov = vpnState.openvpn;
     statusEl.innerHTML = `${st.active
       ? `<span style="color:var(--accent);font-weight:600;">WireGuard aktif</span> · ${esc(st.interface || 'wg0')} · ${st.peerCount || 0} peer`
       : `<span style="color:var(--danger);font-weight:600;">WireGuard belum aktif</span>`}
+      · <span style="color:${ov && ov.active ? 'var(--accent)' : 'var(--danger)'};font-weight:600;">OpenVPN ${ov && ov.active ? 'aktif' : 'nonaktif'}</span>
       · <span style="color:${se && se.active ? 'var(--accent)' : 'var(--danger)'};font-weight:600;">SoftEther ${se && se.active ? 'aktif' : 'nonaktif'}</span>
       · ${se ? (se.sstpReady ? 'SSTP:443' : 'SSTP:—') : 'SSTP:—'} · ${se ? (se.l2tpReady ? 'L2TP/IPsec' : 'L2TP:—') : 'L2TP:—'}
-      · ${se ? (se.userCount || 0) : 0} akun`;
+      · ${ov ? (ov.userCount || 0) : 0} akun OpenVPN`;
     $('#vpnEndpoint').textContent = `${st.endpoint || '—'}:${st.port || '—'}`;
     $('#vpnIsolirPort').textContent = String(st.isolirPort || '—');
     $('#vpnPubKey').textContent = st.serverPublicKey || '—';
@@ -1589,8 +1593,10 @@ async function loadVpnPanel() {
       tbody.innerHTML = vpnState.routers.map((r) => {
         const v = r.vpn;
         const se = r.softether || { configured: false };
+        const ov = r.openvpn || { configured: false };
         let state;
-        if (se.configured) state = '<span style="color:var(--accent);font-weight:600;">SSTP/L2TP siap</span>';
+        if (ov.configured) state = '<span style="color:var(--accent);font-weight:600;">OpenVPN siap</span>';
+        else if (se.configured) state = '<span style="color:var(--accent);font-weight:600;">SSTP/L2TP siap</span>';
         else if (!r.configured) state = '<span class="muted">Belum dibuat</span>';
         else if (r.wireguardSupported === false) state = '<span class="muted" style="font-weight:600;">URL publik</span>';
         else state = v && v.online
@@ -1598,9 +1604,11 @@ async function loadVpnPanel() {
           : '<span style="color:#f59e0b;font-weight:600;">Menunggu</span>';
         const ver = r.version || '';
         const support = r.wireguardSupported === false
-          ? '<span class="muted">v6 · SoftEther</span>'
+          ? '<span class="muted">v6 · OpenVPN/SoftEther</span>'
           : supportBadge(r.wireguardSupported);
         const prof = r.isolirInfo && r.isolirInfo.profile ? esc(r.isolirInfo.profile) : (r.isolirProfile ? esc(r.isolirProfile) : '<span class="muted">otomatis</span>');
+        const ovpnBtns = `<button type="button" class="btn-mini" style="color:var(--accent)" data-ovpn-make="${esc(r.id)}">${ov.configured ? 'Perbarui OpenVPN' : 'OpenVPN'}</button>`
+          + (ov.configured ? `<button type="button" class="btn-mini" data-ovpn-del="${esc(r.id)}">Hapus akun</button>` : '');
         const seBtns = `<button type="button" class="btn-mini" style="color:var(--accent)" data-se-make="${esc(r.id)}" data-kind="sstp">SSTP</button>`
           + `<button type="button" class="btn-mini" style="color:var(--accent)" data-se-make="${esc(r.id)}" data-kind="l2tp">L2TP</button>`
           + (se.configured ? `<button type="button" class="btn-mini" data-se-del="${esc(r.id)}">Hapus akun</button>` : '');
@@ -1611,12 +1619,12 @@ async function loadVpnPanel() {
         } else if (r.wireguardSupported !== false) {
           wgBtns = `<button type="button" class="btn-mini" style="color:var(--accent)" data-vpn-make="${esc(r.id)}">Buat WireGuard</button>`;
         }
-        const actions = `<div class="acc-actions">${wgBtns}${seBtns}</div>`;
+        const actions = `<div class="acc-actions">${ovpnBtns}${wgBtns}${seBtns}</div>`;
         return `<tr>
           <td data-label="Router"><b>${esc(r.label)}</b><div class="muted" style="font-size:12px">${esc(r.host || '')}</div></td>
           <td data-label="Wilayah">${esc(r.region || '—')}</td>
           <td data-label="Versi">${ver ? esc(ver) : '—'}<div>${support}</div></td>
-          <td data-label="VPN">${state}${v && r.wireguardSupported !== false ? `<div class="muted" style="font-size:12px">${esc(v.address || '')}</div>` : ''}${se.configured ? `<div class="muted" style="font-size:12px">${esc(se.username || '')}</div>` : ''}</td>
+          <td data-label="VPN">${state}${v && r.wireguardSupported !== false ? `<div class="muted" style="font-size:12px">${esc(v.address || '')}</div>` : ''}${ov.configured ? `<div class="muted" style="font-size:12px">OpenVPN · ${esc(ov.username || '')}</div>` : ''}${se.configured ? `<div class="muted" style="font-size:12px">SoftEther · ${esc(se.username || '')}</div>` : ''}</td>
           <td data-label="Profil isolir">${prof}</td>
           <td data-label="Aksi">${actions}</td>
         </tr>`;
@@ -1659,8 +1667,29 @@ $('#vpnRoutersBody').addEventListener('click', async (e) => {
   const del = e.target.closest('[data-vpn-del]');
   const seMake = e.target.closest('[data-se-make]');
   const seDel = e.target.closest('[data-se-del]');
-  const id = (make || reset || script || check || del || seMake || seDel || {}).dataset;
+  const ovpnMake = e.target.closest('[data-ovpn-make]');
+  const ovpnDel = e.target.closest('[data-ovpn-del]');
+  const id = (make || reset || script || check || del || seMake || seDel || ovpnMake || ovpnDel || {}).dataset;
   try {
+    if (ovpnMake) {
+      const rid = ovpnMake.dataset.ovpnMake;
+      ovpnMake.disabled = true; ovpnMake.textContent = 'Menyiapkan…';
+      const res = await fetch(`/api/vpn/openvpn/${encodeURIComponent(rid)}`, {
+        method: 'POST', headers: { 'Content-Type': 'application/json' }, body: '{}',
+      }).then((x) => x.json());
+      if (!res.ok) throw new Error(res.error || 'Gagal membuat akun OpenVPN.');
+      vpnDownload(res.data.filename, res.data.script);
+      vpnShowScript(`${res.data.router.label} · ${res.data.kindName}`, res.data.script, res.data.filename);
+      await loadVpnPanel();
+      return;
+    }
+    if (ovpnDel) {
+      if (!(await pulseConfirm('Tunnel OpenVPN router ini akan terputus. Skrip konfigurasi di router tidak dihapus.', { title: 'Hapus akun OpenVPN?', danger: true, okLabel: 'Hapus' }))) return;
+      const res = await fetch(`/api/vpn/openvpn/${encodeURIComponent(ovpnDel.dataset.ovpnDel)}`, { method: 'DELETE' }).then((x) => x.json());
+      if (!res.ok) throw new Error(res.error || 'Gagal menghapus akun OpenVPN.');
+      await loadVpnPanel();
+      return;
+    }
     if (seMake) {
       const rid = seMake.dataset.seMake;
       const kind = seMake.dataset.kind === 'l2tp' ? 'l2tp' : 'sstp';

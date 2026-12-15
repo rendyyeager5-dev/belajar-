@@ -4,7 +4,15 @@
   'use strict';
   var $ = function (s, r) { return (r || document).querySelector(s); };
   var $$ = function (s, r) { return Array.prototype.slice.call((r || document).querySelectorAll(s)); };
-  var state = { regions: [], filter: '', packages: [] };
+  var state = { regions: [], filter: '', packages: [], slug: '' };
+
+  function slugify(v) {
+    return String(v || '').toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '');
+  }
+  function pathSlug() {
+    var m = /^\/([a-z0-9-]+)\/paket\/?$/i.exec(location.pathname || '');
+    return m ? m[1].toLowerCase() : '';
+  }
 
   function esc(v) {
     return String(v == null ? '' : v).replace(/[&<>"']/g, function (c) {
@@ -83,6 +91,13 @@
   }
   function renderChips() {
     var el = $('#regionChips');
+    if (state.slug) {
+      // Halaman per wilayah: tampilkan paket wilayah itu saja, tanpa chip.
+      el.hidden = true;
+      el.innerHTML = '';
+      return;
+    }
+    el.hidden = false;
     var chips = ['<button type="button" class="chip' + (state.filter ? '' : ' on') + '" data-region="">Semua wilayah</button>'];
     state.regions.forEach(function (r) {
       chips.push('<button type="button" class="chip' + (state.filter === r.name ? ' on' : '') + '" data-region="' + esc(r.name) + '">' + esc(r.name) + '</button>');
@@ -126,13 +141,32 @@
       : total + ' paket tersedia di ' + state.regions.length + ' wilayah.';
   }
   async function loadPackages() {
+    state.slug = pathSlug();
     var grid = $('#paketGrid');
     grid.innerHTML = '<div class="pkg" aria-busy="true"><div class="pkg-desc">Memuat paket…</div></div>';
     try {
       var d = await api('/api/public/packages');
       state.regions = Array.isArray(d.regions) ? d.regions : [];
+      if (state.slug) {
+        state.regions = state.regions.filter(function (r) { return slugify(r.name) === state.slug; });
+        if (state.regions.length) {
+          var regName = state.regions[0].name;
+          state.filter = regName;
+          var titleEl = $('#paketTitle'), subEl = $('#paketSub');
+          if (titleEl) titleEl.textContent = 'Paket wilayah ' + regName;
+          if (subEl) subEl.textContent = 'Daftar paket internet yang tersedia di wilayah ' + regName + '. Harga dasar per bulan, dikonfirmasi sebelum aktivasi.';
+          document.title = 'Paket ' + regName + ' — Internet';
+        }
+      }
       if (!state.regions.length) {
-        grid.innerHTML = ''; $('#paketEmpty').hidden = false; return;
+        grid.innerHTML = ''; $('#paketEmpty').hidden = false;
+        if (state.slug) {
+          var bEl = $('#paketEmpty').querySelector('b');
+          var pEl = $('#paketEmpty').querySelector('p');
+          if (bEl) bEl.textContent = 'Belum ada paket yang ditampilkan untuk wilayah ini.';
+          if (pEl) pEl.textContent = 'Paket mungkin belum dibuka untuk publik. Silakan hubungi admin wilayah.';
+        }
+        return;
       }
       renderChips(); renderPackages();
     } catch (e) {

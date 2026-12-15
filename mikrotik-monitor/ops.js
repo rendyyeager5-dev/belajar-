@@ -38,19 +38,10 @@ module.exports = function setup(ctx) {
   const RATE_UNITS = { k: 1e3, M: 1e6, G: 1e9 };
   const mbpsOfRate = (r) => (r && r.v && RATE_UNITS[r.u] ? Math.round((Number(r.v) * RATE_UNITS[r.u]) / 1e5) / 10 : 0);
   const publicRows = () => { const l = rd('public-packages.json', []); return Array.isArray(l) ? l : []; };
+  // Daftar paket yang tampil di halaman publik selalu berasal dari Katalog
+  // Paket Internet. Centang "Tampilkan di halaman paket publik" pada paket
+  // menentukan apakah paket muncul di /paket maupun /<wilayah>/paket.
   const publicEffective = () => {
-    const all = publicRows();
-    const rows = all.filter((x) => x && x.active !== false
-      && regionName(x.region) && routersOf(regionName(x.region)).length);
-    // Begitu daftar manual diisi (walau hasilnya kosong karena semua dinonaktifkan),
-    // halaman publik memakai daftar manual dan tidak lagi menampilkan katalog admin.
-    if (all.length) {
-      return rows.map((x) => ({
-        id: x.id, region: regionName(x.region), name: text(x.name, 80), description: text(x.description, 240),
-        mbps: Number(x.mbps) || 0, up: Number(x.up) || 0, price: Number(x.price) || 0,
-        profile: text(x.profile, 64), source: 'public',
-      }));
-    }
     return catalogAll().filter(sellable)
       .filter((p) => regionName(p.region) && routersOf(regionName(p.region)).length)
       .map((p) => ({

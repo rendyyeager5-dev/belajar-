@@ -137,6 +137,17 @@ app.get(['/paket', '/paket/'], (req, res) => {
   res.sendFile(path.join(__dirname, 'public', 'paket.html'));
 });
 
+// Katalog paket per wilayah: /jatipancur/paket, /ciawi-japura/paket, dst.
+// Halaman yang sama, tetapi hanya menampilkan paket wilayah tersebut.
+app.get(['/:slug/paket', '/:slug/paket/'], (req, res) => {
+  const slug = String(req.params.slug || '').toLowerCase();
+  const regions = (() => { try { return JSON.parse(fs.readFileSync(path.join(DATA_DIR, 'regions.json'), 'utf8')) || []; } catch (e) { return []; } })();
+  const hit = (Array.isArray(regions) ? regions : []).find((r) => String(r.name || '').toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '') === slug);
+  if (!hit) return res.status(404).type('text/plain').send('Wilayah tidak ditemukan.');
+  res.set('Cache-Control', 'no-cache');
+  res.sendFile(path.join(__dirname, 'public', 'paket.html'));
+});
+
 
 // ---------- Login satu pintu pemilik (SSO owner) ----------
 // Panel Admin menandatangani token singkat (HMAC-SHA256, berlaku 60 detik, sekali pakai). Layanan ini memverifikasinya

@@ -386,3 +386,28 @@ Data tidak hilang. Biasanya penyebabnya adalah **akun yang dipakai saat login**:
 - `~/.ssh/config` di VPS diarahkan ke `/root/.ssh/pulse_github`, sehingga
   `git push`/`git ls-remote` berjalan tanpa variabel tambahan.
 - Branch `master` sudah ter-push ke GitHub.
+
+### OpenVPN, paket per wilayah, akun owner (2026-12-15)
+
+- OpenVPN server aktif di VPS: TCP 1194, subnet 10.91.0.0/24, server tunnel
+  10.91.0.1, autentikasi user/password per router (`data/openvpn-users.json`
+  + `/etc/openvpn/pulse/users.txt`). Layanan `openvpn@pulse`.
+- Panel MikroTik > VPN & Isolir punya tombol **OpenVPN** per router. Skrip
+  `.rsc` berisi `/interface ovpn-client` + profil isolir + redirect HTTP ke
+  `10.91.0.1:8081`, tidak diterapkan otomatis.
+- Uji tunnel dari host berhasil: klien 10.91.0.6, halaman isolir 200.
+- Server cert OpenVPN diberi EKU serverAuth; RouterOS memakai
+  `verify-server-certificate=no`.
+- Paket publik per wilayah: `https://bill.ntwr-mon.web.id/<slug-wilayah>/paket`
+  (mis. `/jatipancur/paket`, `/ciawi-japura/paket`). Sumber data Katalog Paket
+  Internet; centang **Tampilkan di halaman paket publik** pada paket.
+- Menu **Paket Halaman Publik** dan **Konfigurasi MikroTik** dihapus dari panel.
+- Seluruh akun pengelola wilayah (juhri, rian, asep, azalea, lutfi, marwan,
+  adhi) ber-`owner: true`; `rendy` tetap admin pusat tanpa owner.
+- Password semua akun pengelola wilayah disamakan menjadi `netstream123`
+  (session lama otomatis logout). Backup:
+  `/opt/pulse-backups/20261215-054217-passwords`.
+- Asset: `app.js?v=23`, `mobile.js?v=18`, `catalog.js?v=7`, `ops.js?v=8`,
+  `paket.js?v=3`, service worker `pulse-shell-v84`.
+- Backup deploy: `/opt/pulse-backups/20261215-055158-paket-ovpn`,
+  `/opt/pulse-backups/20261215-055427-tenants`.

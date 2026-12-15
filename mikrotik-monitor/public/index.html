@@ -643,7 +643,7 @@
     </div>
 
     <div class="card" id="vpnCard">
-      <div class="card-head"><h2>VPN Server &amp; Isolir</h2><span class="muted">WireGuard untuk RouterOS 7 · generator skrip MikroTik</span></div>
+      <div class="card-head"><h2>VPN Server &amp; Isolir</h2><span class="muted">OpenVPN (utama) · WireGuard/SoftEther (cadangan) · generator skrip MikroTik</span></div>
       <div id="vpnStatus" class="muted">Memuat status VPN…</div>
       <div class="field-row" style="margin-top:10px;">
         <button type="button" class="btn-login" id="vpnSetupBtn" style="flex:0 0 auto;width:auto;padding:10px 16px;">Siapkan / Perbarui VPN Server</button>
@@ -655,12 +655,9 @@
           <tbody id="vpnRoutersBody"><tr><td colspan="6" class="muted">Memuat…</td></tr></tbody>
         </table>
       </div>
-      <p class="muted" style="margin-top:10px;">Tombol <b>Buat WireGuard</b> membuat peer untuk RouterOS 7. RouterOS 6 memakai tombol <b>SSTP</b> atau <b>L2TP</b> (SoftEther, tanpa WireGuard). Keduanya mengunduh skrip <code>.rsc</code> berisi tunnel + profil isolir + redirect HTTP. Skrip <b>tidak</b> diterapkan otomatis - tempel di WinBox &gt; New Terminal.</p>
+      <p class="muted" style="margin-top:10px;">Tombol <b>OpenVPN</b> membuat akun + skrip <code>.rsc</code> untuk RouterOS 6/7 (TCP 1194). <b>Buat WireGuard</b> tetap tersedia untuk RouterOS 7, dan <b>SSTP</b>/<b>L2TP</b> untuk jalur SoftEther. Skrip berisi tunnel + profil isolir + redirect HTTP dan <b>tidak</b> diterapkan otomatis - tempel di WinBox &gt; New Terminal.</p>
       <p class="muted">Endpoint: <b id="vpnEndpoint">—</b> · Port isolir: <b id="vpnIsolirPort">—</b> · Public key server: <code id="vpnPubKey" style="word-break:break-all;">—</code></p>
     </div>
-
-    <!-- Konfigurasi MikroTik read-only: digabung di halaman ini (dulu tab terpisah) -->
-    <div id="mikrotikConfigMount"></div>
 
     <p class="muted">
       Catatan keamanan: password router disimpan di <code>data/routers.json</code> di server (mirip
@@ -751,8 +748,8 @@
 
 <script src="js/core/safe.js?v=1"></script>
 <script src="js/core/dialog.js?v=1"></script>
-<script src="js/core/app.js?v=22"></script>
-<script src="js/core/mobile.js?v=17"></script>
+<script src="js/core/app.js?v=23"></script>
+<script src="js/core/mobile.js?v=18"></script>
 <script src="js/pelanggan/customers.js?v=13"></script>
 <script src="js/core/ui.js?v=12"></script>
 <script src="js/pengaturan/modules.js?v=24"></script>
@@ -760,11 +757,11 @@
 <script src="js/keuangan/invoice.js?v=19"></script>
 <script src="js/core/license-banner.js?v=1"></script>
 <script src="js/pengaturan/appsettings.js?v=3"></script>
-<script src="js/pelanggan/catalog.js?v=6"></script>
+<script src="js/pelanggan/catalog.js?v=7"></script>
 <script src="js/jaringan/acs.js?v=2"></script>
 <script src="js/pengaturan/history.js?v=1"></script>
 <script src="js/jaringan/olt.js?v=2"></script>
-  <script src="js/jaringan/ops.js?v=7"></script>
+  <script src="js/jaringan/ops.js?v=8"></script>
   <script src="js/core/panel-ui.js?v=1"></script>
 </body>
 </html>

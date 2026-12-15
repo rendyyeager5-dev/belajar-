@@ -758,18 +758,7 @@
     addTab('tickets', 'Tiket', tkHtml, tkLoad);
     addTab('business', 'Mitra ISP', bzHtml, bzLoad);
     addTab('hotspot', 'Hotspot', hsHtml, hsLoad);
-    addTab('public-packages', 'Paket Publik', ppHtml, ppLoad);
     addTab('integrations', 'Integrasi & API', intHtml, intLoad);
-
-    // Konfigurasi MikroTik read-only digabung ke halaman MikroTik (satu menu).
-    const cfgMount = $('#mikrotikConfigMount');
-    if (cfgMount) {
-      cfgMount.innerHTML = cfgHtml;
-      const rl = $('#cfgReload'); if (rl) rl.onclick = cfgLoad;
-      let cfgLoaded = false;
-      const routerTab = $('.tab[data-tab="routers"]');
-      if (routerTab) routerTab.addEventListener('click', () => { if (!cfgLoaded) { cfgLoaded = true; cfgLoad(); } });
-    }
 
     // PSB events
     $('#psbAdd').onclick = () => psbForm(null);
@@ -833,29 +822,11 @@
       if ((b = t('data-hs-del'))) { if (!(await pulseConfirm('Voucher dihapus dari Pulse. User hotspot di router TIDAK ikut dihapus.', { title: 'Hapus voucher?', danger: true, okLabel: 'Hapus' }))) return; const d = await j('/api/hotspot/vouchers/' + encodeURIComponent(b.dataset.hsDel), 'DELETE'); if (!d.ok) return alert(d.error || 'Gagal menghapus.'); await hsLoad(); }
     });
 
-    // Konfigurasi MikroTik (read-only) sudah dipasang di halaman MikroTik.
-    const cfgMountEl = $('#mikrotikConfigMount');
-    if (cfgMountEl) cfgMountEl.addEventListener('click', (e) => {
-      if (e.target.closest('[data-cfg-open]')) {
-        const form = $('#routerFormTitle');
-        if (form) form.scrollIntoView({ behavior: 'smooth', block: 'center' });
-      }
-    });
-
     // Integrasi
     $('#intReload').onclick = intLoad;
 
-    // Paket Halaman Publik
-    $('#ppAdd').onclick = () => ppForm(null);
-    $('#ppImport').onclick = ppImport;
-    $('#ppReload').onclick = ppLoad;
-    $('#ppSearch').oninput = (e) => { PP.q = e.target.value; ppRender(); };
-    $('#ppRegion').onchange = (e) => { PP.region = e.target.value; ppRender(); };
-    $('#panel-public-packages').addEventListener('click', async (e) => {
-      const t = (a) => e.target.closest('[' + a + ']'); let b;
-      if ((b = t('data-pp-edit'))) { const o = PP.list.find((x) => x.id === b.dataset.ppEdit); return o && ppForm(o); }
-      if ((b = t('data-pp-del'))) { const o = PP.list.find((x) => x.id === b.dataset.ppDel); if (!o || !(await pulseConfirm('Paket ini tidak akan tampil lagi di halaman publik.', { title: 'Hapus paket publik "' + o.name + '"?', danger: true, okLabel: 'Hapus' }))) return; const d = await j('/api/public-packages/' + encodeURIComponent(o.id), 'DELETE'); if (!d.ok) return alert(d.error || 'Gagal menghapus.'); await ppLoad(); }
-    });
+    // Paket Halaman Publik lama sudah dihapus; paket publik kini memakai
+    // centang "Tampilkan di halaman paket publik" pada Katalog Paket Internet.
   }
 
   if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', init); else init();
