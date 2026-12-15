@@ -40,11 +40,11 @@
     { label: 'Pelanggan', icon: 'users', children: [
       { tab: 'cust-add', label: 'Tambah Pelanggan' },
       { tab: 'pppoe', label: 'Semua Pelanggan' },
+      { tab: 'paket', label: 'Paket Internet' },
+      { tab: 'interfaces', label: 'Interfaces', admin: true },
       { tab: 'psb', label: 'PSB (Pendaftaran)' },
       { tab: 'anomali', label: 'Anomali Login', admin: true },
-      { tab: 'paket', label: 'Paket Internet' },
       { tab: 'public-packages', label: 'Paket Halaman Publik' } ] },
-    { tab: 'interfaces', label: 'Interfaces', icon: 'network', admin: true },
     { tab: 'traffic', label: 'Traffic', icon: 'chart', admin: true },
     { tab: 'acs', label: 'ONT / ACS', icon: 'router', admin: true },
     { tab: 'keuangan', label: 'Keuangan', icon: 'chart', admin: true },

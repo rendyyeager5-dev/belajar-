@@ -339,3 +339,23 @@ Data tidak hilang. Biasanya penyebabnya adalah **akun yang dipakai saat login**:
 - Semua 7 tenant diperbarui: panel `4201..4213` 200, halaman isolir
   `8201..8213` 200, domain `*-app.ntwr-mon.web.id` 200, data pengelola utuh.
   Backup: `/opt/pulse-backups/20261215-050854-tenants/`.
+
+### Portal login & menu pelanggan (2026-12-15)
+
+- Halaman login client area (`NETSTREAM`) didesain ulang: panel kiri bergradasi
+  navy-indigo dengan brand, tiga poin layanan, dan kartu login putih di kanan.
+  Tampilan mobile memakai header brand berwarna + kartu putih. Bukan lagi
+  sekadar putih-hitam.
+- Sidebar/drawer panel: menu **Interfaces** dipindah ke dalam grup
+  **Pelanggan** (Tambah Pelanggan, Semua Pelanggan, Paket Internet,
+  Interfaces, PSB, Anomali Login, Paket Halaman Publik). Grup Pengaturan tetap:
+  Pengaturan, Notifikasi, Daerah, Wilayah, Integrasi & API, Akun Saya, Log.
+- Service worker dinaikkan ke `pulse-shell-v81`, `mobile.js?v=16`.
+- Akun pengelola tenant sudah berstatus **owner**:
+  `juhri` (ancaran), `rian` (ciawi-japura), `asep` (cihideng-hilir),
+  `azalea` (jatipancur), `lutfi` (rando-bwa-dukuh-lor), `marwan`
+  (sepatan-benda), `adhi` (windu-haji). Badge panel menampilkan "Owner".
+- Image `pulse:latest` dibangun ulang dan 7 tenant diperbarui; panel 200,
+  halaman isolir 200, domain tenant 200.
+- Backup: `/opt/pulse-backups/20261215-052207-login-menu/` dan
+  `/opt/pulse-backups/20261215-052255-tenants/`.

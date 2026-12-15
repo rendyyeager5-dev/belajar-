@@ -1,49 +1,98 @@
 <!DOCTYPE html>
 <html lang="id"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="robots" content="noindex,nofollow">
-<meta name="theme-color" content="#4f46e5">
+<meta name="theme-color" content="#312e81">
 <title>Masuk — Client Area __BRAND__</title>
 <style>
 :root{
   --ink:#0f172a;--mut:#64748b;--line:#e6e8ef;--soft:#f6f7fb;
-  --brand:#4f46e5;--brand-2:#4338ca;--danger:#dc2626;
+  --brand:#4f46e5;--brand-2:#4338ca;--brand-3:#312e81;--danger:#dc2626;
 }
 *{box-sizing:border-box;margin:0}
-html,body{height:100%}
+html,body{min-height:100%}
 body{
-  min-height:100dvh;display:grid;place-items:center;padding:22px;
-  font:15px/1.55 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;color:var(--ink);
-  background:#f7f8fc;position:relative;overflow-x:hidden;-webkit-font-smoothing:antialiased;
+  min-height:100dvh;font:15px/1.55 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;color:var(--ink);
+  background:#f4f5fa;-webkit-font-smoothing:antialiased;
 }
-body::before,body::after{
-  content:"";position:fixed;border-radius:50%;filter:blur(70px);opacity:.5;pointer-events:none;z-index:0;
+.shell{min-height:100dvh;display:grid;grid-template-columns:minmax(0,1.05fr) minmax(0,.95fr)}
+
+/* ---------- panel kiri ---------- */
+.side{
+  position:relative;overflow:hidden;display:flex;flex-direction:column;justify-content:space-between;
+  padding:44px 52px;color:#fff;
+  background:
+    radial-gradient(900px 500px at 12% -10%, rgba(99,102,241,.55), transparent 60%),
+    radial-gradient(700px 500px at 110% 110%, rgba(14,165,233,.35), transparent 55%),
+    linear-gradient(150deg,#0b1220 0%,#171b3a 45%,#312e81 100%);
 }
-body::before{width:420px;height:420px;background:#c7d2fe;top:-160px;left:-120px}
-body::after{width:460px;height:460px;background:#e9d5ff;bottom:-200px;right:-140px}
-main{
-  position:relative;z-index:1;width:100%;max-width:396px;background:#fff;border:1px solid var(--line);
-  border-radius:22px;padding:30px 28px 24px;
-  box-shadow:0 1px 2px rgba(15,23,42,.04),0 24px 60px -22px rgba(15,23,42,.22);
+.side::before{
+  content:"";position:absolute;inset:0;pointer-events:none;opacity:.35;
+  background-image:linear-gradient(rgba(255,255,255,.05) 1px,transparent 1px),linear-gradient(90deg,rgba(255,255,255,.05) 1px,transparent 1px);
+  background-size:46px 46px;
+  mask-image:radial-gradient(80% 70% at 30% 20%,#000 20%,transparent 80%);
 }
-.brand{display:flex;align-items:center;gap:11px;margin-bottom:22px}
-.brand .logo{
-  width:38px;height:38px;border-radius:12px;display:grid;place-items:center;flex:0 0 auto;
-  background:linear-gradient(145deg,var(--brand),var(--brand-2));color:#fff;
-  box-shadow:0 8px 18px -8px rgba(79,70,229,.8);
+.side::after{
+  content:"";position:absolute;width:520px;height:520px;right:-240px;top:-220px;border-radius:50%;
+  border:1px solid rgba(255,255,255,.14);box-shadow:0 0 0 80px rgba(255,255,255,.03),0 0 0 170px rgba(255,255,255,.02);
 }
-.brand .logo svg{width:20px;height:20px}
-.brand .txt b{display:block;font-size:15px;letter-spacing:-.01em;line-height:1.2}
-.brand .txt small{color:var(--mut);font-size:12px}
-h1{font-size:21px;letter-spacing:-.02em;line-height:1.25;margin-bottom:5px}
-p.lead{color:var(--mut);font-size:13.5px;margin-bottom:20px}
-label.fld{display:block;font-size:12.5px;font-weight:600;color:#334155;margin:14px 0 6px}
+.side-top,.side-main,.side-foot{position:relative;z-index:1}
+.side-top{display:flex;align-items:center;gap:12px}
+.mark{
+  width:42px;height:42px;border-radius:13px;display:grid;place-items:center;flex:0 0 auto;
+  background:linear-gradient(145deg,#818cf8,#4f46e5);color:#fff;font-size:22px;font-weight:700;
+  box-shadow:0 12px 30px -12px rgba(129,140,248,.9),inset 0 1px 0 rgba(255,255,255,.35);
+}
+.mark svg{width:22px;height:22px}
+.side-top b{font-size:17px;letter-spacing:.02em}
+.side-top small{font-size:10.5px;letter-spacing:.16em;color:rgba(255,255,255,.6);text-transform:uppercase}
+.side-main{max-width:520px;padding:48px 0}
+.eyebrow{
+  display:inline-flex;align-items:center;gap:8px;font-size:11.5px;font-weight:700;letter-spacing:.14em;
+  text-transform:uppercase;color:#c7d2fe;margin-bottom:18px;
+}
+.eyebrow::before{content:"";width:22px;height:2px;border-radius:2px;background:#818cf8}
+.side h1{font-size:clamp(28px,3.1vw,42px);line-height:1.16;letter-spacing:-.03em;font-weight:750;margin-bottom:16px}
+.side h1 span{color:#a5b4fc}
+.side-lead{font-size:15px;line-height:1.7;color:rgba(226,232,240,.78);max-width:440px}
+.features{list-style:none;padding:0;margin:30px 0 0;display:grid;gap:12px}
+.features li{display:flex;align-items:center;gap:12px;font-size:14px;color:rgba(241,245,249,.9)}
+.features .fi{
+  width:30px;height:30px;border-radius:9px;display:grid;place-items:center;flex:0 0 auto;
+  background:rgba(255,255,255,.09);border:1px solid rgba(255,255,255,.14);color:#c7d2fe;
+}
+.features .fi svg{width:16px;height:16px}
+.side-foot{font-size:11.5px;color:rgba(255,255,255,.45);letter-spacing:.02em}
+
+/* ---------- panel kanan ---------- */
+.panel{
+  position:relative;display:flex;flex-direction:column;align-items:center;justify-content:center;
+  padding:40px 28px;background:
+    radial-gradient(600px 320px at 100% 0%,rgba(199,210,254,.55),transparent 65%),
+    radial-gradient(500px 300px at 0% 100%,rgba(233,213,255,.45),transparent 60%),
+    #f6f7fb;
+}
+.card{
+  width:100%;max-width:416px;background:#fff;border:1px solid var(--line);border-radius:22px;
+  padding:32px 30px 26px;
+  box-shadow:0 2px 4px rgba(15,23,42,.04),0 30px 70px -30px rgba(30,27,75,.35);
+}
+.badge{
+  display:inline-flex;align-items:center;gap:7px;font-size:10.5px;font-weight:800;letter-spacing:.12em;
+  text-transform:uppercase;color:#3730a3;background:#eef2ff;border:1px solid #c7d2fe;
+  padding:5px 10px;border-radius:999px;margin-bottom:18px;
+}
+.badge i{width:6px;height:6px;border-radius:50%;background:#4f46e5;box-shadow:0 0 0 3px rgba(79,70,229,.15)}
+.card h2{font-size:24px;letter-spacing:-.025em;line-height:1.2;margin-bottom:6px}
+p.lead{color:var(--mut);font-size:13.5px;line-height:1.6;margin-bottom:20px}
+.mobile-brand{display:none}
+label.fld{display:block;font-size:12.5px;font-weight:650;color:#334155;margin:14px 0 6px}
 .control{position:relative}
 input[type=text],input[type=password]{
   width:100%;font:15px system-ui,sans-serif;color:var(--ink);padding:12px 44px 12px 13px;
-  border:1px solid #dbe0ea;border-radius:11px;background:#fff;
-  transition:border-color .15s,box-shadow .15s;appearance:none;
+  border:1px solid #dbe0ea;border-radius:11px;background:#fbfcfe;
+  transition:border-color .15s,box-shadow .15s,background .15s;appearance:none;
 }
 input::placeholder{color:#a3abb9}
-input:focus{outline:none;border-color:#818cf8;box-shadow:0 0 0 4px rgba(99,102,241,.13)}
+input:focus{outline:none;background:#fff;border-color:#818cf8;box-shadow:0 0 0 4px rgba(99,102,241,.13)}
 .toggle{
   position:absolute;top:50%;right:6px;transform:translateY(-50%);
   width:34px;height:34px;border:0;border-radius:8px;background:transparent;color:#94a3b8;
@@ -61,12 +110,12 @@ input:focus{outline:none;border-color:#818cf8;box-shadow:0 0 0 4px rgba(99,102,2
 .err.on{display:flex;gap:8px;align-items:flex-start}
 .err svg{width:16px;height:16px;flex:0 0 auto;margin-top:2px}
 button.submit{
-  width:100%;margin-top:18px;font:600 14.5px system-ui,sans-serif;padding:12px;border:0;border-radius:11px;
+  width:100%;margin-top:18px;font:650 14.5px system-ui,sans-serif;padding:12px;border:0;border-radius:11px;
   background:linear-gradient(180deg,var(--brand),var(--brand-2));color:#fff;cursor:pointer;
-  box-shadow:0 10px 22px -12px rgba(79,70,229,.9);transition:filter .15s,transform .1s;
+  box-shadow:0 12px 24px -12px rgba(79,70,229,.9);transition:filter .15s,transform .1s;
   display:flex;align-items:center;justify-content:center;gap:9px;min-height:46px;
 }
-button.submit:hover{filter:brightness(1.06)}
+button.submit:hover{filter:brightness(1.07)}
 button.submit:active{transform:translateY(1px)}
 button.submit:disabled{opacity:.65;cursor:wait;filter:none}
 .spin{width:16px;height:16px;border:2px solid rgba(255,255,255,.45);border-top-color:#fff;border-radius:50%;animation:sp .7s linear infinite;display:none}
@@ -76,55 +125,109 @@ button.submit.busy .spin{display:block}
   margin-top:20px;padding-top:16px;border-top:1px solid #f1f3f8;
   font-size:12.5px;line-height:1.6;color:var(--mut);
 }
-.help b{color:#334155;font-weight:600}
+.help b{color:#334155;font-weight:650}
+.secure{
+  display:flex;align-items:center;justify-content:center;gap:7px;margin-top:16px;
+  font-size:11.5px;color:#94a3b8;
+}
+.secure svg{width:13px;height:13px}
+.foot{font-size:12px;color:#94a3b8;margin-top:18px;text-align:center}
+.foot b{color:#475569;font-weight:650}
+
+@media (max-width:900px){
+  .shell{grid-template-columns:1fr}
+  .side{display:none}
+  .panel{
+    justify-content:flex-start;padding:22px 16px 34px;
+    background:
+      radial-gradient(520px 260px at 50% -10%,rgba(79,70,229,.4),transparent 70%),
+      linear-gradient(165deg,#0b1220 0%,#1e1b4b 26%,#312e81 40%,#f6f7fb 40.1%,#f6f7fb 100%);
+  }
+  .mobile-brand{
+    display:flex;align-items:center;gap:11px;width:100%;max-width:416px;margin:6px 0 20px;color:#fff;
+  }
+  .mobile-brand .mark{width:38px;height:38px;border-radius:11px;font-size:19px}
+  .mobile-brand b{display:block;font-size:15px;letter-spacing:.02em;line-height:1.2}
+  .mobile-brand small{font-size:10.5px;letter-spacing:.14em;text-transform:uppercase;color:rgba(255,255,255,.65)}
+  .card{padding:26px 20px 22px;border-radius:18px}
+  .card h2{font-size:21px}
+}
 @media (max-width:420px){
-  main{padding:26px 20px 22px;border-radius:18px}
-  body{padding:14px}
+  .panel{padding:18px 12px 28px}
+  .card{padding:23px 17px 20px}
+  .foot{font-size:11.5px}
 }
 </style></head><body>
-<main>
-  <div class="brand">
-    <span class="logo" aria-hidden="true">
-      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12.55a11 11 0 0 1 14.08 0"/><path d="M1.42 9a16 16 0 0 1 21.16 0"/><path d="M8.53 16.11a6 6 0 0 1 6.95 0"/><circle cx="12" cy="20" r="1" fill="currentColor"/></svg>
-    </span>
-    <span class="txt"><b>__BRAND__</b><small>Client Area</small></span>
-  </div>
+<div class="shell">
+  <aside class="side" aria-hidden="true">
+    <div class="side-top">
+      <span class="mark"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12.55a11 11 0 0 1 14.08 0"/><path d="M1.42 9a16 16 0 0 1 21.16 0"/><path d="M8.53 16.11a6 6 0 0 1 6.95 0"/><circle cx="12" cy="20" r="1" fill="currentColor"/></svg></span>
+      <span><b>__BRAND__</b><br><small>Client Area</small></span>
+    </div>
+    <div class="side-main">
+      <p class="eyebrow">Portal Pelanggan</p>
+      <h1>Internet Anda,<br><span>terpantau dari satu tempat.</span></h1>
+      <p class="side-lead">Lihat status jaringan, tagihan, dan riwayat pembayaran kapan saja — tanpa perlu menunggu balasan admin.</p>
+      <ul class="features">
+        <li><span class="fi"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12.55a11 11 0 0 1 14.08 0"/><path d="M1.42 9a16 16 0 0 1 21.16 0"/><path d="M8.53 16.11a6 6 0 0 1 6.95 0"/><circle cx="12" cy="20" r="1" fill="currentColor"/></svg></span>Status layanan dan koneksi real-time</li>
+        <li><span class="fi"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect width="20" height="14" x="2" y="5" rx="2"/><path d="M2 10h20"/></svg></span>Tagihan aktif dan riwayat pembayaran</li>
+        <li><span class="fi"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 11.5a8.4 8.4 0 0 1-12.4 7.4L3 20.5l1.6-5.2A8.4 8.4 0 1 1 21 11.5Z"/></svg></span>Konfirmasi pembayaran langsung via WhatsApp</li>
+      </ul>
+    </div>
+    <div class="side-foot">© 2026 __BRAND__ · powered by Pulse</div>
+  </aside>
 
-  <h1>Masuk ke client area</h1>
-  <p class="lead">Pantau status internet, tagihan, dan riwayat pembayaran Anda.</p>
-
-  <form id="f" autocomplete="on" novalidate>
-    <label class="fld" for="u">Username internet</label>
-    <div class="control">
-      <input id="u" type="text" autocomplete="username" autocapitalize="off" spellcheck="false" placeholder="contoh: budi01" required autofocus>
+  <main class="panel">
+    <div class="mobile-brand">
+      <span class="mark"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12.55a11 11 0 0 1 14.08 0"/><path d="M1.42 9a16 16 0 0 1 21.16 0"/><path d="M8.53 16.11a6 6 0 0 1 6.95 0"/><circle cx="12" cy="20" r="1" fill="currentColor"/></svg></span>
+      <span><b>__BRAND__</b><small>Client Area</small></span>
     </div>
 
-    <label class="fld" for="p">Kata sandi</label>
-    <div class="control">
-      <input id="p" type="password" autocomplete="current-password" placeholder="Kata sandi PPPoE" required>
-      <button type="button" class="toggle" id="eye" aria-label="Tampilkan kata sandi" aria-pressed="false">
-        <svg id="eyeOn" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M2 12s3-7 10-7 10 7 10 7-3 7-10 7-10-7-10-7Z"/><circle cx="12" cy="12" r="3"/></svg>
-        <svg id="eyeOff" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" style="display:none"><path d="M9.88 9.88a3 3 0 1 0 4.24 4.24M10.73 5.08A10.43 10.43 0 0 1 12 5c7 0 10 7 10 7a13.16 13.16 0 0 1-1.67 2.68M6.61 6.61A13.53 13.53 0 0 0 2 12s3 7 10 7a9.74 9.74 0 0 0 5.39-1.61M2 2l20 20"/></svg>
-      </button>
-    </div>
+    <section class="card" aria-labelledby="loginTitle">
+      <span class="badge"><i></i>Client Area</span>
+      <h2 id="loginTitle">Masuk ke akun Anda</h2>
+      <p class="lead">Gunakan username dan kata sandi PPPoE yang sama seperti di modem/router Anda.</p>
 
-    <div class="row">
-      <label class="remember"><input id="remember" type="checkbox"> Ingat username saya</label>
-    </div>
+      <form id="f" autocomplete="on" novalidate>
+        <label class="fld" for="u">Username internet</label>
+        <div class="control">
+          <input id="u" type="text" autocomplete="username" autocapitalize="off" spellcheck="false" placeholder="contoh: budi01" required autofocus>
+        </div>
 
-    <div class="err" id="e" role="alert">
-      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="12" cy="12" r="10"/><path d="M12 8v4M12 16h.01"/></svg>
-      <span id="eText"></span>
-    </div>
+        <label class="fld" for="p">Kata sandi</label>
+        <div class="control">
+          <input id="p" type="password" autocomplete="current-password" placeholder="Kata sandi PPPoE" required>
+          <button type="button" class="toggle" id="eye" aria-label="Tampilkan kata sandi" aria-pressed="false">
+            <svg id="eyeOn" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M2 12s3-7 10-7 10 7 10 7-3 7-10 7-10-7-10-7Z"/><circle cx="12" cy="12" r="3"/></svg>
+            <svg id="eyeOff" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" style="display:none"><path d="M9.88 9.88a3 3 0 1 0 4.24 4.24M10.73 5.08A10.43 10.43 0 0 1 12 5c7 0 10 7 10 7a13.16 13.16 0 0 1-1.67 2.68M6.61 6.61A13.53 13.53 0 0 0 2 12s3 7 10 7a9.74 9.74 0 0 0 5.39-1.61M2 2l20 20"/></svg>
+          </button>
+        </div>
 
-    <button class="submit" id="b" type="submit"><span class="spin" aria-hidden="true"></span><span id="bText">Masuk</span></button>
-  </form>
+        <div class="row">
+          <label class="remember"><input id="remember" type="checkbox"> Ingat username saya</label>
+        </div>
 
-  <div class="help">
-    Gunakan <b>username dan kata sandi PPPoE</b> yang sama dengan yang dipakai modem/router Anda.
-    Lupa kata sandi atau akun terkunci? Hubungi admin layanan untuk dibantu.
-  </div>
-</main>
+        <div class="err" id="e" role="alert">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="12" cy="12" r="10"/><path d="M12 8v4M12 16h.01"/></svg>
+          <span id="eText"></span>
+        </div>
+
+        <button class="submit" id="b" type="submit"><span class="spin" aria-hidden="true"></span><span id="bText">Masuk</span></button>
+      </form>
+
+      <div class="secure">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect width="18" height="11" x="3" y="11" rx="2"/><path d="M7 11V7a5 5 0 0 1 10 0v4"/></svg>
+        Koneksi aman · kredensial tidak dibagikan
+      </div>
+
+      <div class="help">
+        Lupa kata sandi atau akun terkunci? Hubungi <b>admin layanan</b> untuk dibantu.
+      </div>
+    </section>
+
+    <p class="foot">Butuh bantuan? Hubungi admin <b>__BRAND__</b>.</p>
+  </main>
+</div>
 <script>
 (function(){
   var $=function(s){return document.querySelector(s)};
