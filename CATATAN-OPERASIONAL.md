@@ -322,3 +322,20 @@ Data tidak hilang. Biasanya penyebabnya adalah **akun yang dipakai saat login**:
   `ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIH7DAJ4/riua1txYd4DZRIBXA68Q++3Xs/dBFs9h3eak pulse-vps-deploy`
 - Skrip deploy baru: `scripts/deploy-vps.sh` (pull GitHub, backup data,
   npm install bila perlu, restart service host).
+
+### Rebuild image & pembaruan semua tenant (2026-12-15)
+
+- Image `pulse:latest` dibangun ulang (ID `4f45467d25dd`) dari kode terbaru,
+  termasuk `vpn.js` (server SoftEther `10.90.0.2`, urutan aturan isolir,
+  `address-list` profil lama), panel hasil restrukturisasi, dan portal baru.
+- Skrip baru: `scripts/update-tenants.sh`.
+  - `bash scripts/update-tenants.sh --slug <slug>` untuk satu tenant.
+  - `bash scripts/update-tenants.sh` untuk semua tenant aktif di `cloud.db`.
+  - Alur: backup data -> stop + rename container lama -> provision container
+    baru dengan `.env`/data yang sama -> cek HTTP -> hapus container lama.
+    Bila gagal, container lama dikembalikan otomatis.
+- Uji canary `rando-bwa-dukuh-lor`: HTTP 200, data `lutfi` utuh,
+  `SE_SERVER_IP = 10.90.0.2`.
+- Semua 7 tenant diperbarui: panel `4201..4213` 200, halaman isolir
+  `8201..8213` 200, domain `*-app.ntwr-mon.web.id` 200, data pengelola utuh.
+  Backup: `/opt/pulse-backups/20261215-050854-tenants/`.
