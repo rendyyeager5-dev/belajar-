@@ -145,7 +145,7 @@ function applyRole(u) {
   try { loadSecurity(); } catch (e) { /* abaikan */ }
   const op = window.pulseUser.role === 'operator';
   document.body.classList.toggle('role-operator', op);
-  const regAdmin = window.pulseUser.role === 'admin' && window.pulseUser.regions.length > 0;
+  const regAdmin = window.pulseUser.role === 'admin' && !window.pulseUser.owner && window.pulseUser.regions.length > 0;
   window.pulseUser.regionAdmin = regAdmin;
   // Admin wilayah hanya boleh membuat akun operator di wilayahnya sendiri
   const roleSel = $('#newUserRole');
@@ -166,7 +166,7 @@ function applyRole(u) {
   if (badge) {
     badge.hidden = false;
     const regTxt = window.pulseUser.regions.length ? ` · ${window.pulseUser.regions.join(', ')}` : '';
-    badge.textContent = op ? `Operator${regTxt}` : (regAdmin ? `Admin Wilayah${regTxt}` : (window.pulseUser.owner ? 'Owner' : 'Admin'));
+    badge.textContent = op ? `Operator${regTxt}` : (window.pulseUser.owner ? `Owner${regTxt}` : (regAdmin ? `Admin Wilayah${regTxt}` : 'Admin'));
   }
   // kalau tab aktif disembunyikan untuk operator, kembali ke Overview
   const active = $('.tab.active');
@@ -341,6 +341,7 @@ $('#newRouterToggle').addEventListener('click', () => {
 // ---------- Router tersimpan: daftar pilihan di layar login ----------
 
 let pickerRouters = [];
+let autoConnectTried = false;
 async function loadSavedRouters() {
   const box = $('#savedRoutersList');
   box.innerHTML = '<p class="muted">Memuat daftar router…</p>';
@@ -371,6 +372,13 @@ async function loadSavedRouters() {
       </div>
     `).join('');
     refreshRoutersStatus();
+    // Akun dengan satu router langsung terhubung supaya dashboard tidak
+    // menampilkan angka 0 hanya karena router belum dipilih.
+    if (!autoConnectTried && routers.length === 1 && routers[0].enabled !== false) {
+      autoConnectTried = true;
+      const btn = box.querySelector('button[data-action="connect"]');
+      if (btn) setTimeout(() => connectToSavedRouter(routers[0].id, btn), 300);
+    }
   } catch (e) {
     box.innerHTML = '<p class="muted">Gagal memuat daftar router.</p>';
   }
@@ -484,26 +492,56 @@ async function openRouterModal(router) {
         ${field('rmPort', 'Port API', r.port, 'number', r.ssl ? '8729' : '8728')}
         ${field('rmUser', 'Username', r.user, 'text', 'admin')}
         ${field('rmPass', 'Password', '', 'password', edit && r.hasPassword ? '(kosongkan agar tidak berubah)' : '')}
-        ${field('rmAcsUrl', 'ACS NBI URL (opsional)', r.acsUrl, 'text', 'http://127.0.0.1:7557')}
-        ${field('rmAcsUser', 'ACS User (opsional)', r.acsUser, 'text', '')}
-        ${field('rmAcsPass', 'ACS Password', '', 'password', edit && r.hasAcsPassword ? '(kosongkan agar tidak berubah)' : '')}
         <label class="checkbox-field" style="align-self:end"><input type="checkbox" id="rmSsl" ${r.ssl ? 'checked' : ''}/><span>Gunakan API-SSL</span></label>
+        <label class="checkbox-field" style="align-self:end"><input type="checkbox" id="rmEnabled" ${r.enabled === false ? '' : 'checked'}/><span>Aktif — ikut billing &amp; sinkronisasi</span></label>
       </div>
+      <details class="mod-adv" ${edit ? '' : ''}>
+        <summary>Pengaturan lanjutan</summary>
+        <div class="mod-grid">
+          ${field('rmAcsUrl', 'ACS NBI URL (opsional)', r.acsUrl, 'text', 'http://127.0.0.1:7557')}
+          ${field('rmAcsUser', 'ACS User (opsional)', r.acsUser, 'text', '')}
+          ${field('rmAcsPass', 'ACS Password', '', 'password', edit && r.hasAcsPassword ? '(kosongkan agar tidak berubah)' : '')}
+          ${field('rmTtl', 'TTL PPPoE (opsional)', r.ttlPppoe, 'number', 'contoh: 64')}
+          ${field('rmPortal', 'Portal Isolir (opsional)', r.portalIsolir, 'text', 'http://portal.contoh.id/isolir')}
+          ${field('rmIsolir', 'Profil Isolir (opsional)', r.isolirProfile, 'text', 'otomatis')}
+        </div>
+        <p class="mod-note">Router sebaiknya memakai jalur VPN Pulse (OpenVPN/WireGuard/SSTP/L2TP) atau IP publik sendiri. Jangan memakai VPN pihak ketiga.</p>
+      </details>
       <p class="mod-msg" id="rmMsg"></p>
     </div>
-    <footer><button type="button" class="btn-collapse" id="rmCancel" style="flex:0 0 auto;width:auto;padding:10px 18px">Batal</button><button type="button" class="btn-login" id="rmSave" style="flex:0 0 auto;width:auto;padding:10px 18px">${edit ? 'Simpan Perubahan' : 'Tambah Router'}</button></footer>
+    <footer>${edit ? `<button type="button" class="btn-collapse" id="rmTtlApply" style="flex:0 0 auto;width:auto;padding:10px 18px" title="Pasang aturan TTL di router ini">Terapkan TTL</button>` : ''}<button type="button" class="btn-collapse" id="rmCancel" style="flex:0 0 auto;width:auto;padding:10px 18px">Batal</button><button type="button" class="btn-login" id="rmSave" style="flex:0 0 auto;width:auto;padding:10px 18px">${edit ? 'Simpan Perubahan' : 'Tambah Router'}</button></footer>
   </div>`;
   document.body.appendChild(ov);
   const q = (sel) => ov.querySelector(sel);
   const close = () => { if (window.PulseUI) window.PulseUI.closeMenu(); ov.remove(); };
   q('.mod-x').onclick = close; q('#rmCancel').onclick = close;
   ov.addEventListener('mousedown', (e) => { if (e.target === ov) close(); });
+  const ttlBtn = q('#rmTtlApply');
+  if (ttlBtn) ttlBtn.onclick = async () => {
+    const ttl = parseInt(q('#rmTtl').value, 10);
+    const msg = q('#rmMsg');
+    if (!ttl || ttl < 1 || ttl > 255) { msg.style.color = 'var(--danger)'; msg.textContent = 'Isi TTL antara 1 dan 255.'; return; }
+    if (!(await pulseConfirm('Aturan TTL buatan Pulse (comment PULSE-TTL-PPPOE) akan diganti. Perubahan langsung diterapkan ke MikroTik.', { title: `Pasang aturan TTL ${ttl}?`, okLabel: 'Terapkan' }))) return;
+    ttlBtn.disabled = true; ttlBtn.textContent = 'Menerapkan…';
+    try {
+      const res = await fetch(`/api/routers/${encodeURIComponent(r.id)}/ttl`, {
+        method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ ttl }),
+      }).then((x) => x.json());
+      if (!res.ok) throw new Error(res.error || 'Gagal menerapkan TTL.');
+      msg.style.color = 'var(--accent)'; msg.textContent = res.message || `TTL ${ttl} diterapkan.`;
+      if (routersLoaded) loadRoutersTable();
+    } catch (e) {
+      msg.style.color = 'var(--danger)'; msg.textContent = e.message || 'Gagal menerapkan TTL.';
+    } finally { ttlBtn.disabled = false; ttlBtn.textContent = 'Terapkan TTL'; }
+  };
   q('#rmSave').onclick = async () => {
     const msg = q('#rmMsg'); msg.style.color = 'var(--danger)'; msg.textContent = '';
     const body = {
       label: q('#rmLabel').value.trim(), region: q('#rmRegion').value.trim(), host: q('#rmHost').value.trim(),
       user: q('#rmUser').value.trim(), password: q('#rmPass').value, port: q('#rmPort').value ? parseInt(q('#rmPort').value, 10) : undefined,
-      ssl: q('#rmSsl').checked, acsUrl: q('#rmAcsUrl').value.trim(), acsUser: q('#rmAcsUser').value.trim(), acsPassword: q('#rmAcsPass').value,
+      ssl: q('#rmSsl').checked, enabled: q('#rmEnabled').checked,
+      acsUrl: q('#rmAcsUrl').value.trim(), acsUser: q('#rmAcsUser').value.trim(), acsPassword: q('#rmAcsPass').value,
+      ttlPppoe: q('#rmTtl').value.trim(), portalIsolir: q('#rmPortal').value.trim(), isolirProfile: q('#rmIsolir').value.trim(),
     };
     if (!body.label || !body.host || !body.user) { msg.textContent = 'Label, host, dan username wajib diisi.'; return; }
     if (scoped && !body.region) { msg.textContent = 'Pilih wilayah router.'; return; }
@@ -514,7 +552,7 @@ async function openRouterModal(router) {
       if (!data.ok) { msg.textContent = data.error || 'Gagal menyimpan router.'; btn.disabled = false; return; }
       close();
       loadSavedRouters();
-      if (routersLoaded) loadRoutersTable();
+      if (routersLoaded) { loadRoutersTable(); loadVpnPanel(); }
     } catch (e) { msg.textContent = 'Tidak bisa menghubungi server aplikasi.'; btn.disabled = false; }
   };
   q('#rmLabel').focus();
@@ -1449,33 +1487,58 @@ document.querySelector('.tab[data-tab="routers"]').addEventListener('click', () 
   }
 });
 
+$('#routersRefreshBtn').addEventListener('click', () => loadRoutersTable());
+
 async function loadRoutersTable() {
   const tbody = $('#routersTableBody');
+  if (!tbody) return;
   try {
     const res = await fetch('/api/routers').then((r) => r.json());
     routersCache = (res && res.data) || [];
     if (!routersCache.length) {
-      tbody.innerHTML = '<tr><td colspan="7" class="muted">Belum ada router tersimpan.</td></tr>';
+      tbody.innerHTML = '<tr><td colspan="5" class="muted">Belum ada router. Tekan “+ Tambah Router” untuk mendaftarkan perangkat.</td></tr>';
       return;
     }
     tbody.innerHTML = routersCache.map((r) => `
       <tr>
-        <td data-label="Label">${esc(r.label)}</td>
-        <td data-label="Wilayah">${r.region ? esc(r.region) : '<span class="muted">—</span>'}</td>
-        <td data-label="Host">${esc(r.host)}</td>
-        <td data-label="Port">${esc(String(r.port))}</td>
-        <td data-label="SSL">${r.ssl ? 'Ya' : 'Tidak'}</td>
-        <td data-label="ACS">${r.acsUrl ? esc(r.acsUrl) : '—'}</td>
-        <td data-label="Status">${r.enabled === false ? '<span class="muted">Nonaktif</span>' : '<span style="color:var(--accent);">Aktif</span>'}</td>
-        <td data-label="">
-          <div class="acc-actions"><button type="button" class="btn-mini" style="color:${r.enabled === false ? 'var(--accent)' : 'var(--danger)'};" data-toggle-router="${esc(r.id)}">${r.enabled === false ? 'Aktifkan' : 'Nonaktifkan'}</button>
-          <button type="button" class="btn-mini" style="color:var(--accent);" data-edit-router="${esc(r.id)}">Edit</button>
-          <button type="button" class="btn-mini" data-del-router="${esc(r.id)}">Hapus</button></div>
+        <td data-label="Perangkat">
+          <div class="rt-name">${esc(r.label)}</div>
+          <div class="rt-sub">${r.region ? esc(r.region) : 'Tanpa wilayah'}</div>
+        </td>
+        <td data-label="Koneksi">
+          <div class="rt-host">${esc(r.host)}:${esc(String(r.port))}${r.ssl ? ' · SSL' : ''}</div>
+          <div class="rt-status" data-rt-status="${esc(r.id)}"><span class="dot dot--pending"></span><span>Mengecek…</span></div>
+        </td>
+        <td data-label="Billing">${r.enabled === false ? '<span class="badge badge--unmatched">Nonaktif</span>' : '<span class="badge badge--up">Aktif</span>'}</td>
+        <td data-label="ACS">${r.acsUrl ? `<span class="rt-acs">${esc(r.acsUrl)}</span>` : '<span class="muted">—</span>'}</td>
+        <td data-label="Aksi">
+          <div class="acc-actions">
+            <button type="button" class="btn-mini" style="color:var(--accent);" data-edit-router="${esc(r.id)}">Edit</button>
+            <button type="button" class="btn-mini" style="color:${r.enabled === false ? 'var(--accent)' : 'var(--danger)'};" data-toggle-router="${esc(r.id)}">${r.enabled === false ? 'Aktifkan' : 'Nonaktifkan'}</button>
+            <button type="button" class="btn-mini" data-del-router="${esc(r.id)}">Hapus</button>
+          </div>
         </td>
       </tr>
     `).join('');
+    try {
+      const st = await fetch('/api/routers/status').then((x) => x.json());
+      const map = new Map(((st && st.data) || []).map((x) => [x.id, x]));
+      routersCache.forEach((r) => {
+        const cell = tbody.querySelector(`[data-rt-status="${CSS.escape(r.id)}"]`);
+        if (!cell) return;
+        const s = map.get(r.id);
+        if (r.enabled === false) {
+          cell.innerHTML = '<span class="dot dot--bad"></span><span>Nonaktif</span>';
+        } else if (!s) {
+          cell.innerHTML = '<span class="dot dot--pending"></span><span>Tidak diketahui</span>';
+        } else {
+          const online = !!s.online;
+          cell.innerHTML = `<span class="dot ${online ? 'dot--ok' : 'dot--bad'}"></span><span style="color:${online ? 'var(--accent)' : 'var(--danger)'}">${online ? 'Online' : 'Offline'}</span>`;
+        }
+      });
+    } catch (e) { /* status opsional */ }
   } catch (e) {
-    tbody.innerHTML = '<tr><td colspan="8" class="muted">Gagal memuat data router.</td></tr>';
+    tbody.innerHTML = '<tr><td colspan="5" class="muted">Gagal memuat data router.</td></tr>';
   }
 }
 
@@ -1750,72 +1813,8 @@ $('#vpnRoutersBody').addEventListener('click', async (e) => {
 
 function startEditRouter(id) {
   const r = routersCache.find((x) => x.id === id);
-  if (!r) return;
-  editingRouterId = id;
-  $('#rtLabel').value = r.label || '';
-  $('#rtRegion').value = r.region || '';
-  $('#rtHost').value = r.host || '';
-  $('#rtUser').value = r.user || '';
-  $('#rtPassword').value = '';
-  $('#rtPassword').placeholder = r.hasPassword ? '(kosongkan agar password tidak berubah)' : '';
-  $('#rtPort').value = r.port || '';
-  $('#rtAcsUrl').value = r.acsUrl || '';
-  $('#rtSsl').checked = !!r.ssl;
-  $('#rtEnabled').checked = r.enabled !== false;
-  $('#rtTtl').value = r.ttlPppoe || '';
-  $('#rtPortal').value = r.portalIsolir || '';
-  $('#rtIsolir').value = r.isolirProfile || '';
-  $('#routerFormTitle').textContent = `Edit Router — ${r.label}`;
-  $('#addRouterBtn').textContent = 'Simpan Perubahan';
-  $('#cancelEditRouterBtn').hidden = false;
-  $('#addRouterMsg').textContent = '';
-  $('#rtLabel').scrollIntoView({ behavior: 'smooth', block: 'center' });
+  if (r) openRouterModal(r);
 }
-
-function cancelEditRouter() {
-  editingRouterId = null;
-  $('#rtLabel').value = '';
-  $('#rtRegion').value = '';
-  $('#rtHost').value = '';
-  $('#rtUser').value = '';
-  $('#rtPassword').value = '';
-  $('#rtPassword').placeholder = '';
-  $('#rtPort').value = '';
-  $('#rtAcsUrl').value = '';
-  $('#rtSsl').checked = false;
-  $('#rtEnabled').checked = true;
-  $('#rtTtl').value = '';
-  $('#rtPortal').value = '';
-  $('#rtIsolir').value = '';
-  $('#routerFormTitle').textContent = 'Tambah Router';
-  $('#addRouterBtn').textContent = 'Tambah Router';
-  $('#cancelEditRouterBtn').hidden = true;
-  $('#addRouterMsg').textContent = '';
-}
-
-$('#cancelEditRouterBtn').addEventListener('click', cancelEditRouter);
-
-// Terapkan TTL PPPoE ke router yang sedang diedit (mangle forward + comment Pulse).
-$('#rtTtlApply').addEventListener('click', async () => {
-  if (!editingRouterId) return alert('Klik Edit pada router dulu, lalu isi nilai TTL dan tekan Terapkan TTL.');
-  const ttl = parseInt($('#rtTtl').value, 10);
-  if (!ttl || ttl < 1 || ttl > 255) return alert('Isi TTL antara 1 dan 255.');
-  if (!(await pulseConfirm('Aturan lama buatan Pulse (comment PULSE-TTL-PPPOE) akan diganti. Perubahan langsung diterapkan ke MikroTik.', { title: `Pasang aturan TTL ${ttl}?`, okLabel: 'Terapkan' }))) return;
-  const msgEl = $('#addRouterMsg');
-  const btn = $('#rtTtlApply'); btn.disabled = true; btn.textContent = 'Menerapkan…';
-  try {
-    const res = await fetch(`/api/routers/${encodeURIComponent(editingRouterId)}/ttl`, {
-      method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ ttl }),
-    }).then((x) => x.json());
-    if (!res.ok) throw new Error(res.error || 'Gagal menerapkan TTL.');
-    msgEl.style.color = 'var(--accent)';
-    msgEl.textContent = res.message || `TTL ${ttl} diterapkan.`;
-    await loadRoutersTable();
-  } catch (e) {
-    msgEl.style.color = 'var(--danger)';
-    msgEl.textContent = e.message || 'Gagal menerapkan TTL.';
-  } finally { btn.disabled = false; btn.textContent = 'Terapkan TTL'; }
-});
 
 $('#routersTableBody').addEventListener('click', async (e) => {
   const toggleBtn = e.target.closest('button[data-toggle-router]');
@@ -1849,79 +1848,11 @@ $('#routersTableBody').addEventListener('click', async (e) => {
     try {
       await fetch(`/api/routers/${encodeURIComponent(delBtn.dataset.delRouter)}`, { method: 'DELETE' });
     } catch (err) {}
-    if (editingRouterId === delBtn.dataset.delRouter) cancelEditRouter();
     loadRoutersTable();
   }
 });
 
-$('#addRouterBtn').addEventListener('click', async () => {
-  const msgEl = $('#addRouterMsg');
-  msgEl.textContent = '';
-  const payload = {
-    label: $('#rtLabel').value.trim(),
-    region: $('#rtRegion').value.trim(),
-    host: $('#rtHost').value.trim(),
-    user: $('#rtUser').value.trim(),
-    password: $('#rtPassword').value,
-    port: $('#rtPort').value ? parseInt($('#rtPort').value, 10) : undefined,
-    ssl: $('#rtSsl').checked,
-    acsUrl: $('#rtAcsUrl').value.trim(),
-    enabled: $('#rtEnabled').checked,
-    ttlPppoe: $('#rtTtl').value.trim(),
-    portalIsolir: $('#rtPortal').value.trim(),
-    isolirProfile: $('#rtIsolir').value.trim(),
-  };
-  if (!payload.label || !payload.host || !payload.user) {
-    msgEl.style.color = 'var(--danger)';
-    msgEl.textContent = 'Label, host, dan username wajib diisi.';
-    return;
-  }
-  const isEdit = !!editingRouterId;
-  const url = isEdit ? `/api/routers/${encodeURIComponent(editingRouterId)}` : '/api/routers';
-  const method = isEdit ? 'PUT' : 'POST';
-  try {
-    const res = await fetch(url, {
-      method,
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify(payload),
-    });
-    const data = await res.json();
-    if (data.ok) {
-      msgEl.style.color = 'var(--accent)';
-      msgEl.textContent = isEdit ? 'Perubahan router disimpan.' : 'Router ditambahkan.';
-      const newId = data.data && data.data.id;
-      cancelEditRouter();
-      await loadRoutersTable();
-      loadVpnPanel();
-      // Router baru dengan host privat wajib memakai tunnel VPN Pulse: buat peer otomatis
-      // lalu tampilkan skrip RouterOS untuk ditempel admin.
-      if (!isEdit && newId) {
-        const host = String((data.data && data.data.host) || '');
-        const priv = /^(10\.|192\.168\.|172\.(1[6-9]|2\d|3[01])\.)/.test(host);
-        if (priv) {
-          msgEl.textContent = 'Router ditambahkan. Membuat peer VPN Pulse…';
-          try {
-            const vr = await fetch(`/api/vpn/routers/${encodeURIComponent(newId)}`, {
-              method: 'POST', headers: { 'Content-Type': 'application/json' }, body: '{}',
-            }).then((x) => x.json());
-            if (vr.ok && vr.data) {
-              vpnDownload(vr.data.filename, vr.data.script);
-              vpnShowScript(vr.data.router.label, vr.data.script, vr.data.filename);
-              msgEl.textContent = 'Router ditambahkan dan peer VPN Pulse dibuat. Tempel skrip di WinBox.';
-            }
-          } catch (e) { /* peer bisa dibuat manual dari panel VPN */ }
-          loadVpnPanel();
-        }
-      }
-    } else {
-      msgEl.style.color = 'var(--danger)';
-      msgEl.textContent = data.error || (isEdit ? 'Gagal menyimpan perubahan.' : 'Gagal menambah router.');
-    }
-  } catch (e) {
-    msgEl.style.color = 'var(--danger)';
-    msgEl.textContent = 'Tidak bisa menghubungi server aplikasi.';
-  }
-});
+$('#addRouterBtn').addEventListener('click', () => openRouterModal(null));
 
 // ---------- Tab: Akun Web ----------
 document.querySelector('.tab[data-tab="account"]').addEventListener('click', () => {

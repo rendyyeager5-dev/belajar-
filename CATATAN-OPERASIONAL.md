@@ -411,3 +411,29 @@ Data tidak hilang. Biasanya penyebabnya adalah **akun yang dipakai saat login**:
   `paket.js?v=3`, service worker `pulse-shell-v84`.
 - Backup deploy: `/opt/pulse-backups/20261215-055158-paket-ovpn`,
   `/opt/pulse-backups/20261215-055427-tenants`.
+
+### Panel pusat dimatikan, paket pindah ke domain wilayah (2026-12-15)
+
+- `bill.ntwr-mon.web.id` dan `paket.ntwr-mon.web.id` **dinonaktifkan**:
+  keduanya sekarang 301 ke `https://ntwr-mon.web.id/`. Panel pusat tidak
+  dipakai lagi; pengelolaan dilakukan dari domain tenant masing-masing.
+- Halaman paket penjualan ada di `https://<slug>-app.ntwr-mon.web.id/paket`
+  (contoh `jatipancur-app`, `ciawi-japura-app`, `windu-haji-app`).
+- Data paket tetap memakai katalog tenant masing-masing. Wilayah CIHIDENG
+  HILIR, RANDO BWA/Dukuh Lor masih kosong karena katalognya belum diisi.
+  KALIGAWE belum punya tenant/domain sendiri.
+- Owner kini melewati batas fitur Admin Wilayah: menu Pengaturan,
+  Notifikasi, WhatsApp API, Template, Wilayah, dan Log terbuka. Batas
+  wilayah tetap dipakai untuk menyaring data pelanggan/router.
+- Sesi MikroTik tidak lagi diwarisi antar akun di browser yang sama.
+  Ini memperbaiki kasus login rian yang menampilkan 0 pelanggan karena
+  masih terhubung ke router ANCARAN milik akun sebelumnya.
+- Router dengan satu perangkat langsung terhubung otomatis, sehingga
+  dashboard tidak menampilkan 0 pelanggan sebelum router dipilih.
+- Halaman MikroTik dirapikan: daftar perangkat + status online, tombol
+  **+ Tambah Router** membuka dialog, form tambah router tidak lagi
+  tampil permanen.
+- Backup: `/opt/pulse-backups/20261215-061022-mikrotik-ui-owner`,
+  `/opt/pulse-backups/20261215-061220-owner-session`,
+  `/opt/pulse-backups/20261215-061232-tenants`,
+  `/opt/pulse-backups/20261215-061754-bill-off`.

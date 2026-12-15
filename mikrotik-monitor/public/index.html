@@ -38,7 +38,7 @@
 <link rel="stylesheet" href="css/history.css?v=1" />
 <link rel="stylesheet" href="css/olt.css?v=3" />
   <link rel="stylesheet" href="css/ops.css?v=4" />
-  <link rel="stylesheet" href="css/panel.css?v=2" />
+  <link rel="stylesheet" href="css/panel.css?v=3" />
 </head>
 <body>
 
@@ -593,54 +593,33 @@
   <!-- ROUTER TERSIMPAN -->
   <section class="panel" data-admin-only id="panel-routers">
     <div class="card-head loose">
-      <h2>Perangkat Mikrotik</h2>
-      <span class="muted">Router yang bisa dipilih saat login</span>
+      <div>
+        <h2>Perangkat Mikrotik</h2>
+        <span class="muted">Router yang terhubung ke Pulse. Tekan tombol tambah untuk mendaftarkan perangkat baru.</span>
+      </div>
+      <div class="rt-head-actions">
+        <button type="button" class="btn-collapse" id="routersRefreshBtn" style="width:auto;padding:9px 14px;">Muat ulang</button>
+        <button type="button" class="btn-login" id="addRouterBtn" style="width:auto;padding:9px 16px;">+ Tambah Router</button>
+      </div>
     </div>
 
     <div class="table-wrap">
-      <table class="table-stack">
+      <table class="table-stack rt-table">
         <thead>
           <tr>
-            <th>Label</th>
-            <th>Wilayah</th>
-            <th>Host</th>
-            <th>Port</th>
-            <th>SSL</th>
+            <th>Perangkat</th>
+            <th>Koneksi</th>
+            <th>Billing</th>
             <th>ACS</th>
-            <th>Status</th>
             <th>Aksi</th>
           </tr>
         </thead>
         <tbody id="routersTableBody">
-          <tr><td colspan="8" class="muted">Memuat data…</td></tr>
+          <tr><td colspan="5" class="muted">Memuat data…</td></tr>
         </tbody>
       </table>
     </div>
-
-    <div class="card">
-      <div class="card-head"><h2 id="routerFormTitle">Tambah Router</h2></div>
-      <div class="grid grid-2">
-        <label class="field"><span>Label</span><input type="text" id="rtLabel" placeholder="Router Kantor" /></label>
-        <label class="field"><span>Wilayah</span><input type="text" id="rtRegion" placeholder="CIAWI" /></label>
-        <label class="field"><span>Host / IP</span><input type="text" id="rtHost" placeholder="192.168.88.1" /></label>
-        <label class="field"><span>Username</span><input type="text" id="rtUser" placeholder="admin" autocomplete="off" /></label>
-        <label class="field"><span>Password</span><input type="password" id="rtPassword" autocomplete="off" placeholder="" /></label>
-        <label class="field"><span>Port API</span><input type="number" id="rtPort" placeholder="8728" /></label>
-        <label class="field"><span>ACS NBI URL (opsional)</span><input type="text" id="rtAcsUrl" placeholder="http://127.0.0.1:7557" /></label>
-        <label class="field"><span>TTL PPPoE (opsional)</span><input type="number" id="rtTtl" min="1" max="255" step="1" placeholder="contoh: 64" /></label>
-        <label class="field"><span>Portal Isolir (opsional)</span><input type="text" id="rtPortal" placeholder="http://portal.contoh.id/isolir" maxlength="240" /></label>
-        <label class="field"><span>Profil Isolir (opsional)</span><input type="text" id="rtIsolir" placeholder="otomatis: EXPIRE_PULSE / profil yang ada" maxlength="80" /></label>
-      </div>
-      <label class="checkbox-field"><input type="checkbox" id="rtSsl" /><span>Gunakan API-SSL</span></label>
-      <label class="checkbox-field"><input type="checkbox" id="rtEnabled" checked /><span>Aktif — ikut billing &amp; sinkronisasi</span></label>
-      <p class="muted" style="margin:8px 0 0;">Router wajib memakai jalur VPN Pulse (WireGuard/SSTP/L2TP) atau IP publik milik sendiri. Jangan memakai VPN pihak ketiga untuk menghubungkan router.</p>
-      <div class="field-row" style="margin-top: 10px;">
-        <button type="button" class="btn-login" id="addRouterBtn" style="flex:1;">Tambah Router</button>
-        <button type="button" class="btn-collapse" id="cancelEditRouterBtn" hidden style="flex:0 0 auto;">Batal</button>
-        <button type="button" class="btn-collapse" id="rtTtlApply" style="flex:0 0 auto;" title="Pasang aturan TTL di router yang sedang diedit">Terapkan TTL</button>
-      </div>
-      <p class="login-error" id="addRouterMsg" style="color:var(--accent);"></p>
-    </div>
+    <p class="muted" style="margin:10px 0 18px;">Mengubah atau menambah router memakai dialog. Kredensial MikroTik hanya disimpan di server Pulse.</p>
 
     <div class="card" id="vpnCard">
       <div class="card-head"><h2>VPN Server &amp; Isolir</h2><span class="muted">OpenVPN (utama) · WireGuard/SoftEther (cadangan) · generator skrip MikroTik</span></div>
@@ -748,7 +727,7 @@
 
 <script src="js/core/safe.js?v=1"></script>
 <script src="js/core/dialog.js?v=1"></script>
-<script src="js/core/app.js?v=23"></script>
+<script src="js/core/app.js?v=24"></script>
 <script src="js/core/mobile.js?v=18"></script>
 <script src="js/pelanggan/customers.js?v=13"></script>
 <script src="js/core/ui.js?v=12"></script>

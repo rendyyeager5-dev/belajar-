@@ -266,3 +266,20 @@ main{padding:20px 26px 48px !important;}
 .search{border-color:#dfe4ee !important;background:#fff !important;}
 .card-head .btn-collapse,.btn-mini{border-color:#dbe3ff !important;color:#3730a3 !important;background:#eef2ff !important;}
 .btn-mini:hover{background:#e0e7ff !important;}
+
+/* --- Halaman Mikrotik: tabel perangkat & dialog router --- */
+.card-head.loose{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap;}
+.rt-head-actions{display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin-left:auto;}
+.rt-table td{vertical-align:middle;}
+.rt-name{font-weight:700;color:#0f172a;line-height:1.25;}
+.rt-sub{font-size:12px;color:#64748b;margin-top:2px;}
+.rt-host{font-size:12.5px;color:#334155;word-break:break-all;line-height:1.35;}
+.rt-status{display:flex;align-items:center;gap:6px;font-size:12px;margin-top:5px;font-weight:600;}
+.rt-acs{font-size:12px;color:#475569;word-break:break-all;}
+.mod-adv{border:1px solid #e2e8f0;border-radius:10px;padding:10px 12px;margin-top:12px;background:#f8fafc;}
+.mod-adv summary{cursor:pointer;font-weight:600;font-size:13px;color:#334155;user-select:none;}
+.mod-adv[open] summary{margin-bottom:10px;}
+@media (max-width:640px){
+  .rt-head-actions{width:100%;}
+  .rt-head-actions .btn-login,.rt-head-actions .btn-collapse{flex:1 1 auto;}
+}

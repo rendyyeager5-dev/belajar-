@@ -290,7 +290,9 @@ function operatorAllowed(req) {
 // ---- Admin Wilayah: admin yang dibatasi ke wilayah tertentu ----
 // Boleh mengelola router, pelanggan, paket, keuangan, dan broadcast di wilayahnya saja.
 // Tidak boleh menyentuh pengaturan global: akun, notifikasi, log, vendor WhatsApp, template, & konfigurasi wilayah.
-const isRegionAdmin = (user) => !!user && user.role === 'admin' && (user.regions || []).length > 0;
+// Owner selalu punya akses fitur penuh. Batas wilayah tetap dipakai untuk
+// menyaring data pelanggan/router, tetapi tidak lagi mengunci menu global.
+const isRegionAdmin = (user) => !!user && user.role === 'admin' && !user.owner && (user.regions || []).length > 0;
 const REGION_ADMIN_DENIED = [
   // /api/auth/users & /api/logs: admin wilayah boleh, tapi hanya operator di wilayahnya / log timnya (dibatasi di handler)
   [null, /^\/api\/settings$/],
@@ -422,6 +424,20 @@ function requireAuth(req, res, next) {
   if (!req.session.mikrotik) {
     return res.status(401).json({ ok: false, error: 'not_authenticated' });
   }
+  // Router aktif harus masih berada di wilayah akun yang sedang login.
+  // Koneksi sisa dari akun sebelumnya dibuang supaya data tidak bocor.
+  if (req.session.activeRouterId && req.user) {
+    const allowed = visibleRouters(req, { includeDisabled: true }).some((r) => r.id === req.session.activeRouterId);
+    if (!allowed) {
+      const sid = req.sessionID;
+      const c = connections.get(sid);
+      if (c) { try { c.close(); } catch (e) { /* abaikan */ } connections.delete(sid); }
+      delete req.session.mikrotik;
+      delete req.session.activeRouterId;
+      delete req.session.acs;
+      return res.status(401).json({ ok: false, error: 'not_authenticated', message: 'Pilih router wilayah Anda.' });
+    }
+  }
   next();
 }
 
@@ -429,7 +445,7 @@ function requireAuth(req, res, next) {
 // tidak perlu koneksi MikroTik. Admin wilayah tidak boleh melihat data semua wilayah.
 function requireGlobalAdmin(req, res, next) {
   if (!req.session.user) return res.status(401).json({ ok: false, error: 'not_logged_in' });
-  if (isScoped(req.user)) return res.status(403).json({ ok: false, error: 'forbidden' });
+  if (isScoped(req.user) && !req.user.owner) return res.status(403).json({ ok: false, error: 'forbidden' });
   next();
 }
 
@@ -690,6 +706,15 @@ app.post('/api/auth/login', (req, res) => {
       return res.status(401).json({ ok: false, error: 'Kode 2FA salah atau kedaluwarsa.', twoFactorRequired: true });
     }
   }
+  // Jangan mewarisi koneksi MikroTik/router dari akun sebelumnya di browser
+  // yang sama. Tanpa ini, akun wilayah bisa melihat router/angka pelanggan
+  // milik akun lain yang login sebelumnya.
+  const prevSid = req.sessionID;
+  const prevConn = connections.get(prevSid);
+  if (prevConn) { try { prevConn.close(); } catch (e) { /* abaikan */ } connections.delete(prevSid); }
+  delete req.session.mikrotik;
+  delete req.session.activeRouterId;
+  delete req.session.acs;
   req.session.user = { id: user.id, username: user.username, sv: Number(user.sessionVersion || 1) };
   audit(req, 'Login', user.username + (user.twoFactorEnabled ? ' (2FA)' : ''));
   res.json({ ok: true, username: user.username });
