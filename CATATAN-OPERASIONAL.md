@@ -359,3 +359,30 @@ Data tidak hilang. Biasanya penyebabnya adalah **akun yang dipakai saat login**:
   halaman isolir 200, domain tenant 200.
 - Backup: `/opt/pulse-backups/20261215-052207-login-menu/` dan
   `/opt/pulse-backups/20261215-052255-tenants/`.
+
+### Desain ulang panel Pulse (2026-12-15)
+
+- Sidebar/drawer panel sekarang terang: brand putih, menu abu-gelap, item aktif
+  indigo, grup Pelanggan/Pengaturan, dan pencarian menu (`Ctrl+K`).
+- Topbar putih bersih, bottom navigation terang, kartu konten dan status server
+  lebih rapi.
+- Dashboard mendapat sapaan + tanggal, tombol cepat Tambah Pelanggan /
+  Pelanggan / Tagihan, dan tiga kartu KPI berwarna (Total, Online, Offline)
+  mengikuti gaya referensi billing.
+- Persentase pelanggan offline dipindah ke dalam kartu Total.
+- Halaman login panel memakai latar gradasi indigo dengan kartu putih.
+- Service worker `pulse-shell-v83`, `mobile.js?v=17`, `panel.css?v=2`,
+  `panel-ui.js?v=1`.
+- File baru: `public/css/panel.css`, `public/js/core/panel-ui.js`.
+- Image `pulse:latest` dibangun ulang dan 7 tenant diperbarui; panel 200,
+  domain tenant 200. Backup:
+  `/opt/pulse-backups/20261215-053259-panel-ui/` dan
+  `/opt/pulse-backups/20261215-053444-tenants/`.
+
+### GitHub aktif (2026-12-15)
+
+- Deploy key `pulse-vps-deploy` sudah terdaftar di repo
+  `rendyyeager5-dev/belajar-`.
+- `~/.ssh/config` di VPS diarahkan ke `/root/.ssh/pulse_github`, sehingga
+  `git push`/`git ls-remote` berjalan tanpa variabel tambahan.
+- Branch `master` sudah ter-push ke GitHub.
