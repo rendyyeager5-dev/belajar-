@@ -1360,6 +1360,17 @@
     };
     const sec = (title, items) => { const h = items.filter(Boolean); return h.length ? `<section class="dt-sec"><h4>${title}</h4><div class="dt-grid">${h.join('')}</div></section>` : ''; };
     const chip = (icon, t) => (t ? `<span class="dt-chip">${ic(icon, 14)}${esc(t)}</span>` : '');
+    const expired = PC.expired.includes(c.username);
+    const stopped = PC.stopped.includes(c.username);
+    const act = (key, icon, label, cls) => `<button type="button" class="pc-act${cls ? ' ' + cls : ''}" data-dt-act="${key}">${ic(icon, 16)}<span>${label}</span></button>`;
+    const acts = `<section class="dt-sec"><h4>Aksi cepat</h4><div class="pc-btns dt-acts">
+      ${act('ping', 'network', 'Ping')}
+      ${act('due', 'calendar', 'Jatuh tempo')}
+      ${(expired || stopped) ? act('activate', 'checkCircle', 'Aktifkan', 'on') : act('isolir', 'alert', 'Isolir', 'stop')}
+      ${act('edit', 'edit', 'Edit')}
+      ${act('note', 'note', 'Catatan')}
+      ${c.phone ? act('wa', 'wa', 'WhatsApp') : ''}
+    </div></section>`;
     const html = `
       <div class="dt-hero">
         <span class="dt-av">${esc(init)}</span>
@@ -1367,6 +1378,7 @@
         <span class="dt-st ${on ? 'on' : 'off'}"><i></i>${on ? 'Online' : 'Offline'}</span>
       </div>
       <div class="dt-chips">${chip('package', c.profile)}${chip('pin', c.region)}${chip('pin', c.area)}${chip('router', c.router)}</div>
+      ${acts}
       ${sec('Koneksi', [
         item('globe', 'IP', c.ip, { mono: true }), item('lock', 'IP statik', c.staticIp, { mono: true }),
         item('zap', 'Uptime', c.uptime, { copy: false }), item('network', 'Caller-ID (MAC)', c.callerId, { mono: true }),
@@ -1374,6 +1386,47 @@
       ${sec('Riwayat', [item('calendar', 'Terakhir putus', c.lastLoggedOut, { copy: false }), item('alert', 'Alasan putus', c.reason, { copy: false })])}
       ${sec('Kontak & Catatan', [item('phone', 'Telepon', c.phone), item('info', 'Comment router', c.comment, { copy: false }), item('tag', 'Catatan', PC.notes[c.username], { copy: false })])}`;
     const m = modal('Detail pelanggan', html, [{ text: 'Tutup', onClick: (x) => x.close() }, { text: 'Tes Ping', icon: 'network', onClick: (x) => { x.close(); pcPing(c); } }], { icon: 'user' });
+    m.ov.addEventListener('click', async (e) => {
+      const b = e.target.closest('[data-dt-act]');
+      if (!b) return;
+      const a = b.dataset.dtAct;
+      if (a === 'ping') { m.close(); pcPing(c); return; }
+      if (a === 'edit') { m.close(); pcEdit(c); return; }
+      if (a === 'note') { m.close(); pcNote(c); return; }
+      if (a === 'wa') { const n = waNum(c.phone); if (n) window.open('https://wa.me/' + n, '_blank'); return; }
+      if (a === 'due') {
+        const cur = (PC.due && PC.due[c.username]) || '';
+        modal('Jatuh tempo — ' + c.username, `<label class="mod-lbl">Tanggal jatuh tempo<input type="date" id="dtDue" value="${esc(cur)}"/></label><p class="mod-note">Kosongkan untuk menghapus. Tanggal disimpan di Pulse; invoice yang belum dibayar ikut disesuaikan.</p><p class="mod-msg" id="dtDueMsg"></p>`, [
+          { text: 'Batal', onClick: (x) => x.close() },
+          { text: 'Simpan', primary: true, onClick: async (x) => {
+            const d = await j('/api/ppp/bulk', 'POST', { action: 'due', usernames: [c.username], due: $('#dtDue', x.ov).value });
+            if (!d.ok) return msg($('#dtDueMsg', x.ov), false, d.error || 'Gagal menyimpan.');
+            x.close(); m.close(); pcLoad(true);
+          } },
+        ]);
+        return;
+      }
+      const isAct = a === 'activate';
+      const ask = isAct
+        ? `Paket pelanggan "${c.username}" dikembalikan ke paket asal dan akun diaktifkan lagi.`
+        : `Pelanggan "${c.username}" dipindah ke profil isolir dan sesinya diputus agar langsung berlaku.`;
+      if (!(await pulseConfirm(ask, { title: isAct ? 'Aktifkan pelanggan?' : 'Isolir pelanggan?', danger: !isAct, okLabel: isAct ? 'Aktifkan' : 'Isolir' }))) return;
+      b.disabled = true;
+      try {
+        const d = await j('/api/ppp/bulk', 'POST', { action: isAct ? 'activate' : 'expire', usernames: [c.username], targets: [{ username: c.username, routerId: c.routerId || '' }] });
+        if (!d.ok || (d.failed && d.failed.length)) {
+          if (window.pulseToast) pulseToast((d.error || (d.failed && d.failed[0] && d.failed[0].error) || 'Gagal memproses.'), 'error');
+          b.disabled = false;
+          return;
+        }
+        m.close();
+        await pcLoad(true);
+        if (window.pulseToast) pulseToast(isAct ? 'Pelanggan diaktifkan.' : 'Pelanggan diisolir.', 'success');
+      } catch (err) {
+        b.disabled = false;
+        if (window.pulseToast) pulseToast('Tidak bisa menghubungi server.', 'error');
+      }
+    });
     $$('.dt-it', m.ov).forEach((el, i) => el.style.setProperty('--i', i));
     m.ov.addEventListener('click', async (e) => {
       const b = e.target.closest('[data-copy]'); if (!b) return;

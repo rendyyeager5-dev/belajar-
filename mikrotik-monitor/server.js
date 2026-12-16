@@ -1047,6 +1047,22 @@ app.post('/api/routers', (req, res) => {
   res.json({ ok: true, data: publicRouter(router) });
 });
 
+// Buka sandi router hanya saat diminta (tombol mata di kartu perangkat).
+app.get('/api/routers/:id/credentials', (req, res) => {
+  const routers = loadRouters();
+  const target = routers.find((r) => r.id === req.params.id);
+  if (!target) return res.status(404).json({ ok: false, error: 'Router tidak ditemukan.' });
+  if (!regionAllowed(req.user, target.region)) {
+    return res.status(403).json({ ok: false, error: 'Router ini di luar wilayah akun Anda.' });
+  }
+  return res.json({ ok: true, data: {
+    user: target.user || '',
+    password: target.password || '',
+    acsUser: target.acsUser || '',
+    acsPassword: target.acsPassword || '',
+  } });
+});
+
 app.delete('/api/routers/:id', (req, res) => {
   const routers = loadRouters();
   const target = routers.find((r) => r.id === req.params.id);

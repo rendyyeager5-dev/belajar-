@@ -38,7 +38,7 @@
 <link rel="stylesheet" href="css/history.css?v=1" />
 <link rel="stylesheet" href="css/olt.css?v=3" />
   <link rel="stylesheet" href="css/ops.css?v=4" />
-  <link rel="stylesheet" href="css/panel.css?v=3" />
+  <link rel="stylesheet" href="css/panel.css?v=4" />
 </head>
 <body>
 
@@ -592,34 +592,30 @@
 
   <!-- ROUTER TERSIMPAN -->
   <section class="panel" data-admin-only id="panel-routers">
-    <div class="card-head loose">
+    <div class="card-head loose rt-top">
       <div>
         <h2>Perangkat Mikrotik</h2>
-        <span class="muted">Router yang terhubung ke Pulse. Tekan tombol tambah untuk mendaftarkan perangkat baru.</span>
+        <div class="rt-summary" id="rtSummary">Memuat perangkat…</div>
       </div>
       <div class="rt-head-actions">
-        <button type="button" class="btn-collapse" id="routersRefreshBtn" style="width:auto;padding:9px 14px;">Muat ulang</button>
-        <button type="button" class="btn-login" id="addRouterBtn" style="width:auto;padding:9px 16px;">+ Tambah Router</button>
+        <select id="rtRegionFilter" class="rt-filter" aria-label="Filter wilayah">
+          <option value="">Semua wilayah</option>
+        </select>
+        <select id="rtStatusFilter" class="rt-filter" aria-label="Filter status">
+          <option value="">Semua status</option>
+          <option value="online">Online</option>
+          <option value="offline">Offline</option>
+        </select>
+        <button type="button" class="btn-collapse" id="routersRefreshBtn" style="width:auto;padding:9px 14px;">Refresh</button>
+        <button type="button" class="btn-collapse" id="rtSyncAllBtn" style="width:auto;padding:9px 14px;">Sync Semua</button>
+        <button type="button" class="btn-login" id="addRouterBtn" style="width:auto;padding:9px 16px;">+ Tambah</button>
       </div>
     </div>
 
-    <div class="table-wrap">
-      <table class="table-stack rt-table">
-        <thead>
-          <tr>
-            <th>Perangkat</th>
-            <th>Koneksi</th>
-            <th>Billing</th>
-            <th>ACS</th>
-            <th>Aksi</th>
-          </tr>
-        </thead>
-        <tbody id="routersTableBody">
-          <tr><td colspan="5" class="muted">Memuat data…</td></tr>
-        </tbody>
-      </table>
+    <div id="routersGroups" class="rt-groups">
+      <p class="muted">Memuat data…</p>
     </div>
-    <p class="muted" style="margin:10px 0 18px;">Mengubah atau menambah router memakai dialog. Kredensial MikroTik hanya disimpan di server Pulse.</p>
+    <p class="muted" style="margin:10px 0 18px;">Kartu dikelompokkan per wilayah. Sandi hanya ditampilkan setelah ditekan. Kredensial MikroTik disimpan di server Pulse.</p>
 
     <div class="card" id="vpnCard">
       <div class="card-head"><h2>VPN Server &amp; Isolir</h2><span class="muted">OpenVPN (utama) · WireGuard/SoftEther (cadangan) · generator skrip MikroTik</span></div>
@@ -727,11 +723,11 @@
 
 <script src="js/core/safe.js?v=1"></script>
 <script src="js/core/dialog.js?v=1"></script>
-<script src="js/core/app.js?v=24"></script>
+<script src="js/core/app.js?v=26"></script>
 <script src="js/core/mobile.js?v=18"></script>
 <script src="js/pelanggan/customers.js?v=13"></script>
 <script src="js/core/ui.js?v=12"></script>
-<script src="js/pengaturan/modules.js?v=24"></script>
+<script src="js/pengaturan/modules.js?v=25"></script>
 <script src="js/keuangan/finance.js?v=14"></script>
 <script src="js/keuangan/invoice.js?v=19"></script>
 <script src="js/core/license-banner.js?v=1"></script>

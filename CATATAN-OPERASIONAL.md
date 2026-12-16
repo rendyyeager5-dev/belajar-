@@ -470,3 +470,25 @@ Data tidak hilang. Biasanya penyebabnya adalah **akun yang dipakai saat login**:
   `installed=false`/`active=false` karena layanan ada di host. Akun dan
   unduhan skrip tetap jalan, tetapi tombol buat akun di tenant akan
   menolak sampai ada jalur status/akun lintas host.
+
+## 16 Des 2026 ? Kartu perangkat MikroTik + aksi cepat pelanggan
+
+- Halaman **MikroTik** tidak lagi memakai tabel. Perangkat kini tampil sebagai
+  kartu yang dikelompokkan per wilayah: status Online/Offline, mode koneksi
+  (OpenVPN/WireGuard/SSTP/Langsung), IP, port, waktu sinkron, dan sandi
+  bertopeng yang bisa dibuka lewat tombol mata.
+- Ringkasan di atas kartu: Total / Online / Offline + bar proporsi. Filter
+  wilayah dan filter status, tombol **Refresh**, **Sync Semua**, dan
+  **+ Tambah** (dialog `openRouterModal`).
+- Endpoint baru `GET /api/routers/:id/credentials` (butuh login, dibatasi
+  wilayah akun) untuk membuka sandi router saat tombol mata ditekan.
+  Sandi tidak pernah ikut di `GET /api/routers`.
+- Modal **Detail pelanggan** (halaman PPPoE) mendapat blok **Aksi cepat**:
+  Ping, Jatuh tempo, Isolir/Aktifkan, Edit, Catatan, WhatsApp. Isolir dan
+  aktifkan memakai `POST /api/ppp/bulk` (profil isolir router + putus sesi),
+  jatuh tempo menulis `due.json` dan menyegarkan invoice belum dibayar.
+- Deploy: `/opt/pulse-app/sync-tenants.sh` (baru) menyalin
+  `server.js`, `public/index.html`, `public/js/core/app.js`,
+  `public/js/pengaturan/modules.js`, `public/css/panel.css`, `public/sw.js`
+  ke semua container `pulse-*` lalu restart. Service worker `pulse-shell-v87`.
+- Backup: `20261216-075017-router-cards`.

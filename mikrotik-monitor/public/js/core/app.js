@@ -1479,6 +1479,9 @@ document.querySelector('.tab[data-tab="notif"]').addEventListener('click', () =>
 let routersLoaded = false;
 let routersCache = [];
 let editingRouterId = null;
+let rtStatus = new Map();   // id -> { online, enabled }
+let rtVpn = new Map();      // id -> { mode, tech }
+let rtLastSync = '';
 
 document.querySelector('.tab[data-tab="routers"]').addEventListener('click', () => {
   if (!routersLoaded) {
@@ -1489,58 +1492,139 @@ document.querySelector('.tab[data-tab="routers"]').addEventListener('click', () 
 
 $('#routersRefreshBtn').addEventListener('click', () => loadRoutersTable());
 
+const RT_ICONS = {
+  eye: '<svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M2 12s3.5-6 10-6 10 6 10 6-3.5 6-10 6S2 12 2 12Z"/><circle cx="12" cy="12" r="3"/></svg>',
+  edit: '<svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 20h9"/><path d="M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4Z"/></svg>',
+  trash: '<svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 6h18"/><path d="M8 6V4h8v2"/><path d="M19 6l-1 14H6L5 6"/></svg>',
+  power: '<svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3v9"/><path d="M6.6 6.6a8 8 0 1 0 10.8 0"/></svg>',
+  link: '<svg viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M10 13a5 5 0 0 0 7 0l3-3a5 5 0 0 0-7-7l-1 1"/><path d="M14 11a5 5 0 0 0-7 0l-3 3a5 5 0 0 0 7 7l1-1"/></svg>'
+};
+
+function rtFmtTime(d) {
+  try {
+    return d.toLocaleTimeString('id-ID', { hour: '2-digit', minute: '2-digit', second: '2-digit' });
+  } catch (e) { return ''; }
+}
+
+async function loadRouterVpnModes() {
+  rtVpn = new Map();
+  try {
+    const res = await fetch('/api/vpn/routers').then((r) => r.json());
+    ((res && res.data) || []).forEach((x) => {
+      const tech = x.vpn ? 'WireGuard'
+        : (x.openvpn && x.openvpn.configured ? 'OpenVPN'
+          : (x.softether && x.softether.configured ? 'SSTP' : ''));
+      rtVpn.set(x.id, { mode: tech || (x.vpnRequired ? 'VPN' : 'Langsung'), tech });
+    });
+  } catch (e) { /* info VPN opsional */ }
+}
+
+function rtCard(r) {
+  const st = rtStatus.get(r.id) || {};
+  const enabled = r.enabled !== false;
+  const online = enabled && !!st.online;
+  const v = rtVpn.get(r.id) || { mode: r.vpnRequired ? 'VPN' : 'Langsung', tech: '' };
+  const badge = !enabled ? 'Nonaktif' : (online ? 'Online' : 'Offline');
+  return `<article class="rtc ${online ? 'rtc--on' : 'rtc--off'}" data-rt-card="${esc(r.id)}">
+    <header class="rtc-head">
+      <div class="rtc-title">
+        <div class="rtc-name">${esc(r.label)}</div>
+        <div class="rtc-sub">${!enabled ? 'Billing nonaktif' : (online ? r.host : 'Tidak merespons')}</div>
+      </div>
+      <span class="rtc-badge ${online ? 'rtc-badge--ok' : 'rtc-badge--bad'}"><i></i>${badge}</span>
+    </header>
+    <dl class="rtc-meta">
+      <div><dt>Connection Mode</dt><dd><span class="rtc-chip" title="${esc(v.tech || 'Tanpa tunnel')}">${RT_ICONS.link}${esc(v.mode)}</span></dd></div>
+      <div><dt>IP Address</dt><dd>${esc(r.host)}</dd></div>
+      <div><dt>Port</dt><dd>${esc(String(r.port))}${r.ssl ? ' · SSL' : ''}</dd></div>
+      <div><dt>Last Sync</dt><dd>${esc(rtLastSync || '—')}</dd></div>
+    </dl>
+    <footer class="rtc-foot">
+      <div class="rtc-pass">
+        <span class="rtc-pass-val" data-rt-pass="${esc(r.id)}">••••••••</span>
+        <button type="button" class="rtc-ico" data-rt-reveal="${esc(r.id)}" aria-label="Tampilkan sandi" title="Tampilkan sandi">${RT_ICONS.eye}</button>
+      </div>
+      <div class="rtc-acts">
+        <button type="button" class="rtc-ico" data-edit-router="${esc(r.id)}" aria-label="Edit router" title="Edit router">${RT_ICONS.edit}</button>
+        <button type="button" class="rtc-ico${enabled ? ' rtc-ico--danger' : ''}" data-toggle-router="${esc(r.id)}" aria-label="${enabled ? 'Nonaktifkan' : 'Aktifkan'}" title="${enabled ? 'Nonaktifkan' : 'Aktifkan'}">${RT_ICONS.power}</button>
+        <button type="button" class="rtc-ico rtc-ico--danger" data-del-router="${esc(r.id)}" aria-label="Hapus router" title="Hapus router">${RT_ICONS.trash}</button>
+      </div>
+    </footer>
+  </article>`;
+}
+
+function renderRouterGroups() {
+  const box = $('#routersGroups');
+  if (!box) return;
+  const region = $('#rtRegionFilter') ? $('#rtRegionFilter').value : '';
+  const status = $('#rtStatusFilter') ? $('#rtStatusFilter').value : '';
+  const rows = routersCache.filter((r) => {
+    if (region && String(r.region || '').trim() !== region) return false;
+    const online = r.enabled !== false && !!(rtStatus.get(r.id) || {}).online;
+    if (status === 'online' && !online) return false;
+    if (status === 'offline' && online) return false;
+    return true;
+  });
+  const total = routersCache.length;
+  const on = routersCache.filter((r) => r.enabled !== false && !!(rtStatus.get(r.id) || {}).online).length;
+  const sum = $('#rtSummary');
+  if (sum) {
+    sum.innerHTML = `Total: <b>${total}</b> <span class="rt-sdot rt-sdot--ok">Online: ${on}</span> <span class="rt-sdot rt-sdot--bad">Offline: ${Math.max(0, total - on)}</span><span class="rt-prog" aria-hidden="true"><i style="width:${total ? Math.round((on / total) * 100) : 0}%"></i></span>`;
+  }
+  if (!total) { box.innerHTML = '<p class="muted">Belum ada router. Tekan “+ Tambah” untuk mendaftarkan perangkat.</p>'; return; }
+  if (!rows.length) { box.innerHTML = '<p class="muted">Tidak ada perangkat yang cocok dengan filter.</p>'; return; }
+  const groups = new Map();
+  rows.forEach((r) => {
+    const key = String(r.region || '').trim() || 'Tanpa wilayah';
+    if (!groups.has(key)) groups.set(key, []);
+    groups.get(key).push(r);
+  });
+  box.innerHTML = [...groups.entries()].map(([name, list]) => `
+    <section class="rt-group">
+      <header class="rt-group-head"><h3>${esc(name)}</h3><span>${list.length} Mikrotik</span></header>
+      <div class="rt-grid">${list.map(rtCard).join('')}</div>
+    </section>`).join('');
+}
+
 async function loadRoutersTable() {
-  const tbody = $('#routersTableBody');
-  if (!tbody) return;
+  const box = $('#routersGroups');
+  if (!box) return;
   try {
     const res = await fetch('/api/routers').then((r) => r.json());
     routersCache = (res && res.data) || [];
-    if (!routersCache.length) {
-      tbody.innerHTML = '<tr><td colspan="5" class="muted">Belum ada router. Tekan “+ Tambah Router” untuk mendaftarkan perangkat.</td></tr>';
-      return;
+    const sel = $('#rtRegionFilter');
+    if (sel) {
+      const cur = sel.value;
+      const regions = [...new Set(routersCache.map((r) => String(r.region || '').trim()).filter(Boolean))].sort();
+      sel.innerHTML = '<option value="">Semua wilayah</option>' + regions.map((x) => `<option value="${esc(x)}">${esc(x)}</option>`).join('');
+      sel.value = regions.includes(cur) ? cur : '';
     }
-    tbody.innerHTML = routersCache.map((r) => `
-      <tr>
-        <td data-label="Perangkat">
-          <div class="rt-name">${esc(r.label)}</div>
-          <div class="rt-sub">${r.region ? esc(r.region) : 'Tanpa wilayah'}</div>
-        </td>
-        <td data-label="Koneksi">
-          <div class="rt-host">${esc(r.host)}:${esc(String(r.port))}${r.ssl ? ' · SSL' : ''}</div>
-          <div class="rt-status" data-rt-status="${esc(r.id)}"><span class="dot dot--pending"></span><span>Mengecek…</span></div>
-        </td>
-        <td data-label="Billing">${r.enabled === false ? '<span class="badge badge--unmatched">Nonaktif</span>' : '<span class="badge badge--up">Aktif</span>'}</td>
-        <td data-label="ACS">${r.acsUrl ? `<span class="rt-acs">${esc(r.acsUrl)}</span>` : '<span class="muted">—</span>'}</td>
-        <td data-label="Aksi">
-          <div class="acc-actions">
-            <button type="button" class="btn-mini" style="color:var(--accent);" data-edit-router="${esc(r.id)}">Edit</button>
-            <button type="button" class="btn-mini" style="color:${r.enabled === false ? 'var(--accent)' : 'var(--danger)'};" data-toggle-router="${esc(r.id)}">${r.enabled === false ? 'Aktifkan' : 'Nonaktifkan'}</button>
-            <button type="button" class="btn-mini" data-del-router="${esc(r.id)}">Hapus</button>
-          </div>
-        </td>
-      </tr>
-    `).join('');
+    rtLastSync = rtFmtTime(new Date());
     try {
       const st = await fetch('/api/routers/status').then((x) => x.json());
-      const map = new Map(((st && st.data) || []).map((x) => [x.id, x]));
-      routersCache.forEach((r) => {
-        const cell = tbody.querySelector(`[data-rt-status="${CSS.escape(r.id)}"]`);
-        if (!cell) return;
-        const s = map.get(r.id);
-        if (r.enabled === false) {
-          cell.innerHTML = '<span class="dot dot--bad"></span><span>Nonaktif</span>';
-        } else if (!s) {
-          cell.innerHTML = '<span class="dot dot--pending"></span><span>Tidak diketahui</span>';
-        } else {
-          const online = !!s.online;
-          cell.innerHTML = `<span class="dot ${online ? 'dot--ok' : 'dot--bad'}"></span><span style="color:${online ? 'var(--accent)' : 'var(--danger)'}">${online ? 'Online' : 'Offline'}</span>`;
-        }
-      });
-    } catch (e) { /* status opsional */ }
+      rtStatus = new Map(((st && st.data) || []).map((x) => [x.id, x]));
+    } catch (e) { rtStatus = new Map(); }
+    await loadRouterVpnModes();
+    renderRouterGroups();
   } catch (e) {
-    tbody.innerHTML = '<tr><td colspan="5" class="muted">Gagal memuat data router.</td></tr>';
+    box.innerHTML = '<p class="muted">Gagal memuat data router.</p>';
   }
 }
+
+if ($('#rtSyncAllBtn')) {
+  $('#rtSyncAllBtn').addEventListener('click', async () => {
+    const btn = $('#rtSyncAllBtn');
+    const old = btn.textContent;
+    btn.disabled = true;
+    btn.textContent = 'Menyinkron…';
+    await loadRoutersTable();
+    btn.disabled = false;
+    btn.textContent = old;
+    if (window.pulseToast) pulseToast('Status perangkat diperbarui.', 'success');
+  });
+}
+if ($('#rtRegionFilter')) $('#rtRegionFilter').addEventListener('change', renderRouterGroups);
+if ($('#rtStatusFilter')) $('#rtStatusFilter').addEventListener('change', renderRouterGroups);
 
 // ---------- VPN & Isolir ----------
 const vpnState = { status: null, routers: [], config: null, loading: false };
@@ -1816,7 +1900,33 @@ function startEditRouter(id) {
   if (r) openRouterModal(r);
 }
 
-$('#routersTableBody').addEventListener('click', async (e) => {
+if ($('#routersGroups')) $('#routersGroups').addEventListener('click', async (e) => {
+  const revealBtn = e.target.closest('button[data-rt-reveal]');
+  if (revealBtn) {
+    const id = revealBtn.dataset.rtReveal;
+    const span = document.querySelector(`[data-rt-pass="${CSS.escape(id)}"]`);
+    if (!span) return;
+    if (span.dataset.shown === '1') {
+      span.textContent = '••••••••';
+      span.dataset.shown = '0';
+      return;
+    }
+    revealBtn.disabled = true;
+    try {
+      const res = await fetch(`/api/routers/${encodeURIComponent(id)}/credentials`).then((x) => x.json());
+      if (res && res.ok) {
+        span.textContent = res.data && res.data.password ? res.data.password : '(tanpa sandi)';
+        span.dataset.shown = '1';
+      } else if (window.pulseToast) {
+        pulseToast((res && (res.error || res.message)) || 'Sandi tidak bisa dibuka.', 'error');
+      }
+    } catch (err) {
+      if (window.pulseToast) pulseToast('Tidak bisa menghubungi server.', 'error');
+    } finally {
+      revealBtn.disabled = false;
+    }
+    return;
+  }
   const toggleBtn = e.target.closest('button[data-toggle-router]');
   if (toggleBtn) {
     const r = routersCache.find((x) => x.id === toggleBtn.dataset.toggleRouter);
