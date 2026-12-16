@@ -447,3 +447,26 @@ Data tidak hilang. Biasanya penyebabnya adalah **akun yang dipakai saat login**:
   salinan `vpncmd` + `hamcore.se2` stabil di `/opt/softether-cli`, dan
   konstanta `VPNCMD` di `vpn.js` diarahkan ke sana. Layanan `vpnserver`
   tidak diubah; hub PULSE, SSTP 443, dan L2TP/IPsec tetap aktif.
+
+## 16 Des 2026 ? Uji OpenVPN + tenant KALIGAWE
+
+- OpenVPN server diubah dari `topology net30` ke `topology subnet`
+  (`/etc/openvpn/pulse.conf`, backup `20261216-073556-ovpn-subnet`).
+  Dengan net30 server tidak punya rute balik ke IP klien sehingga halaman
+  isolir tidak bisa dibuka; setelah subnet, tun0 = `10.91.0.1/24` dan rute
+  `10.91.0.0/24` tersedia.
+- Klien uji terpasang dan aktif:
+  - SIGNALL-AZNET (JATIPANCUR) ? `pulse-signall-aznet`, `10.91.0.2`, 7.24.5.
+  - RO-DISTRB-KALIGW (KALIGAWE) ? `pulse-kaligw`, `10.91.0.3`, 7.23.1.
+  Keduanya lolos uji balik dari server dan `/tool/fetch` halaman isolir
+  (`http://10.91.0.1:8081/`) dari router KALIGAWE (HTTP 200).
+- WireGuard KALIGAWE tetap aktif sebagai cadangan; NAT isolir KALIGAWE
+  masih mengarah ke `10.88.0.1:8081`.
+- Tenant KALIGAWE dibuat: slug `kaligawe`, tenant id `ten_87aabfdd062e`,
+  port 4215 / isolir 8215, domain `https://kaligawe-app.ntwr-mon.web.id`,
+  owner `kaligawe` (password `netstream123`), router RO-DISTRB-KALIGW,
+  5 paket KALIGAWE. Backup `20261216-074157-tenant-kaligawe`.
+- Catatan: di dalam container tenant, status OpenVPN/SoftEther terbaca
+  `installed=false`/`active=false` karena layanan ada di host. Akun dan
+  unduhan skrip tetap jalan, tetapi tombol buat akun di tenant akan
+  menolak sampai ada jalur status/akun lintas host.
