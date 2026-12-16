@@ -441,3 +441,9 @@ Data tidak hilang. Biasanya penyebabnya adalah **akun yang dipakai saat login**:
 - Halaman `/paket` di domain tenant tidak lagi menampilkan pemilih wilayah;
   chip wilayah otomatis disembunyikan karena tiap domain hanya melayani
   satu wilayah. Asset `paket.js?v=4`.
+
+- 16 Des 2026: SoftEther CLI dipulihkan. Build 5.02 (13 Des) gagal memuat
+  `hamcore.se2` bawaannya sehingga panel VPN SoftEther error. Dipakai
+  salinan `vpncmd` + `hamcore.se2` stabil di `/opt/softether-cli`, dan
+  konstanta `VPNCMD` di `vpn.js` diarahkan ke sana. Layanan `vpnserver`
+  tidak diubah; hub PULSE, SSTP 443, dan L2TP/IPsec tetap aktif.
