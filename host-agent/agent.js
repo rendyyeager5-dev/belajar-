@@ -261,6 +261,13 @@ if (!fs.existsSync(TOKEN_FILE)) {
   fs.writeFileSync(TOKEN_FILE, crypto.randomBytes(32).toString('hex') + '\n', { mode: 0o600 });
 }
 if (!fs.existsSync(FILE)) writeRules([]);
+// Setelah reboot aturan nft hilang; terapkan ulang dari berkas begitu agent hidup.
+try {
+  apply(readRules());
+  console.log('aturan port forwarding diterapkan ulang saat mulai');
+} catch (e) {
+  console.error('gagal menerapkan aturan saat mulai:', (e && e.message) || e);
+}
 server.listen(PORT, HOST, () => {
   console.log(`pulse-host-agent mendengarkan di ${HOST}:${PORT}`);
 });
