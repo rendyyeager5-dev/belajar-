@@ -492,3 +492,28 @@ Data tidak hilang. Biasanya penyebabnya adalah **akun yang dipakai saat login**:
   `public/js/pengaturan/modules.js`, `public/css/panel.css`, `public/sw.js`
   ke semua container `pulse-*` lalu restart. Service worker `pulse-shell-v87`.
 - Backup: `20261216-075017-router-cards`.
+
+## 16 Des 2026 ? Port Forwarding (nftables VPS)
+
+- Menu baru **08 ? Port Forwarding** (khusus admin penuh/owner). Mengelola DNAT
+  di VPS: port publik ? IP:port tujuan pada jaringan privat/tunnel.
+- Arsitektur: container tenant tidak punya akses nft, jadi dibuat
+  **pulse-host-agent** (`/opt/pulse-app/host-agent/agent.js`,
+  systemd `pulse-host-agent`, listen `172.17.0.1:4310`, token 64 hex di
+  `/opt/pulse-app/host-agent/token.txt`). Modul Pulse `portforward.js`
+  meneruskan permintaan ke agent; token dibaca dari
+  `data/host-agent.token` (dimiliki uid 1000 agar terbaca container node).
+- Aturan disimpan di `/opt/pulse-app/host-agent/portforwards.json` (global,
+  dipakai semua tenant) dan ditulis ke nftables table `ip pulse_fwd`
+  (chain prerouting/postrouting/forward). Setiap penerapan membuat backup
+  `nft list table` di `/opt/pulse-backups/<stamp>-nft-pulse_fwd.nft` dan
+  rollback otomatis bila `nft -f` gagal.
+- Pengaman: port layanan Pulse/VPS (22, 80, 443, 1194, 3001, 4000, 4070,
+  4310, 5432, 8080?8082, 51820, 4201?4221, 8201?8221) ditolak; port yang
+  sedang dipakai proses lain ditolak; IP tujuan wajib privat/tunnel;
+  sumber bisa dibatasi CIDR.
+- Uji: aturan sementara 18081/18082 ? `10.91.0.1:8081` mengembalikan
+  HTTP 200 dari internet, lalu dihapus (port tertutup lagi).
+- Deployment: `sync-tenants.sh` sekarang juga menyalin `portforward.js` dan
+  `public/js/jaringan/portforward.js`. Service worker `pulse-shell-v89`.
+  Backup `20261216-082047-portforward`.

@@ -3390,6 +3390,7 @@ require('./acs')({ hooks, app, dataDir: DATA_DIR, regionAllowed, loadRouters, co
 
 // Monitoring OLT (read-only): Web Hioso, SNMP generik, SSH opsional. Kredensial disimpan di data/olts.json.
 require('./olt')({ hooks, app, dataDir: DATA_DIR, regionAllowed, audit: (...a) => audit(...a) });
+require('./portforward')({ app, requireAuth, dataDir: DATA_DIR, audit: (...a) => audit(...a) });
 require('./ops')({ hooks, app, loadRouters, visibleRouters, regionAllowed, connectWithCreds, safeClose, rosWrite, mapWithConcurrency, dataDir: DATA_DIR, audit: (...a) => audit(...a) });
 
 // VPN WireGuard + generator skrip isolir MikroTik. Server VPN hanya diubah

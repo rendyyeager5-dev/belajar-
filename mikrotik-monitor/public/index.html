@@ -38,7 +38,7 @@
 <link rel="stylesheet" href="css/history.css?v=1" />
 <link rel="stylesheet" href="css/olt.css?v=3" />
   <link rel="stylesheet" href="css/ops.css?v=4" />
-  <link rel="stylesheet" href="css/panel.css?v=4" />
+  <link rel="stylesheet" href="css/panel.css?v=6" />
 </head>
 <body>
 
@@ -233,7 +233,8 @@
   <button class="tab" data-admin-only data-tab="acs">05 · ONT/ACS</button>
   <button class="tab" data-admin-only data-tab="notif">06 · Notifikasi</button>
   <button class="tab" data-admin-only data-tab="routers">07 · MikroTik</button>
-  <button class="tab" data-tab="account">08 · Akun</button>
+  <button class="tab" data-admin-only data-tab="portforward">08 · Port Forwarding</button>
+  <button class="tab" data-tab="account">09 · Akun</button>
 </nav>
 
 <main>
@@ -641,6 +642,35 @@
     </p>
   </section>
 
+  <!-- PORT FORWARDING -->
+  <section class="panel" data-admin-only id="panel-portforward">
+    <div class="card-head loose rt-top">
+      <div>
+        <h2>Port Forwarding</h2>
+        <div class="rt-summary" id="pfSummary">Memuat aturan…</div>
+      </div>
+      <div class="rt-head-actions">
+        <button type="button" class="btn-collapse" id="pfRefreshBtn" style="width:auto;padding:9px 14px;">Refresh</button>
+        <button type="button" class="btn-collapse" id="pfApplyBtn" style="width:auto;padding:9px 14px;">Terapkan Ulang</button>
+        <button type="button" class="btn-login" id="pfAddBtn" style="width:auto;padding:9px 16px;">+ Tambah Aturan</button>
+      </div>
+    </div>
+
+    <div class="pf-note" id="pfNote" hidden></div>
+
+    <div class="table-wrap">
+      <table class="table-stack pf-table">
+        <thead>
+          <tr><th>Aturan</th><th>Publik</th><th>Tujuan</th><th>Sumber</th><th>Status</th><th>Aksi</th></tr>
+        </thead>
+        <tbody id="pfTableBody">
+          <tr><td colspan="6" class="muted">Memuat…</td></tr>
+        </tbody>
+      </table>
+    </div>
+    <p class="muted">Aturan ditulis ke nftables VPS (table <code>ip pulse_fwd</code>). Port yang dibuka bisa diakses dari internet — batasi kolom sumber bila layanan tidak untuk publik. Hanya admin penuh yang bisa mengubah.</p>
+  </section>
+
   <!-- AKUN WEB -->
   <section class="panel" id="panel-account">
     <div class="card-head loose">
@@ -737,6 +767,7 @@
 <script src="js/pengaturan/history.js?v=1"></script>
 <script src="js/jaringan/olt.js?v=2"></script>
   <script src="js/jaringan/ops.js?v=8"></script>
+  <script src="js/jaringan/portforward.js?v=1"></script>
   <script src="js/core/panel-ui.js?v=1"></script>
 </body>
 </html>
