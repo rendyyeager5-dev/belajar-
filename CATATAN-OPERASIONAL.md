@@ -437,3 +437,7 @@ Data tidak hilang. Biasanya penyebabnya adalah **akun yang dipakai saat login**:
   `/opt/pulse-backups/20261215-061220-owner-session`,
   `/opt/pulse-backups/20261215-061232-tenants`,
   `/opt/pulse-backups/20261215-061754-bill-off`.
+
+- Halaman `/paket` di domain tenant tidak lagi menampilkan pemilih wilayah;
+  chip wilayah otomatis disembunyikan karena tiap domain hanya melayani
+  satu wilayah. Asset `paket.js?v=4`.

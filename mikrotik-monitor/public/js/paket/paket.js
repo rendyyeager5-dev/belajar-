@@ -91,8 +91,8 @@
   }
   function renderChips() {
     var el = $('#regionChips');
-    if (state.slug) {
-      // Halaman per wilayah: tampilkan paket wilayah itu saja, tanpa chip.
+    if (state.slug || state.regions.length <= 1) {
+      // Halaman domain wilayah: hanya ada satu wilayah, chip tidak perlu.
       el.hidden = true;
       el.innerHTML = '';
       return;
