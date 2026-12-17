@@ -15,6 +15,18 @@ const TOKEN_FILE = path.join(ROOT, 'token.txt');
 const BACKUP_DIR = '/opt/pulse-backups';
 const TABLE = 'pulse_fwd';
 
+// --- VPN (OpenVPN & SoftEther) ---
+// Container tenant tidak punya akses ke berkas/kunci host maupun systemd, jadi
+// operasi VPN yang menyentuh host dikerjakan agent ini.
+const PULSE_DATA = '/opt/pulse-app/mikrotik-monitor/data';
+const OVPN_STORE = path.join(PULSE_DATA, 'openvpn-users.json');
+const OVPN_USERS_TXT = '/etc/openvpn/pulse/users.txt';
+const SE_STORE = path.join(PULSE_DATA, 'softether-users.json');
+const SE_CFG = path.join(PULSE_DATA, 'softether.json');
+const VPNCMD = '/opt/softether-cli/vpncmd';
+const SE_HUB = 'PULSE';
+const OVPN_BINS = ['/usr/sbin/openvpn', '/usr/bin/openvpn', '/sbin/openvpn'];
+
 const RESERVED = new Set([
   22, 80, 443, 1194, 3001, 4000, 4070, 4310, 5432, 8080, 8081, 8082, 51820,
 ]);
@@ -173,6 +185,124 @@ function validate(input, list, ignoreId) {
   };
 }
 
+// ---------------------------------------------------------------- VPN helpers
+function readJson(file, def) {
+  try { const v = JSON.parse(fs.readFileSync(file, 'utf8')); return v == null ? def : v; } catch (e) { return def; }
+}
+function writeJson(file, val) {
+  fs.mkdirSync(path.dirname(file), { recursive: true });
+  fs.writeFileSync(file, JSON.stringify(val, null, 2) + '\n', { mode: 0o600 });
+}
+function svcActive(name) {
+  try {
+    const out = execFileSync('systemctl', ['is-active', name], { encoding: 'utf8', timeout: 8000 });
+    return String(out || '').trim() === 'active';
+  } catch (e) { return false; }
+}
+function ovpnInstalled() { return OVPN_BINS.some((b) => fs.existsSync(b)); }
+
+function syncOvpnUsersTxt() {
+  const store = readJson(OVPN_STORE, { users: {} });
+  const users = (store && store.users && typeof store.users === 'object') ? store.users : {};
+  const body = Object.keys(users)
+    .filter((id) => users[id] && users[id].username && users[id].password)
+    .map((id) => `${users[id].username} ${users[id].password}`)
+    .join('\n');
+  fs.mkdirSync(path.dirname(OVPN_USERS_TXT), { recursive: true, mode: 0o700 });
+  fs.writeFileSync(OVPN_USERS_TXT, body ? body + '\n' : '', { mode: 0o600 });
+  try { fs.chmodSync(OVPN_USERS_TXT, 0o600); } catch (e) { /* abaikan */ }
+}
+
+function ovpnSet(body) {
+  const action = String(body.action || '');
+  const routerId = String(body.routerId || '').trim();
+  if (!/^[A-Za-z0-9_-]{8,64}$/.test(routerId)) throw new Error('ID router tidak valid.');
+  const store = readJson(OVPN_STORE, { users: {} });
+  const users = (store && store.users && typeof store.users === 'object') ? store.users : {};
+  if (action === 'delete') {
+    delete users[routerId];
+    writeJson(OVPN_STORE, { updatedAt: new Date().toISOString(), users });
+    syncOvpnUsersTxt();
+    return { removed: true, count: Object.keys(users).length };
+  }
+  if (action !== 'upsert') throw new Error('Aksi OpenVPN tidak dikenal.');
+  const username = String(body.username || '').trim();
+  const password = String(body.password || '').trim();
+  if (!/^[A-Za-z0-9_.-]{1,48}$/.test(username)) throw new Error('Username OpenVPN tidak valid.');
+  if (!/^[A-Za-z0-9_.-]{1,64}$/.test(password)) throw new Error('Password OpenVPN tidak valid.');
+  const prev = users[routerId] || {};
+  users[routerId] = { username, password, createdAt: prev.createdAt || new Date().toISOString() };
+  writeJson(OVPN_STORE, { updatedAt: new Date().toISOString(), users });
+  syncOvpnUsersTxt();
+  return { username, count: Object.keys(users).length };
+}
+
+function vpncmd(args) {
+  const cfg = readJson(SE_CFG, {});
+  const pw = String((cfg && cfg.serverPassword) || '');
+  if (!pw) throw new Error('SoftEther belum disiapkan di server (serverPassword tidak ada).');
+  try {
+    const out = execFileSync(VPNCMD, ['/server', 'localhost', `/PASSWORD:${pw}`, ...args], {
+      encoding: 'utf8', timeout: 25000, input: 'y\n', cwd: '/opt/softether-cli',
+    });
+    return String(out || '');
+  } catch (e) {
+    const msg = String((e && (e.stderr || e.stdout || e.message)) || '').trim();
+    throw new Error(msg ? msg.slice(-300) : 'vpncmd gagal dijalankan.');
+  }
+}
+
+function softEtherStatus() {
+  const installed = fs.existsSync(VPNCMD);
+  const active = svcActive('softether-vpnserver');
+  let sstpReady = false;
+  let l2tpReady = false;
+  if (installed) {
+    try { sstpReady = /TCP 443/.test(vpncmd(['/CMD', 'ListenerList'])); } catch (e) { /* belum siap */ }
+    try { l2tpReady = /L2TP over IPsec Server Function Enabled\s+\|Yes/.test(vpncmd(['/CMD', 'IPsecGet'])); } catch (e) { /* belum siap */ }
+  }
+  return { installed, active, sstpReady, l2tpReady };
+}
+
+function softEtherUser(body) {
+  const action = String(body.action || '');
+  const username = String(body.username || '').trim();
+  if (!/^[A-Za-z0-9_.-]{1,48}$/.test(username)) throw new Error('Username SoftEther tidak valid.');
+  const store = readJson(SE_STORE, { users: {} });
+  const users = (store && store.users && typeof store.users === 'object') ? store.users : {};
+  const findId = () => Object.keys(users).find((id) => users[id] && users[id].username === username);
+  if (action === 'delete') {
+    try { vpncmd([`/ADMINHUB:${SE_HUB}`, '/CMD', 'UserDelete', username]); } catch (e) { /* mungkin sudah tidak ada */ }
+    const id = findId();
+    if (id) {
+      delete users[id];
+      writeJson(SE_STORE, { updatedAt: new Date().toISOString(), users });
+    }
+    return { removed: true };
+  }
+  if (action !== 'upsert') throw new Error('Aksi SoftEther tidak dikenal.');
+  const password = String(body.password || '');
+  if (!/^[A-Za-z0-9_.-]{4,64}$/.test(password)) throw new Error('Password SoftEther tidak valid.');
+  const realname = (String(body.realname || username).replace(/["\r\n]/g, ' ').trim().slice(0, 40)) || username;
+  try {
+    vpncmd([`/ADMINHUB:${SE_HUB}`, '/CMD', 'UserCreate', username, '/GROUP:none', `/REALNAME:${realname}`, '/NOTE:pulse']);
+  } catch (e) { /* akun mungkin sudah ada */ }
+  vpncmd([`/ADMINHUB:${SE_HUB}`, '/CMD', 'UserPasswordSet', username, `/PASSWORD:${password}`]);
+  const routerId = String(body.routerId || '').trim();
+  if (/^[A-Za-z0-9_-]{8,64}$/.test(routerId)) {
+    const prev = users[routerId] || {};
+    users[routerId] = { username, password, createdAt: prev.createdAt || new Date().toISOString() };
+    writeJson(SE_STORE, { updatedAt: new Date().toISOString(), users });
+  } else {
+    const id = findId();
+    if (id) {
+      users[id] = { username, password, createdAt: users[id].createdAt || new Date().toISOString() };
+      writeJson(SE_STORE, { updatedAt: new Date().toISOString(), users });
+    }
+  }
+  return { username };
+}
+
 function json(res, code, data) {
   const body = JSON.stringify(data);
   res.writeHead(code, { 'Content-Type': 'application/json; charset=utf-8', 'Content-Length': Buffer.byteLength(body) });
@@ -249,6 +379,25 @@ const server = http.createServer(async (req, res) => {
       const list = readRules();
       apply(list);
       return json(res, 200, { ok: true, data: list });
+    }
+    if (req.method === 'GET' && p === '/vpn/status') {
+      return json(res, 200, {
+        ok: true,
+        data: {
+          openvpn: { installed: ovpnInstalled(), active: svcActive('openvpn@pulse') },
+          softether: softEtherStatus(),
+        },
+      });
+    }
+    if (req.method === 'POST' && p === '/vpn/openvpn/user') {
+      const body = await readBody(req);
+      const data = ovpnSet(body);
+      return json(res, 200, { ok: true, data });
+    }
+    if (req.method === 'POST' && p === '/vpn/softether/user') {
+      const body = await readBody(req);
+      const data = softEtherUser(body);
+      return json(res, 200, { ok: true, data });
     }
     return json(res, 404, { ok: false, error: 'Endpoint tidak dikenal.' });
   } catch (err) {

@@ -531,3 +531,29 @@ Data tidak hilang. Biasanya penyebabnya adalah **akun yang dipakai saat login**:
   wilayah. Login diuji di 4201?4215 semuanya `{"ok":true,"username":"rendy"}`.
   Backup: `20261216-085243-rendy-password` (pusat) dan
   `20261217-021857-rendy-tenants` (tenant).
+
+## 17 Des 2026 ? Perbaikan VPN dari panel tenant (SSTP & hapus akun OpenVPN)
+
+- Masalah: di panel tenant (container) tombol **SSTP/L2TP** menampilkan
+  "SoftEther belum terpasang di server ini." karena container tidak melihat
+  `/opt/softether-cli/vpncmd` dan tidak punya `systemctl`; tombol **Hapus akun**
+  OpenVPN gagal `EACCES: /app/data/openvpn-users.json` karena file di
+  `/opt/pulse/<slug>/data` dibuat root (container jalan sebagai uid 1000).
+- Perbaikan:
+  - `pulse-host-agent` (`/opt/pulse-app/host-agent/agent.js`) mendapat endpoint
+    VPN: `GET /vpn/status` (status OpenVPN/SoftEther host), `POST /vpn/openvpn/user`
+    (upsert/hapus akun di `data/openvpn-users.json` host lalu menulis ulang
+    `/etc/openvpn/pulse/users.txt`), `POST /vpn/softether/user` (UserCreate/
+    UserPasswordSet/UserDelete di hub PULSE via vpncmd, sekaligus memperbarui
+    `data/softether-users.json` host).
+  - `vpn.js`: bila dijalankan di container (tidak ada vpncmd/dir OpenVPN host),
+    status/sinkron akun didelegasikan ke host agent; di host tetap langsung.
+    Semua fungsi terkait menjadi async (`seStatus`, `seEnsureUser`, `seDeleteUser`,
+    `ovpnStatus`, `ovpnEnsureUser`, `ovpnDeleteUser`).
+  - `openvpn-users.json` milik tenant di-chown ke 1000:1000.
+  - `sync-tenants.sh` kini ikut menyalin `vpn.js`.
+- Uji di tenant ANCARAN (router PMY-ANC) lalu dibersihkan: status OpenVPN &
+  SoftEther aktif, buat akun OpenVPN ? users.txt host bertambah ? hapus ? kembali;
+  buat akun SSTP ? user hub dibuat ? hapus ? user hub hilang. "Perbarui OpenVPN"
+  JATIPANCUR tetap memakai username/password yang sama (users.txt tidak berubah).
+- Backup: `20261217-022955-vpn-agent`.

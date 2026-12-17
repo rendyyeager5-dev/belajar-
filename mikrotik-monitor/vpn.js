@@ -58,6 +58,38 @@ module.exports = function setup(ctx) {
   const isGlobalAdmin = (req) => !!req.user && req.user.role === 'admin' && !(req.user.regions || []).length;
   const canManageRouter = (req, r) => !!r && regionAllowed(req.user, r.region);
 
+  // Di container tenant tidak ada akses ke berkas/ layanan host (systemctl, vpncmd,
+  // /etc/openvpn). Operasi itu dititipkan ke pulse-host-agent di host.
+  const AGENT = String(process.env.PULSE_HOST_AGENT || 'http://172.17.0.1:4310').replace(/\/+$/, '');
+  function hostToken() {
+    const env = String(process.env.PULSE_HOST_TOKEN || '').trim();
+    if (env) return env;
+    for (const p of [path.join(dataDir, 'host-agent.token'), '/opt/pulse-app/host-agent/token.txt']) {
+      try { const t = fs.readFileSync(p, 'utf8').trim(); if (t) return t; } catch (e) { /* lanjut */ }
+    }
+    return '';
+  }
+  async function hostAgent(method, p, body) {
+    const t = hostToken();
+    if (!t) return { ok: false, error: 'Token host agent belum disiapkan di server.' };
+    try {
+      const r = await fetch(AGENT + p, {
+        method,
+        headers: { 'Content-Type': 'application/json', 'x-pulse-token': t },
+        body: body === undefined ? undefined : JSON.stringify(body),
+      });
+      let d;
+      try { d = await r.json(); } catch (e) { d = { ok: false, error: 'Balasan host agent tidak valid.' }; }
+      return (d && typeof d === 'object') ? d : { ok: false, error: 'Balasan host agent tidak valid.' };
+    } catch (e) {
+      return { ok: false, error: 'Host agent tidak bisa dihubungi (layanan VPN host tidak tersedia).' };
+    }
+  }
+  async function agentVpnStatus() {
+    const d = await hostAgent('GET', '/vpn/status');
+    return (d && d.ok && d.data) ? d.data : null;
+  }
+
   function config() {
     const d = rd(CFG_FILE, {});
     return {
@@ -265,27 +297,40 @@ PostDown = iptables -D FORWARD -i %i -j ACCEPT; iptables -D FORWARD -o %i -j ACC
     const r = spawnSync('systemctl', ['is-active', 'softether-vpnserver'], { encoding: 'utf8', timeout: 8000 });
     return String(r.stdout || '').trim() === 'active';
   }
-  function seStatus() {
-    const cfg = seCfg();
+  async function seStatus() {
     const users = seUsers();
-    let listeners = '';
-    try { listeners = seCmd(['/CMD', 'ListenerList']); } catch (e) { listeners = ''; }
-    let ipsec = '';
-    try { ipsec = seCmd(['/CMD', 'IPsecGet']); } catch (e) { ipsec = ''; }
-    return {
-      installed: fs.existsSync(VPNCMD),
-      active: seActive(),
+    const base = {
       hub: SE_HUB,
       endpoint: config().endpoint,
       sstpPort: 443,
       network: SE_NET,
       serverIp: SE_SERVER_IP,
       userCount: Object.keys(users).length,
-      sstpReady: /TCP 443/.test(listeners),
-      l2tpReady: /L2TP over IPsec Server Function Enabled\s+\|Yes/.test(ipsec),
+    };
+    if (fs.existsSync(VPNCMD)) {
+      let listeners = '';
+      try { listeners = seCmd(['/CMD', 'ListenerList']); } catch (e) { listeners = ''; }
+      let ipsec = '';
+      try { ipsec = seCmd(['/CMD', 'IPsecGet']); } catch (e) { ipsec = ''; }
+      return {
+        installed: true,
+        active: seActive(),
+        ...base,
+        sstpReady: /TCP 443/.test(listeners),
+        l2tpReady: /L2TP over IPsec Server Function Enabled\s+\|Yes/.test(ipsec),
+      };
+    }
+    const d = await agentVpnStatus();
+    const se = (d && d.softether) || {};
+    return {
+      installed: !!se.installed,
+      active: !!se.active,
+      ...base,
+      sstpReady: !!se.sstpReady,
+      l2tpReady: !!se.l2tpReady,
     };
   }
-  function seEnsureUser(router) {
+  async function seEnsureUser(router) {
     const users = seUsers();
     let u = users[router.id];
     if (!u) {
@@ -298,19 +343,30 @@ PostDown = iptables -D FORWARD -i %i -j ACCEPT; iptables -D FORWARD -o %i -j ACC
       saveSeUsers(users);
     }
     const note = String(router.label || router.host || '').replace(/["\r\n]/g, ' ').slice(0, 40);
-    try { seHub(['/CMD', 'UserCreate', u.username, '/GROUP:none', `/REALNAME:${note || 'Pulse'}`, '/NOTE:pulse']); } catch (e) { /* sudah ada */ }
-    seHub(['/CMD', 'UserPasswordSet', u.username, `/PASSWORD:${u.password}`]);
+    if (fs.existsSync(VPNCMD)) {
+      try { seHub(['/CMD', 'UserCreate', u.username, '/GROUP:none', `/REALNAME:${note || 'Pulse'}`, '/NOTE:pulse']); } catch (e) { /* sudah ada */ }
+      seHub(['/CMD', 'UserPasswordSet', u.username, `/PASSWORD:${u.password}`]);
+    } else {
+      const d = await hostAgent('POST', '/vpn/softether/user', {
+        action: 'upsert', routerId: router.id, username: u.username, password: u.password, realname: note || 'Pulse',
+      });
+      if (!d || !d.ok) throw new Error((d && d.error) || 'Gagal membuat akun SoftEther di server.');
+    }
     return u;
   }
-  function seDeleteUser(routerId) {
+  async function seDeleteUser(routerId) {
     const users = seUsers();
     const u = users[routerId];
-    if (u) {
+    if (!u) return false;
+    if (fs.existsSync(VPNCMD)) {
       try { seHub(['/CMD', 'UserDelete', u.username]); } catch (e) { /* abaikan */ }
-      delete users[routerId];
-      saveSeUsers(users);
+    } else {
+      const d = await hostAgent('POST', '/vpn/softether/user', { action: 'delete', username: u.username });
+      if (!d || !d.ok) throw new Error((d && d.error) || 'Gagal menghapus akun SoftEther di server.');
     }
-    return !!u;
+    delete users[routerId];
+    saveSeUsers(users);
+    return true;
   }
 
   // ---------------------------------------------------- OpenVPN (TCP 1194)
@@ -329,11 +385,19 @@ PostDown = iptables -D FORWARD -i %i -j ACCEPT; iptables -D FORWARD -o %i -j ACC
   function ovpnInstalled() {
     return ['/usr/sbin/openvpn', '/usr/bin/openvpn', '/sbin/openvpn'].some((p) => { try { return fs.existsSync(p); } catch (e) { return false; } });
   }
-  function ovpnStatus() {
+  async function ovpnStatus() {
     const c = config();
+    let installed = ovpnInstalled();
+    let active = ovpnActive();
+    if (!installed) {
+      const d = await agentVpnStatus();
+      const ov = (d && d.openvpn) || {};
+      installed = !!ov.installed;
+      active = !!ov.active;
+    }
     return {
-      installed: ovpnInstalled(),
-      active: ovpnActive(),
+      installed,
+      active,
       endpoint: c.endpoint,
       port: OVPN_PORT,
       protocol: 'tcp',
@@ -353,9 +417,11 @@ PostDown = iptables -D FORWARD -i %i -j ACCEPT; iptables -D FORWARD -o %i -j ACC
       fs.writeFileSync(OVPN_USERS_TXT, body ? body + '\n' : '', { mode: 0o600 });
     } catch (e) { /* server OpenVPN hanya di host utama */ }
   }
-  function ovpnEnsureUser(router) {
+  function ovpnOnHost() { try { return fs.existsSync(OVPN_DIR); } catch (e) { return false; } }
+  async function ovpnEnsureUser(router) {
     const users = ovpnUsers();
     let u = users[router.id];
+    let created = false;
     if (!u) {
       u = {
         username: `pulse-${seSlug(router.label || router.host)}`,
@@ -363,20 +429,35 @@ PostDown = iptables -D FORWARD -i %i -j ACCEPT; iptables -D FORWARD -o %i -j ACC
         createdAt: nowIso(),
       };
       users[router.id] = u;
-      saveOvpnUsers(users);
+      created = true;
     }
-    ovpnSyncUsersFile(users);
+    if (ovpnOnHost()) {
+      if (created) saveOvpnUsers(users);
+      ovpnSyncUsersFile(users);
+    } else {
+      const d = await hostAgent('POST', '/vpn/openvpn/user', {
+        action: 'upsert', routerId: router.id, username: u.username, password: u.password,
+      });
+      if (!d || !d.ok) throw new Error((d && d.error) || 'Gagal menyimpan akun OpenVPN di server.');
+      if (created) saveOvpnUsers(users);
+    }
     return u;
   }
-  function ovpnDeleteUser(routerId) {
+  async function ovpnDeleteUser(routerId) {
     const users = ovpnUsers();
     const u = users[routerId];
-    if (u) {
+    if (!u) return false;
+    if (ovpnOnHost()) {
       delete users[routerId];
       saveOvpnUsers(users);
       ovpnSyncUsersFile(users);
+    } else {
+      const d = await hostAgent('POST', '/vpn/openvpn/user', { action: 'delete', routerId });
+      if (!d || !d.ok) throw new Error((d && d.error) || 'Gagal menghapus akun OpenVPN di server.');
+      delete users[routerId];
+      saveOvpnUsers(users);
     }
-    return !!u;
+    return true;
   }
 
   function ros(v) { return String(v == null ? '' : v).replace(/\\/g, '\\\\').replace(/"/g, '\\"'); }
@@ -757,7 +838,7 @@ PostDown = iptables -D FORWARD -i %i -j ACCEPT; iptables -D FORWARD -o %i -j ACC
     } catch (e) { fail(res, e, 500); }
   });
 
-  app.get('/api/vpn/routers', (req, res) => {
+  app.get('/api/vpn/routers', async (req, res) => {
     try {
       const conf = config();
       const dump = wgDump();
@@ -781,7 +862,7 @@ PostDown = iptables -D FORWARD -i %i -j ACCEPT; iptables -D FORWARD -o %i -j ACC
           endpoint: `${conf.endpoint}:${conf.port}`,
         };
       });
-      res.json({ ok: true, data, server: serverStatus(), openvpnServer: ovpnStatus(), config: conf });
+      res.json({ ok: true, data, server: serverStatus(), openvpnServer: await ovpnStatus(), config: conf });
     } catch (e) { fail(res, e, 500); }
   });
 
@@ -867,12 +948,12 @@ PostDown = iptables -D FORWARD -i %i -j ACCEPT; iptables -D FORWARD -o %i -j ACC
 
   // ------------------------------------------------- SoftEther routes
 
-  app.get('/api/vpn/softether', (req, res) => {
+  app.get('/api/vpn/softether', async (req, res) => {
     try {
       const users = seUsers();
       res.json({
         ok: true,
-        data: seStatus(),
+        data: await seStatus(),
         users: Object.keys(users).map((id) => ({ routerId: id, username: users[id].username, createdAt: users[id].createdAt || '' })),
       });
     } catch (e) { fail(res, e, 500); }
@@ -883,10 +964,10 @@ PostDown = iptables -D FORWARD -i %i -j ACCEPT; iptables -D FORWARD -o %i -j ACC
       const router = visibleRouters(req, { includeDisabled: true }).find((r) => r.id === req.params.id);
       if (!canManageRouter(req, router)) return fail(res, 'Router tidak ditemukan atau di luar akses akun Anda.', 404);
       const kind = String((req.body && req.body.kind) || 'sstp').toLowerCase() === 'l2tp' ? 'l2tp' : 'sstp';
-      const st = seStatus();
+      const st = await seStatus();
       if (!st.installed) throw new Error('SoftEther belum terpasang di server ini.');
       if (!st.active) throw new Error('Layanan SoftEther belum aktif. Hubungi admin server.');
-      const user = seEnsureUser(router);
+      const user = await seEnsureUser(router);
       const info = await routerInfo(router);
       const built = buildSeScript(router, info, user, kind);
       audit(req, `Buat skrip ${built.kindName}`, `${router.label} (${user.username})`);
@@ -917,24 +998,24 @@ PostDown = iptables -D FORWARD -i %i -j ACCEPT; iptables -D FORWARD -o %i -j ACC
     } catch (e) { fail(res, e, 500); }
   });
 
-  app.delete('/api/vpn/softether/:id', (req, res) => {
+  app.delete('/api/vpn/softether/:id', async (req, res) => {
     try {
       const router = visibleRouters(req, { includeDisabled: true }).find((r) => r.id === req.params.id);
       if (!canManageRouter(req, router)) return fail(res, 'Router tidak ditemukan atau di luar akses akun Anda.', 404);
-      const removed = seDeleteUser(router.id);
+      const removed = await seDeleteUser(router.id);
       audit(req, 'Hapus akun SoftEther', router.label);
-      res.json({ ok: true, removed, data: seStatus() });
+      res.json({ ok: true, removed, data: await seStatus() });
     } catch (e) { fail(res, e, 500); }
   });
 
   // ------------------------------------------------- OpenVPN routes
 
-  app.get('/api/vpn/openvpn', (req, res) => {
+  app.get('/api/vpn/openvpn', async (req, res) => {
     try {
       const users = ovpnUsers();
       res.json({
         ok: true,
-        data: ovpnStatus(),
+        data: await ovpnStatus(),
         users: Object.keys(users).map((id) => ({ routerId: id, username: users[id].username, createdAt: users[id].createdAt || '' })),
       });
     } catch (e) { fail(res, e, 500); }
@@ -944,10 +1025,10 @@ PostDown = iptables -D FORWARD -i %i -j ACCEPT; iptables -D FORWARD -o %i -j ACC
     try {
       const router = visibleRouters(req, { includeDisabled: true }).find((r) => r.id === req.params.id);
       if (!canManageRouter(req, router)) return fail(res, 'Router tidak ditemukan atau di luar akses akun Anda.', 404);
-      const st = ovpnStatus();
+      const st = await ovpnStatus();
       if (!st.installed) throw new Error('OpenVPN belum terpasang di server ini.');
       if (!st.active) throw new Error('Layanan OpenVPN belum aktif. Hubungi admin server.');
-      const user = ovpnEnsureUser(router);
+      const user = await ovpnEnsureUser(router);
       const info = await routerInfo(router);
       const built = buildOvpnScript(router, info, user);
       audit(req, 'Buat skrip OpenVPN', `${router.label} (${user.username})`);
@@ -977,13 +1058,13 @@ PostDown = iptables -D FORWARD -i %i -j ACCEPT; iptables -D FORWARD -o %i -j ACC
     } catch (e) { fail(res, e, 500); }
   });
 
-  app.delete('/api/vpn/openvpn/:id', (req, res) => {
+  app.delete('/api/vpn/openvpn/:id', async (req, res) => {
     try {
       const router = visibleRouters(req, { includeDisabled: true }).find((r) => r.id === req.params.id);
       if (!canManageRouter(req, router)) return fail(res, 'Router tidak ditemukan atau di luar akses akun Anda.', 404);
-      const removed = ovpnDeleteUser(router.id);
+      const removed = await ovpnDeleteUser(router.id);
       audit(req, 'Hapus akun OpenVPN', router.label);
-      res.json({ ok: true, removed, data: ovpnStatus() });
+      res.json({ ok: true, removed, data: await ovpnStatus() });
     } catch (e) { fail(res, e, 500); }
   });
 
@@ -1011,8 +1092,8 @@ PostDown = iptables -D FORWARD -i %i -j ACCEPT; iptables -D FORWARD -o %i -j ACC
         applyPeers();
         changed = true;
       }
-      try { if (seDeleteUser(routerId)) changed = true; } catch (e) { /* abaikan */ }
-      try { if (ovpnDeleteUser(routerId)) changed = true; } catch (e) { /* abaikan */ }
+      try { seDeleteUser(routerId).catch(() => {}); changed = true; } catch (e) { /* abaikan */ }
+      try { ovpnDeleteUser(routerId).catch(() => {}); changed = true; } catch (e) { /* abaikan */ }
       return changed;
     } catch (e) { return false; }
   }
