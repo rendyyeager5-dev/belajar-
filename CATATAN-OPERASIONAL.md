@@ -517,3 +517,17 @@ Data tidak hilang. Biasanya penyebabnya adalah **akun yang dipakai saat login**:
 - Deployment: `sync-tenants.sh` sekarang juga menyalin `portforward.js` dan
   `public/js/jaringan/portforward.js`. Service worker `pulse-shell-v89`.
   Backup `20261216-082047-portforward`.
+
+## 17 Des 2026 ? Menu mobile & akun rendy
+
+- Menu **Port Forwarding** sebelumnya tidak muncul karena drawer mobile memakai
+  daftar `ITEMS` sendiri di `public/js/core/mobile.js`. Sekarang masuk grup
+  **Servers** bersama Mikrotik (`mobile.js?v=19`), judul halaman ditambah.
+- `sync-tenants.sh` ikut menyalin `public/js/core/mobile.js` supaya perubahan
+  menu tidak lagi tertinggal di tenant.
+- Akun `rendy` dibuat/direset dengan sandi `netstream123` di panel pusat
+  (`/opt/pulse-app/mikrotik-monitor/data/users.json`) dan di 8 tenant
+  (`/opt/pulse/<slug>/data/users.json`), peran admin, bukan owner, tanpa batas
+  wilayah. Login diuji di 4201?4215 semuanya `{"ok":true,"username":"rendy"}`.
+  Backup: `20261216-085243-rendy-password` (pusat) dan
+  `20261217-021857-rendy-tenants` (tenant).
