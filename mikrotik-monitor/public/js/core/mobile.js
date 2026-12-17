@@ -54,7 +54,8 @@
       { tab: 'hotspot', label: 'Hotspot & Voucher' } ] },
     { tab: 'olt', label: 'OLT', icon: 'server', admin: true },
     { label: 'Servers', icon: 'server', children: [
-      { tab: 'routers', label: 'Mikrotik', admin: true } ] },
+      { tab: 'routers', label: 'Mikrotik', admin: true },
+      { tab: 'portforward', label: 'Port Forwarding', admin: true } ] },
     { label: 'Whatsapp', icon: 'chat', children: [
       { tab: 'wa-broadcast', label: 'Broadcast' },
       { tab: 'wa-api', label: 'WhatsApp External API', admin: true },
@@ -77,7 +78,7 @@
     ? `<div class="m-group"><button type="button" class="m-item m-gbtn" data-group aria-expanded="false">${ICON[m.icon]}<span>${m.label}</span><i class="m-caret">${ICON.caret}</i></button><div class="m-sub">${m.children.map((c) => `<button type="button" class="m-item m-subitem${adm(c.admin)}" data-go="${c.tab}"><span>${c.label}</span></button>`).join('')}</div></div>`
     : `<button type="button" class="m-item${adm(m.admin)}" data-go="${m.tab}">${ICON[m.icon]}<span>${m.label}</span></button>`).join('');
 
-  const TITLES = { overview: 'Dashboard', routers: 'Mikrotik' };
+  const TITLES = { overview: 'Dashboard', routers: 'Mikrotik', portforward: 'Port Forwarding' };
   const $ = (s) => document.querySelector(s);
 
   function build() {
