@@ -13,3 +13,4 @@ host-agent/.apply.nft
 host-agent/.rollback.nft
 host-agent/applied-at.txt
 host-agent/portforwards.json
+host-agent/wireguard-peers.json

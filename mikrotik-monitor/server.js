@@ -1074,7 +1074,7 @@ app.delete('/api/routers/:id', (req, res) => {
   }
   audit(req, 'Hapus router', target.label || target.host);
   saveRouters(routers.filter((r) => r.id !== req.params.id));
-  try { if (req.app.locals.pulseVpn) req.app.locals.pulseVpn.removeRouter(req.params.id); } catch (e) {}
+  try { if (req.app.locals.pulseVpn) Promise.resolve(req.app.locals.pulseVpn.removeRouter(req.params.id)).catch(() => {}); } catch (e) {}
   if (req.session.activeRouterId === req.params.id) {
     req.session.activeRouterId = null;
   }

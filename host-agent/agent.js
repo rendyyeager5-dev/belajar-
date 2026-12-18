@@ -5,7 +5,7 @@ const http = require('http');
 const fs = require('fs');
 const path = require('path');
 const crypto = require('crypto');
-const { execFileSync } = require('child_process');
+const { execFileSync, spawnSync } = require('child_process');
 
 const HOST = '172.17.0.1';
 const PORT = 4310;
@@ -26,6 +26,20 @@ const SE_CFG = path.join(PULSE_DATA, 'softether.json');
 const VPNCMD = '/opt/softether-cli/vpncmd';
 const SE_HUB = 'PULSE';
 const OVPN_BINS = ['/usr/sbin/openvpn', '/usr/bin/openvpn', '/sbin/openvpn'];
+
+// --- WireGuard (server wg0) ---
+const WG_DIR = '/etc/wireguard';
+const WG_IF = 'wg0';
+const WG_CONF = path.join(WG_DIR, `${WG_IF}.conf`);
+const WG_PEERS = path.join(WG_DIR, `${WG_IF}.peers.conf`);
+const WG_NET = '10.88.0.0/24';
+const WG_SERVER_IP = '10.88.0.1';
+const WG_ADDR = `${WG_SERVER_IP}/24`;
+const WG_BINS = ['/usr/bin/wg', '/usr/sbin/wg', '/bin/wg', '/sbin/wg'];
+// Registry peer global (semua tenant berbagi wg0) agar alamat tidak bentrok dan
+// sinkronisasi satu tenant tidak menghapus peer tenant lain.
+const WG_STORE = path.join(ROOT, 'wireguard-peers.json');
+const WG_LEGACY_PEERS = path.join(PULSE_DATA, 'wireguard-peers.json');
 
 const RESERVED = new Set([
   22, 80, 443, 1194, 3001, 4000, 4070, 4310, 5432, 8080, 8081, 8082, 51820,
@@ -264,6 +278,22 @@ function softEtherStatus() {
   return { installed, active, sstpReady, l2tpReady };
 }
 
+function sleepMs(ms) {
+  try { Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, ms); } catch (e) { /* abaikan */ }
+}
+function vpncmdRetry(args) {
+  try { return vpncmd(args); } catch (e) { sleepMs(400); return vpncmd(args); }
+}
+function seHubHasUser(username) {
+  try {
+    const out = vpncmd([`/ADMINHUB:${SE_HUB}`, '/CMD', 'UserList']);
+    const want = String(username || '').trim().toLowerCase();
+    return out.split(/\r?\n/).some((line) => {
+      const m = /^User Name\s*\|(.+)$/.exec(line.trim());
+      return !!m && m[1].trim().toLowerCase() === want;
+    });
+  } catch (e) { return false; }
+}
 function softEtherUser(body) {
   const action = String(body.action || '');
   const username = String(body.username || '').trim();
@@ -272,7 +302,16 @@ function softEtherUser(body) {
   const users = (store && store.users && typeof store.users === 'object') ? store.users : {};
   const findId = () => Object.keys(users).find((id) => users[id] && users[id].username === username);
   if (action === 'delete') {
-    try { vpncmd([`/ADMINHUB:${SE_HUB}`, '/CMD', 'UserDelete', username]); } catch (e) { /* mungkin sudah tidak ada */ }
+    let lastErr = null;
+    try { vpncmd([`/ADMINHUB:${SE_HUB}`, '/CMD', 'UserDelete', username]); } catch (e) {
+      lastErr = e;
+      sleepMs(400);
+      try { vpncmd([`/ADMINHUB:${SE_HUB}`, '/CMD', 'UserDelete', username]); lastErr = null; } catch (e2) { lastErr = e2; }
+    }
+    // Jangan hapus catatan lokal bila akun masih ada di hub (bisa login kembali).
+    if (lastErr && seHubHasUser(username)) {
+      throw new Error(`Gagal menghapus akun SoftEther ${username} dari hub: ${String((lastErr && lastErr.message) || lastErr).slice(-200)}`);
+    }
     const id = findId();
     if (id) {
       delete users[id];
@@ -287,7 +326,7 @@ function softEtherUser(body) {
   try {
     vpncmd([`/ADMINHUB:${SE_HUB}`, '/CMD', 'UserCreate', username, '/GROUP:none', `/REALNAME:${realname}`, '/NOTE:pulse']);
   } catch (e) { /* akun mungkin sudah ada */ }
-  vpncmd([`/ADMINHUB:${SE_HUB}`, '/CMD', 'UserPasswordSet', username, `/PASSWORD:${password}`]);
+  vpncmdRetry([`/ADMINHUB:${SE_HUB}`, '/CMD', 'UserPasswordSet', username, `/PASSWORD:${password}`]);
   const routerId = String(body.routerId || '').trim();
   if (/^[A-Za-z0-9_-]{8,64}$/.test(routerId)) {
     const prev = users[routerId] || {};
@@ -301,6 +340,208 @@ function softEtherUser(body) {
     }
   }
   return { username };
+}
+
+// ---------------------------------------------------------------- WireGuard
+function wgBin() {
+  if (WG_BINS.some((b) => fs.existsSync(b))) return true;
+  try { return spawnSync('wg', ['--version'], { encoding: 'utf8', timeout: 5000 }).status === 0; } catch (e) { return false; }
+}
+function wgRun(args, opts) {
+  const r = spawnSync('wg', args, Object.assign({ encoding: 'utf8', timeout: 15000 }, opts || {}));
+  if (r.error) throw new Error(`wg: ${r.error.message}`);
+  if (r.status !== 0) throw new Error(`wg: ${(r.stderr || r.stdout || 'gagal').trim().slice(0, 300)}`);
+  return String(r.stdout || '').trim();
+}
+function wgTry(args, opts) { try { return wgRun(args, opts); } catch (e) { return ''; } }
+function sysTry(args, timeout) {
+  const r = spawnSync('systemctl', args, { encoding: 'utf8', timeout: timeout || 12000 });
+  return !r.error && r.status === 0;
+}
+function wgSvcActive() {
+  const r = spawnSync('systemctl', ['is-active', `wg-quick@${WG_IF}`], { encoding: 'utf8', timeout: 8000 });
+  return String(r.stdout || '').trim() === 'active';
+}
+function readWgConf() { try { return fs.readFileSync(WG_CONF, 'utf8'); } catch (e) { return ''; } }
+function wgPrivateKey() { const m = /^\s*PrivateKey\s*=\s*(\S+)/m.exec(readWgConf()); return m ? m[1] : ''; }
+function wgServerPublicKey() {
+  const priv = wgPrivateKey();
+  if (!priv) return '';
+  return wgTry(['pubkey'], { input: priv + '\n' });
+}
+function wgWriteConfig(priv, port) {
+  fs.mkdirSync(WG_DIR, { recursive: true, mode: 0o700 });
+  const conf = `# Dibuat otomatis oleh Pulse (${new Date().toISOString()})
+# Jangan edit saat tunnel aktif; gunakan menu VPN & Isolir di Pulse.
+[Interface]
+Address = ${WG_ADDR}
+ListenPort = ${port}
+PrivateKey = ${priv}
+PostUp = wg set %i listen-port ${port}; wg addconf %i ${WG_PEERS} 2>/dev/null || true; iptables -A FORWARD -i %i -j ACCEPT; iptables -A FORWARD -o %i -j ACCEPT; iptables -t nat -A POSTROUTING -s ${WG_NET} -o eth0 -j MASQUERADE
+PostDown = iptables -D FORWARD -i %i -j ACCEPT; iptables -D FORWARD -o %i -j ACCEPT; iptables -t nat -D POSTROUTING -s ${WG_NET} -o eth0 -j MASQUERADE
+`;
+  fs.writeFileSync(WG_CONF, conf, { mode: 0o600 });
+  if (!fs.existsSync(WG_PEERS)) fs.writeFileSync(WG_PEERS, '# belum ada peer\n', { mode: 0o600 });
+}
+function wgFirewall(port, isolirPort) {
+  const ufw = (args) => { try { execFileSync('ufw', args, { encoding: 'utf8', timeout: 10000 }); } catch (e) { /* ufw opsional */ } };
+  ufw(['allow', `${port}/udp`, 'comment', 'Pulse WireGuard']);
+  ufw(['allow', `${isolirPort}/tcp`, 'comment', 'Pulse isolir page']);
+  ufw(['allow', 'in', 'on', WG_IF, 'to', 'any', 'port', String(isolirPort), 'proto', 'tcp', 'comment', 'Pulse isolir via VPN']);
+  ufw(['allow', 'in', 'on', WG_IF]);
+  ufw(['route', 'allow', 'in', 'on', WG_IF, 'out', 'on', WG_IF]);
+}
+function wgDumpRaw() {
+  const out = wgTry(['show', WG_IF, 'dump']);
+  const lines = out.split(/\r?\n/).filter(Boolean);
+  if (!lines.length) return { active: false, publicKey: '', listenPort: 0, peers: new Map() };
+  const iface = lines[0].split('\t');
+  const peers = new Map();
+  lines.slice(1).forEach((line) => {
+    const p = line.split('\t');
+    if (p.length < 8) return;
+    peers.set(p[0], {
+      endpoint: p[2] || '', allowed: p[3] || '',
+      handshake: Number(p[4]) || 0, rx: Number(p[5]) || 0, tx: Number(p[6]) || 0, keepalive: p[7] || '',
+    });
+  });
+  return { active: true, publicKey: iface[1] || '', listenPort: Number(iface[2]) || 0, peers };
+}
+function wgStatus() {
+  const dump = wgDumpRaw();
+  const m = /^\s*ListenPort\s*=\s*(\d+)/m.exec(readWgConf());
+  return {
+    installed: wgBin(),
+    active: wgSvcActive(),
+    interface: WG_IF,
+    address: WG_ADDR,
+    network: WG_NET,
+    publicKey: wgServerPublicKey() || dump.publicKey || '',
+    listenPort: dump.listenPort || (m ? Number(m[1]) : 0),
+    dump: {
+      active: dump.active, publicKey: dump.publicKey, listenPort: dump.listenPort,
+      peers: [...dump.peers.entries()].map(([publicKey, v]) => Object.assign({ publicKey }, v)),
+    },
+  };
+}
+function wgReadRegistry() {
+  const d = readJson(WG_STORE, null);
+  if (d && d.scopes && typeof d.scopes === 'object') return d;
+  // Migrasi awal dari data panel pusat (scope "central").
+  const legacy = readJson(WG_LEGACY_PEERS, { peers: [] });
+  const list = Array.isArray(legacy && legacy.peers) ? legacy.peers : [];
+  const central = [];
+  list.forEach((p) => {
+    if (!p || p.wireguardSupported === false) return;
+    const publicKey = String(p.publicKey || '').trim();
+    const routerId = String(p.routerId || '').trim();
+    const address = String(p.address || '').trim();
+    const m = /^10\.88\.0\.(\d{1,3})$/.exec(address);
+    if (!/^[A-Za-z0-9+/]{43}=$/.test(publicKey) || !/^[A-Za-z0-9_-]{8,64}$/.test(routerId) || !m || Number(m[1]) < 2 || Number(m[1]) > 254) return;
+    central.push({
+      routerId, publicKey, address,
+      routerLabel: String(p.routerLabel || '').replace(/[\r\n#]/g, ' ').trim().slice(0, 60),
+      createdAt: p.createdAt || new Date().toISOString(),
+    });
+  });
+  const scopes = {};
+  if (central.length) scopes.central = central;
+  return { updatedAt: new Date().toISOString(), scopes };
+}
+function wgSyncScope(body) {
+  const scope = String((body && body.scope) || 'central').trim();
+  if (!/^[A-Za-z0-9_-]{1,64}$/.test(scope)) throw new Error('Scope peer WireGuard tidak valid.');
+  const req = Array.isArray(body && body.peers) ? body.peers : [];
+  if (req.length > 300) throw new Error('Terlalu banyak peer WireGuard.');
+  const reg = wgReadRegistry();
+  if (!reg.scopes || typeof reg.scopes !== 'object') reg.scopes = {};
+  const prev = Array.isArray(reg.scopes[scope]) ? reg.scopes[scope] : [];
+  const byRouter = new Map(prev.map((p) => [p.routerId, p]));
+  const used = new Set();
+  Object.keys(reg.scopes).forEach((sc) => {
+    if (sc === scope) return;
+    (reg.scopes[sc] || []).forEach((p) => { if (p && p.address) used.add(p.address); });
+  });
+  const next = [];
+  const seen = new Set();
+  for (const r of req) {
+    if (!r || r.wireguardSupported === false) continue;
+    const routerId = String(r.routerId || '').trim();
+    const publicKey = String(r.publicKey || '').trim();
+    const routerLabel = String(r.routerLabel || '').replace(/[\r\n#]/g, ' ').trim().slice(0, 60);
+    if (!/^[A-Za-z0-9_-]{8,64}$/.test(routerId)) throw new Error('ID router peer WireGuard tidak valid.');
+    if (!/^[A-Za-z0-9+/]{43}=$/.test(publicKey)) throw new Error('Public key peer WireGuard tidak valid.');
+    if (seen.has(routerId)) continue;
+    seen.add(routerId);
+    const old = byRouter.get(routerId);
+    let address = old && old.address && !used.has(old.address) ? old.address : '';
+    if (!address) {
+      for (let i = 2; i <= 254; i++) {
+        const a = `10.88.0.${i}`;
+        if (!used.has(a) && !next.some((p) => p.address === a)) { address = a; break; }
+      }
+    }
+    if (!address) throw new Error('Alamat VPN sudah penuh (maksimal 253 router).');
+    used.add(address);
+    next.push({
+      routerId, publicKey, address, routerLabel,
+      createdAt: (old && old.createdAt) || new Date().toISOString(),
+    });
+  }
+  reg.scopes[scope] = next;
+  reg.updatedAt = new Date().toISOString();
+  writeJson(WG_STORE, reg);
+  const merged = [];
+  Object.keys(reg.scopes).forEach((sc) => (reg.scopes[sc] || []).forEach((p) => merged.push(p)));
+  wgWritePeers(merged);
+  return { scope, peers: next, total: merged.length };
+}
+function wgWritePeers(peers) {
+  const body = peers.map((p) => `# ${p.routerLabel || ''}\n[Peer]\nPublicKey = ${p.publicKey}\nAllowedIPs = ${p.address}/32\n`).join('\n');
+  fs.mkdirSync(WG_DIR, { recursive: true, mode: 0o700 });
+  fs.writeFileSync(WG_PEERS, body || '# belum ada peer\n', { mode: 0o600 });
+  if (!wgSvcActive()) return;
+  const dump = wgDumpRaw();
+  const wanted = new Set(peers.map((p) => p.publicKey));
+  for (const pub of dump.peers.keys()) {
+    if (!wanted.has(pub)) wgTry(['set', WG_IF, 'peer', pub, 'remove']);
+  }
+  if (peers.length) wgTry(['addconf', WG_IF, WG_PEERS]);
+}
+function wgEnsure(body) {
+  const port = portOf(body && body.port) || 51820;
+  const isolirPort = portOf(body && body.isolirPort) || 8081;
+  if (!wgBin()) throw new Error('WireGuard (wg) belum terpasang di server.');
+  let priv = wgPrivateKey();
+  if (!priv) priv = wgRun(['genkey']);
+  if (!/^[A-Za-z0-9+/]{43}=$/.test(priv)) throw new Error('Kunci privat WireGuard tidak valid.');
+  wgWriteConfig(priv, port);
+  sysTry(['daemon-reload']);
+  sysTry(['enable', `wg-quick@${WG_IF}`]);
+  if (!wgSvcActive()) sysTry(['start', `wg-quick@${WG_IF}`]);
+  // Kalau interface kehilangan PrivateKey (mis. sisa syncconf lama), mulai ulang unit.
+  const sc = wgTry(['showconf', WG_IF]);
+  if (wgSvcActive() && !/^\s*PrivateKey\s*=\s*\S+/m.test(sc)) sysTry(['restart', `wg-quick@${WG_IF}`]);
+  wgTry(['set', WG_IF, 'listen-port', String(port)]);
+  wgFirewall(port, isolirPort);
+  return wgStatus();
+}
+function wgKeygen() {
+  if (!wgBin()) throw new Error('WireGuard (wg) belum terpasang di server.');
+  const privateKey = wgRun(['genkey']);
+  const publicKey = wgRun(['pubkey'], { input: privateKey + '\n' });
+  return { privateKey, publicKey };
+}
+function wgPing(body) {
+  const address = String((body && body.address) || '').trim();
+  const m = /^10\.88\.0\.(\d{1,3})$/.exec(address);
+  if (!m || Number(m[1]) < 2 || Number(m[1]) > 254) throw new Error('Alamat peer WireGuard tidak valid.');
+  const r = spawnSync('ping', ['-c', '4', '-W', '2', address], { encoding: 'utf8', timeout: 15000 });
+  if (r.error) return null;
+  const out = String(r.stdout || '');
+  const loss = /(\d+)% packet loss/.exec(out);
+  const rtt = /rtt min\/avg\/max\/mdev = ([\d.]+)\/([\d.]+)\/([\d.]+)/.exec(out);
+  return { ok: r.status === 0, loss: loss ? Number(loss[1]) : null, min: rtt ? Number(rtt[1]) : null, avg: rtt ? Number(rtt[2]) : null, max: rtt ? Number(rtt[3]) : null };
 }
 
 function json(res, code, data) {
@@ -386,8 +627,24 @@ const server = http.createServer(async (req, res) => {
         data: {
           openvpn: { installed: ovpnInstalled(), active: svcActive('openvpn@pulse') },
           softether: softEtherStatus(),
+          wireguard: wgStatus(),
         },
       });
+    }
+    if (req.method === 'POST' && p === '/vpn/wireguard/ensure') {
+      const body = await readBody(req);
+      return json(res, 200, { ok: true, data: wgEnsure(body) });
+    }
+    if (req.method === 'POST' && p === '/vpn/wireguard/peers') {
+      const body = await readBody(req);
+      return json(res, 200, { ok: true, data: wgSyncScope(body) });
+    }
+    if (req.method === 'POST' && p === '/vpn/wireguard/keygen') {
+      return json(res, 200, { ok: true, data: wgKeygen() });
+    }
+    if (req.method === 'POST' && p === '/vpn/wireguard/ping') {
+      const body = await readBody(req);
+      return json(res, 200, { ok: true, data: wgPing(body) });
     }
     if (req.method === 'POST' && p === '/vpn/openvpn/user') {
       const body = await readBody(req);

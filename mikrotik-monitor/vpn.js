@@ -89,6 +89,14 @@ module.exports = function setup(ctx) {
     const d = await hostAgent('GET', '/vpn/status');
     return (d && d.ok && d.data) ? d.data : null;
   }
+  // Di host panel (bukan container tenant) binary/layanan WireGuard bisa diakses langsung.
+  let wgHostCache = null;
+  function wgOnHost() {
+    if (wgHostCache === null) {
+      try { wgHostCache = fs.existsSync(WG_DIR) || !!tryRun('wg', ['--version']); } catch (e) { wgHostCache = false; }
+    }
+    return wgHostCache;
+  }
 
   function config() {
     const d = rd(CFG_FILE, {});
@@ -156,7 +164,15 @@ PostDown = iptables -D FORWARD -i %i -j ACCEPT; iptables -D FORWARD -o %i -j ACC
     if (!fs.existsSync(WG_PEERS)) fs.writeFileSync(WG_PEERS, '# belum ada peer\n', { mode: 0o600 });
   }
 
-  function ensureServer() {
+  async function ensureServer() {
+    const c = config();
+    if (!wgOnHost()) {
+      // Container tenant: seluruh operasi host (kunci, wg0, firewall) lewat host agent.
+      const d = await hostAgent('POST', '/vpn/wireguard/ensure', { port: c.port, isolirPort: c.isolirPort });
+      if (!d || !d.ok) throw new Error((d && d.error) || 'Gagal menyiapkan WireGuard di server.');
+      await applyPeers();
+      return serverStatus();
+    }
     let priv = parsePrivateKey(readConf());
     if (!priv) priv = run('wg', ['genkey']);
     // Tulis ulang agar ListenPort/PostUp selalu sesuai konfigurasi Pulse.
@@ -174,7 +190,7 @@ PostDown = iptables -D FORWARD -i %i -j ACCEPT; iptables -D FORWARD -o %i -j ACC
     // sempat memilih port acak saat interface baru dibuat).
     tryRun('wg', ['set', WG_IF, 'listen-port', String(config().port)]);
     ensureFirewall();
-    applyPeers();
+    await applyPeers();
     return serverStatus();
   }
 
@@ -184,25 +200,38 @@ PostDown = iptables -D FORWARD -i %i -j ACCEPT; iptables -D FORWARD -o %i -j ACC
   }
   function savePeers(peers) { wr(PEER_FILE, { updatedAt: nowIso(), peers }); }
 
-  function applyPeers() {
+  let wgScopeCache = '';
+  function wgScope() {
+    if (wgScopeCache) return wgScopeCache;
+    if (wgOnHost()) { wgScopeCache = 'central'; return wgScopeCache; }
+    const seed = String(process.env.LICENSE_TOKEN || process.env.SESSION_SECRET || process.env.HOSTNAME || 'tenant').trim();
+    wgScopeCache = 't_' + crypto.createHash('sha256').update(seed).digest('hex').slice(0, 20);
+    return wgScopeCache;
+  }
+
+  async function applyPeers() {
     const peers = readPeers();
     // RouterOS 6 tidak punya WireGuard, jadi peer-nya hanya catatan skrip
     // (tidak didaftarkan ke interface).
     const wgPeers = peers.filter((p) => p.wireguardSupported !== false);
-    const body = wgPeers.map((p) => `# ${p.routerLabel || p.routerId || ''}\n[Peer]\nPublicKey = ${p.publicKey}\nAllowedIPs = ${p.address}/32\n`).join('\n');
-    fs.mkdirSync(WG_DIR, { recursive: true, mode: 0o700 });
-    fs.writeFileSync(WG_PEERS, body || '# belum ada peer\n', { mode: 0o600 });
-    if (!serviceActive()) return;
-    // PENTING: jangan pakai `wg syncconf` dengan file yang hanya berisi [Peer].
-    // syncconf akan menganggap PrivateKey/ListenPort yang tidak ada sebagai
-    // "dikosongkan" (port jadi acak). Jadi tambah peer dengan addconf dan
-    // cabut peer yang sudah dihapus satu per satu.
-    const current = wgDump().peers;
-    const wanted = new Set(wgPeers.map((p) => p.publicKey));
-    for (const pub of current.keys()) {
-      if (!wanted.has(pub)) tryRun('wg', ['set', WG_IF, 'peer', pub, 'remove']);
-    }
-    if (wgPeers.length) tryRun('wg', ['addconf', WG_IF, WG_PEERS]);
+    // Semua peer didaftarkan lewat host agent (registry per-scope) supaya wg0
+    // yang dipakai bersama antar tenant tidak saling menghapus peer.
+    const d = await hostAgent('POST', '/vpn/wireguard/peers', {
+      scope: wgScope(),
+      peers: wgPeers.map((p) => ({ routerId: p.routerId, publicKey: p.publicKey, routerLabel: p.routerLabel || '', wireguardSupported: true })),
+    });
+    if (!d || !d.ok) throw new Error((d && d.error) || 'Gagal menerapkan peer WireGuard di server.');
+    const assigned = (d.data && Array.isArray(d.data.peers)) ? d.data.peers : [];
+    const byId = new Map(assigned.map((p) => [p.routerId, p]));
+    let changed = false;
+    const updated = readPeers().map((p) => {
+      if (p.wireguardSupported === false) return p;
+      const a = byId.get(p.routerId);
+      if (!a || !a.address) return p;
+      if (a.address !== p.address) { changed = true; return Object.assign({}, p, { address: a.address }); }
+      return p;
+    });
+    if (changed) savePeers(updated);
   }
 
   function wgDump() {
@@ -226,7 +255,7 @@ PostDown = iptables -D FORWARD -i %i -j ACCEPT; iptables -D FORWARD -o %i -j ACC
     return { active: true, publicKey: iface[1] || '', listenPort: Number(iface[2]) || 0, peers };
   }
 
-  function serverStatus() {
+  function localServerStatus() {
     const c = config();
     const dump = wgDump();
     const pub = serverPublicKey();
@@ -241,6 +270,63 @@ PostDown = iptables -D FORWARD -i %i -j ACCEPT; iptables -D FORWARD -o %i -j ACC
       isolirPort: c.isolirPort,
       isolirUrl: `http://${c.endpoint}:${c.isolirPort}/`,
       serverPublicKey: pub || dump.publicKey || '',
+      peerCount: readPeers().filter((p) => p.wireguardSupported !== false).length,
+      configPath: WG_CONF,
+      publicAccess: true,
+    };
+  }
+
+  function normalizeAgentDump(dump) {
+    const peers = new Map();
+    if (dump && Array.isArray(dump.peers)) {
+      dump.peers.forEach((w) => {
+        if (!w || !w.publicKey) return;
+        peers.set(w.publicKey, {
+          endpoint: w.endpoint || '', allowed: w.allowed || '',
+          handshake: Number(w.handshake) || 0, rx: Number(w.rx) || 0, tx: Number(w.tx) || 0, keepalive: w.keepalive || '',
+        });
+      });
+    }
+    return {
+      active: !!(dump && dump.active),
+      publicKey: (dump && dump.publicKey) || '',
+      listenPort: Number(dump && dump.listenPort) || 0,
+      peers,
+    };
+  }
+
+  async function wgDumpAny() {
+    if (wgOnHost()) return wgDump();
+    const d = await agentVpnStatus();
+    const wg = (d && d.wireguard) || {};
+    const out = normalizeAgentDump(wg.dump);
+    if (wg.publicKey) out.publicKey = wg.publicKey;
+    return out;
+  }
+
+  async function getServerPublicKey() {
+    if (wgOnHost()) return serverPublicKey();
+    const d = await agentVpnStatus();
+    return String((d && d.wireguard && d.wireguard.publicKey) || '');
+  }
+
+  async function serverStatus() {
+    if (wgOnHost()) return localServerStatus();
+    const c = config();
+    const d = await agentVpnStatus();
+    const wg = (d && d.wireguard) || {};
+    const dump = normalizeAgentDump(wg.dump);
+    return {
+      installed: !!wg.installed,
+      active: !!wg.active,
+      interface: WG_IF,
+      address: WG_ADDR,
+      network: WG_NET,
+      endpoint: c.endpoint,
+      port: c.port,
+      isolirPort: c.isolirPort,
+      isolirUrl: `http://${c.endpoint}:${c.isolirPort}/`,
+      serverPublicKey: wg.publicKey || dump.publicKey || '',
       peerCount: readPeers().filter((p) => p.wireguardSupported !== false).length,
       configPath: WG_CONF,
       publicAccess: true,
@@ -800,21 +886,21 @@ PostDown = iptables -D FORWARD -i %i -j ACCEPT; iptables -D FORWARD -o %i -j ACC
 
   // ---------------------------------------------------------------- routes
 
-  app.get('/api/vpn/status', (req, res) => {
-    try { res.json({ ok: true, data: serverStatus(), config: config() }); }
+  app.get('/api/vpn/status', async (req, res) => {
+    try { res.json({ ok: true, data: await serverStatus(), config: config() }); }
     catch (e) { fail(res, e, 500); }
   });
 
-  app.post('/api/vpn/server', (req, res) => {
+  app.post('/api/vpn/server', async (req, res) => {
     if (!isGlobalAdmin(req)) return fail(res, 'Hanya admin semua wilayah yang bisa menyiapkan VPN server.', 403);
     try {
-      const st = ensureServer();
+      const st = await ensureServer();
       audit(req, 'Siapkan VPN server', `WireGuard ${WG_IF} ${st.endpoint}:${st.port}`);
       res.json({ ok: true, data: st, config: config() });
     } catch (e) { fail(res, e, 500); }
   });
 
-  app.put('/api/vpn/config', (req, res) => {
+  app.put('/api/vpn/config', async (req, res) => {
     if (!isGlobalAdmin(req)) return fail(res, 'Hanya admin semua wilayah yang bisa mengubah konfigurasi VPN.', 403);
     try {
       const b = req.body || {};
@@ -827,21 +913,26 @@ PostDown = iptables -D FORWARD -i %i -j ACCEPT; iptables -D FORWARD -o %i -j ACC
       if (!Number.isFinite(isolirPort) || isolirPort < 1 || isolirPort > 65535) return fail(res, 'Port halaman isolir tidak valid.');
       saveConfig({ endpoint, port, isolirPort });
       // Port WireGuard berubah -> tulis ulang konfigurasi server & terapkan.
-      const conf = readConf();
-      if (conf) {
-        const priv = parsePrivateKey(conf);
-        if (priv) writeServerConfig(priv);
-        ensureServer();
+      if (wgOnHost()) {
+        const conf = readConf();
+        if (conf) {
+          const priv = parsePrivateKey(conf);
+          if (priv) writeServerConfig(priv);
+          await ensureServer();
+        }
+      } else {
+        const d = await agentVpnStatus();
+        if (d && d.wireguard && d.wireguard.publicKey) await ensureServer();
       }
       audit(req, 'Ubah konfigurasi VPN', `${endpoint}:${port}, isolir ${isolirPort}`);
-      res.json({ ok: true, data: serverStatus(), config: config() });
+      res.json({ ok: true, data: await serverStatus(), config: config() });
     } catch (e) { fail(res, e, 500); }
   });
 
   app.get('/api/vpn/routers', async (req, res) => {
     try {
       const conf = config();
-      const dump = wgDump();
+      const dump = await wgDumpAny();
       const peers = readPeers();
       const seMap = seUsers();
       const ovpnMap = ovpnUsers();
@@ -862,7 +953,7 @@ PostDown = iptables -D FORWARD -i %i -j ACCEPT; iptables -D FORWARD -o %i -j ACC
           endpoint: `${conf.endpoint}:${conf.port}`,
         };
       });
-      res.json({ ok: true, data, server: serverStatus(), openvpnServer: await ovpnStatus(), config: conf });
+      res.json({ ok: true, data, server: await serverStatus(), openvpnServer: await ovpnStatus(), config: conf });
     } catch (e) { fail(res, e, 500); }
   });
 
@@ -870,7 +961,7 @@ PostDown = iptables -D FORWARD -i %i -j ACCEPT; iptables -D FORWARD -o %i -j ACC
     try {
       const router = visibleRouters(req, { includeDisabled: true }).find((r) => r.id === req.params.id);
       if (!canManageRouter(req, router)) return fail(res, 'Router tidak ditemukan atau di luar akses akun Anda.', 404);
-      const st = ensureServer();
+      const st = await ensureServer();
       if (!st.active) throw new Error('VPN server belum aktif. Tekan "Siapkan VPN Server" terlebih dahulu.');
       const reset = !!(req.body && req.body.reset);
       let peers = readPeers();
@@ -881,8 +972,16 @@ PostDown = iptables -D FORWARD -i %i -j ACCEPT; iptables -D FORWARD -o %i -j ACC
         peer = null;
       }
       if (!peer) {
-        const privateKey = run('wg', ['genkey']);
-        const publicKey = run('wg', ['pubkey'], { input: privateKey + '\n' });
+        let privateKey, publicKey;
+        if (wgOnHost()) {
+          privateKey = run('wg', ['genkey']);
+          publicKey = run('wg', ['pubkey'], { input: privateKey + '\n' });
+        } else {
+          const kg = await hostAgent('POST', '/vpn/wireguard/keygen', {});
+          if (!kg || !kg.ok || !kg.data || !kg.data.privateKey) throw new Error((kg && kg.error) || 'Gagal membuat kunci WireGuard di server.');
+          privateKey = String(kg.data.privateKey).trim();
+          publicKey = String(kg.data.publicKey || '').trim();
+        }
         peer = {
           routerId: router.id, routerLabel: router.label, region: router.region || '',
           address: allocateAddress(peers), privateKey, publicKey,
@@ -891,8 +990,12 @@ PostDown = iptables -D FORWARD -i %i -j ACCEPT; iptables -D FORWARD -o %i -j ACC
         peers.push(peer);
         savePeers(peers);
       }
+      // Sinkronkan peer ke host agent dulu: alamat dialokasikan global oleh
+      // registry (bisa berbeda dari perkiraan lokal bila tenant lain sudah memakai).
+      await applyPeers();
+      peer = readPeers().find((p) => p.routerId === router.id) || peer;
       const info = await routerInfo(router);
-      const serverKey = serverPublicKey();
+      const serverKey = await getServerPublicKey();
       if (!serverKey) throw new Error('Public key VPN server tidak ditemukan. Jalankan ulang "Siapkan VPN Server".');
       const built = buildScript(router, Object.assign({}, info, { serverPublicKey: serverKey }), peer);
       // Simpan info terakhir agar daftar router tidak perlu konek ulang ke router.
@@ -902,7 +1005,7 @@ PostDown = iptables -D FORWARD -i %i -j ACCEPT; iptables -D FORWARD -o %i -j ACC
         isolirProfile: built.isolirProfile, generatedAt: nowIso(),
       }) : p);
       savePeers(peers);
-      applyPeers();
+      await applyPeers();
       audit(req, 'Buat skrip VPN/Isolir', `${router.label} (${built.wireguardSupported ? 'WireGuard' : 'URL publik'})`);
       res.json({ ok: true, data: { router: { id: router.id, label: router.label, region: router.region || '' }, server: st, ...built, peer: { address: peer.address, publicKey: peer.publicKey, createdAt: peer.createdAt } } });
     } catch (e) { fail(res, e, 500); }
@@ -915,7 +1018,7 @@ PostDown = iptables -D FORWARD -i %i -j ACCEPT; iptables -D FORWARD -o %i -j ACC
       const peer = readPeers().find((p) => p.routerId === router.id);
       if (!peer) return fail(res, 'Belum ada konfigurasi VPN untuk router ini. Tekan "Buat / Perbarui VPN" dulu.', 404);
       const info = await routerInfo(router);
-      const built = buildScript(router, Object.assign({}, info, { serverPublicKey: serverPublicKey() }), peer);
+      const built = buildScript(router, Object.assign({}, info, { serverPublicKey: await getServerPublicKey() }), peer);
       res.setHeader('Content-Type', 'text/plain; charset=utf-8');
       res.setHeader('Content-Disposition', `attachment; filename="${built.filename}"`);
       res.send(built.script);
@@ -930,17 +1033,22 @@ PostDown = iptables -D FORWARD -i %i -j ACCEPT; iptables -D FORWARD -o %i -j ACC
       if (!peer) return fail(res, 'Belum ada konfigurasi VPN untuk router ini.', 404);
       if (peer.wireguardSupported === false) {
         const c = config();
-        return res.json({ ok: true, data: { ...peerStatus(peer, wgDump()), ping: null, mode: 'public-url', url: `http://${c.endpoint}:${c.isolirPort}/` } });
+        return res.json({ ok: true, data: { ...peerStatus(peer, await wgDumpAny()), ping: null, mode: 'public-url', url: `http://${c.endpoint}:${c.isolirPort}/` } });
       }
-      const dump = wgDump();
+      const dump = await wgDumpAny();
       const st = peerStatus(peer, dump);
       let ping = null;
-      const pr = spawnSync('ping', ['-c', '4', '-W', '2', peer.address], { encoding: 'utf8', timeout: 15000 });
-      if (!pr.error) {
-        const out = String(pr.stdout || '');
-        const loss = /(\d+)% packet loss/.exec(out);
-        const rtt = /rtt min\/avg\/max\/mdev = ([\d.]+)\/([\d.]+)\/([\d.]+)/.exec(out);
-        ping = { ok: pr.status === 0, loss: loss ? Number(loss[1]) : null, min: rtt ? Number(rtt[1]) : null, avg: rtt ? Number(rtt[2]) : null, max: rtt ? Number(rtt[3]) : null };
+      if (wgOnHost()) {
+        const pr = spawnSync('ping', ['-c', '4', '-W', '2', peer.address], { encoding: 'utf8', timeout: 15000 });
+        if (!pr.error) {
+          const out = String(pr.stdout || '');
+          const loss = /(\d+)% packet loss/.exec(out);
+          const rtt = /rtt min\/avg\/max\/mdev = ([\d.]+)\/([\d.]+)\/([\d.]+)/.exec(out);
+          ping = { ok: pr.status === 0, loss: loss ? Number(loss[1]) : null, min: rtt ? Number(rtt[1]) : null, avg: rtt ? Number(rtt[2]) : null, max: rtt ? Number(rtt[3]) : null };
+        }
+      } else {
+        const pr = await hostAgent('POST', '/vpn/wireguard/ping', { address: peer.address });
+        if (pr && pr.ok) ping = pr.data || null;
       }
       res.json({ ok: true, data: { ...st, ping } });
     } catch (e) { fail(res, e, 500); }
@@ -1068,32 +1176,32 @@ PostDown = iptables -D FORWARD -i %i -j ACCEPT; iptables -D FORWARD -o %i -j ACC
     } catch (e) { fail(res, e, 500); }
   });
 
-  app.delete('/api/vpn/routers/:id', (req, res) => {
+  app.delete('/api/vpn/routers/:id', async (req, res) => {
     try {
       const router = visibleRouters(req, { includeDisabled: true }).find((r) => r.id === req.params.id);
       if (!canManageRouter(req, router)) return fail(res, 'Router tidak ditemukan atau di luar akses akun Anda.', 404);
       const before = readPeers();
       const peers = before.filter((p) => p.routerId !== router.id);
       savePeers(peers);
-      applyPeers();
+      await applyPeers();
       audit(req, 'Hapus VPN router', router.label);
-      res.json({ ok: true, removed: before.length - peers.length, data: serverStatus() });
+      res.json({ ok: true, removed: before.length - peers.length, data: await serverStatus() });
     } catch (e) { fail(res, e, 500); }
   });
 
   // Dipakai server.js saat router dihapus agar peer tidak tertinggal.
-  function removeRouter(routerId) {
+  async function removeRouter(routerId) {
     try {
       let changed = false;
       const peers = readPeers();
       const next = peers.filter((p) => p.routerId !== routerId);
       if (next.length !== peers.length) {
         savePeers(next);
-        applyPeers();
+        await applyPeers();
         changed = true;
       }
-      try { seDeleteUser(routerId).catch(() => {}); changed = true; } catch (e) { /* abaikan */ }
-      try { ovpnDeleteUser(routerId).catch(() => {}); changed = true; } catch (e) { /* abaikan */ }
+      try { if (await seDeleteUser(routerId)) changed = true; } catch (e) { /* abaikan */ }
+      try { if (await ovpnDeleteUser(routerId)) changed = true; } catch (e) { /* abaikan */ }
       return changed;
     } catch (e) { return false; }
   }
