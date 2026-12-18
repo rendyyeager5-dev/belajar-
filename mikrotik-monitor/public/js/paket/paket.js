@@ -74,8 +74,10 @@
       if (d && d.logo) {
         var mark = $('#brandMark');
         mark.textContent = '';
+        mark.classList.add('has-logo');
         var img = document.createElement('img');
-        img.src = d.logo; img.alt = ''; img.style.width = '24px'; img.style.height = '24px'; img.style.objectFit = 'contain';
+        img.className = 'brand-logo';
+        img.src = d.logo; img.alt = '';
         mark.appendChild(img);
       }
     } catch (e) { /* branding opsional */ }

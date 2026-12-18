@@ -174,7 +174,7 @@
       $('#acsRegions').innerHTML = ''; $('#acsFilter').innerHTML = ''; $('#acsTableWrap').hidden = true; return;
     }
     if (!S.enabled) {
-      notice.innerHTML = `<div class="card acs-note"><p><b>ACS belum diatur.</b> Isi alamat GenieACS tiap wilayah di <b>Pengaturan › Wilayah › Edit › GenieACS</b>. ACS yang sudah diisi di data Router (ACS NBI URL) ikut terbaca otomatis dan masuk ke wilayah router tersebut.</p></div>`;
+      notice.innerHTML = `<div class="card acs-note"><p><b>ACS belum diatur.</b> Isi alamat GenieACS tiap wilayah di <b>Pengaturan › Devices › Atur</b>. ACS yang sudah diisi di data Router (ACS NBI URL) ikut terbaca otomatis dan masuk ke wilayah router tersebut.</p></div>`;
       $('#acsRegions').innerHTML = ''; $('#acsFilter').innerHTML = ''; $('#acsTableWrap').hidden = true; paintOverview(null); return;
     }
     notice.innerHTML = '';

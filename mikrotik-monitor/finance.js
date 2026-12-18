@@ -34,7 +34,7 @@ module.exports = function setup(ctx) {
   const DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
   const PERIOD_RE = /^\d{4}-(0[1-9]|1[0-2])$/;
   const money = (v) => { if (v === undefined || v === null || v === '') return NaN; let s = String(v).replace(/rp|\s/gi, ''); if (/^\d{1,3}(\.\d{3})+(,\d+)?$/.test(s)) s = s.replace(/\./g, '').replace(',', '.'); else s = s.replace(',', '.'); if (!/^\d+(\.\d+)?$/.test(s)) return NaN; return Math.round(Number(s)); };
-  const today = () => new Date().toISOString().slice(0, 10);
+  const today = () => new Date(Date.now() + 7 * 3600e3).toISOString().slice(0, 10); // WIB (sama dengan invoice/appsettings)
   const curPeriod = () => today().slice(0, 7);
   const rp = (n) => 'Rp' + (Number(n) || 0).toLocaleString('id-ID');
   const sum = (arr, k) => arr.reduce((a, x) => a + (x[k] || 0), 0);
@@ -52,8 +52,8 @@ module.exports = function setup(ctx) {
   const addMonth = (iso) => shiftMonth(iso, 1);
   const dayDiff = (a, b) => Math.round((Date.parse(a + 'T00:00:00Z') - Date.parse(b + 'T00:00:00Z')) / 86400000); // a - b (hari)
   const monthsBack = (n) => {
-    const out = []; const d = new Date(); d.setUTCDate(1);
-    for (let i = n - 1; i >= 0; i--) { const x = new Date(Date.UTC(d.getUTCFullYear(), d.getUTCMonth() - i, 1)); out.push(x.toISOString().slice(0, 7)); }
+    const out = []; const now = new Date(Date.now() + 7 * 3600e3); // bulan berjalan menurut WIB
+    for (let i = n - 1; i >= 0; i--) { const x = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth() - i, 1)); out.push(x.toISOString().slice(0, 7)); }
     return out;
   };
 
@@ -121,7 +121,22 @@ module.exports = function setup(ctx) {
     try {
       const f = path.join(dataDir, 'invoices.json'); const iv = JSON.parse(fs.readFileSync(f, 'utf8'));
       const x = (iv.items || []).find((i) => i.id === p.invoiceId);
-      if (x && x.status === 'paid') { x.status = 'pending'; delete x.paidAt; delete x.method; delete x.paymentId; delete x.paidBy; fs.writeFileSync(f, JSON.stringify(iv, null, 2)); }
+      if (x && x.status === 'paid') { x.status = 'pending'; delete x.paidAt; delete x.paidAtIso; delete x.method; delete x.paymentId; delete x.paidBy; fs.writeFileSync(f, JSON.stringify(iv, null, 2)); }
+    } catch (e) { /* invoice tidak ada: abaikan */ }
+  }
+  // Kebalikan reopenInvoice: bila refund dibatalkan dan pembayaran kembali menutup penuh tagihan, invoice kembali lunas.
+  function restoreInvoicePaid(p, d, ext) {
+    if (!p || !p.invoiceId) return;
+    try {
+      const grp = buildGroups(d.payments, ext.refunds).get(gkey(p));
+      if (!grp || grp.remaining > 0) return;
+      const f = path.join(dataDir, 'invoices.json'); const iv = JSON.parse(fs.readFileSync(f, 'utf8'));
+      const x = (iv.items || []).find((i) => i.id === p.invoiceId);
+      if (!x || x.status === 'paid') return;
+      x.status = 'paid'; x.paidAt = p.date; x.paidAtIso = p.createdAt || new Date().toISOString();
+      x.method = p.method; x.paymentId = p.id; x.paidBy = p.by;
+      if (p.newDue) x.newDue = p.newDue;
+      fs.writeFileSync(f, JSON.stringify(iv, null, 2));
     } catch (e) { /* invoice tidak ada: abaikan */ }
   }
 
@@ -383,6 +398,8 @@ ${p.newDue ? `<table>${row('Jatuh tempo berikutnya', p.newDue)}</table>` : ''}
     if (!r) return fail(res, 'Refund tidak ditemukan.', 404);
     if (isScoped(req.user) && !regionAllowed(req.user, r.region)) return fail(res, 'Di luar wilayah akun Anda.', 403);
     ext.refunds = ext.refunds.filter((x) => x.id !== r.id); saveExt(ext);
+    const d = load(); const pay = (d.payments || []).find((p) => p.id === r.paymentId);
+    restoreInvoicePaid(pay, d, ext);
     audit(req, 'Batalkan refund', `${r.username} ${rp(r.amount)}`); res.json({ ok: true });
   });
 

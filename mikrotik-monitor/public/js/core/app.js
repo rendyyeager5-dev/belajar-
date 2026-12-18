@@ -171,7 +171,7 @@ function applyRole(u) {
   // kalau tab aktif disembunyikan untuk operator, kembali ke Overview
   const active = $('.tab.active');
   if (op && active && active.hasAttribute('data-admin-only')) $('.tab[data-tab="overview"]').click();
-  if (regAdmin && active && /^(wa-api|wa-template|notif|wilayah)$/.test(active.dataset.tab || '')) $('.tab[data-tab="overview"]').click();
+  if (regAdmin && active && /^(wa-api|wa-template|notif)$/.test(active.dataset.tab || '')) $('.tab[data-tab="overview"]').click();
 }
 
 async function loadRole() {
@@ -473,7 +473,7 @@ async function openRouterModal(router) {
     const rr = await resR.json().catch(() => null);
     if (!resR.ok || !rr || rr.ok === false) regionNote = 'Daftar wilayah gagal dimuat' + (rr && (rr.message || rr.error) ? ': ' + (rr.message || rr.error) : ' (HTTP ' + resR.status + ')') + '.';
     regionNames = ((rr && rr.data) || []).map((x) => x.name);
-    if (!regionNote && !regionNames.length) regionNote = 'Belum ada wilayah yang bisa dipilih untuk akun ini. Buat wilayah di Pengaturan › Wilayah, atau minta admin memberi akses wilayah ke akun ini.';
+    if (!regionNote && !regionNames.length) regionNote = 'Belum ada wilayah yang bisa dipilih untuk akun ini. Hubungi admin untuk menambahkan wilayah atau memberi akses wilayah ke akun ini.';
   } catch (e) { regionNote = 'Daftar wilayah gagal dimuat: tidak bisa menghubungi server aplikasi.'; }
   if (r.region && !regionNames.includes(r.region)) regionNames.push(r.region);
   const scoped = window.pulseUser && (window.pulseUser.role === 'operator' || (window.pulseUser.regions || []).length > 0);

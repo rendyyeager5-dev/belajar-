@@ -303,7 +303,7 @@
       <label class="mod-lbl">Jumlah digit<input type="number" id="ivSPad" min="1" max="10" value="${s.pad}"/></label>
       <label class="mod-lbl full">Nomor berikutnya<input type="number" id="ivSNext" min="1" value="${s.next}"/><small class="mod-note">Contoh bila pindah dari billing lama yang terakhir INV-1757: isi 1758.</small></label>
       </div><div class="iv-sum">Kode berikutnya: <b id="ivSPrev"></b></div>
-      <p class="mod-note">Awalan kode, kode unik, pajak, nama/alamat/logo di kop invoice kini diatur di <a href="#" id="ivSGo"><b>Pengaturan › Pengaturan</b></a> (bisa dibuat khusus per wilayah di bagian <i>Pengaturan per Wilayah</i>).</p><p class="mod-msg" id="ivSMsg"></p>`, [
+      <p class="mod-note">Awalan kode, kode unik, pajak, nama/alamat/logo di kop invoice kini diatur di <a href="#" id="ivSGo"><b>Pengaturan › Pengaturan</b></a>.</p><p class="mod-msg" id="ivSMsg"></p>`, [
       { text: 'Batal', onClick: (c) => c.close() },
       { text: 'Simpan', primary: true, onClick: async (c) => {
         const d = await j('/api/invoices/settings', 'PUT', { pad: $('#ivSPad', c.ov).value, next: $('#ivSNext', c.ov).value });
@@ -345,7 +345,7 @@
         <label class="mod-lbl" id="ivGDueWrap" hidden>Jatuh tempo<input type="date" id="ivGDueDate" value="${todayIso()}"/></label>
         <label class="mod-lbl">Deskripsi tagihan<input type="text" id="ivGDesc" maxlength="200" autocomplete="off"/><small class="mod-note">Otomatis mengikuti perubahan periode.</small></label>
         <label class="pk-sw"><input type="checkbox" id="ivGBc" ${waReady.length ? 'checked' : 'disabled'}/><i></i>Broadcast tagihan via WhatsApp</label>
-        <small class="mod-note" id="ivGBcHint">${waReady.length ? `Gateway WhatsApp aktif untuk ${waReady.length} dari ${waTotal} wilayah; wilayah lain akan dilewati.` : 'Gateway WhatsApp belum diatur di wilayah mana pun, jadi broadcast dinonaktifkan. Atur di Pengaturan > Wilayah.'}</small>
+        <small class="mod-note" id="ivGBcHint">${waReady.length ? `Gateway WhatsApp aktif untuk ${waReady.length} dari ${waTotal} wilayah; wilayah lain akan dilewati.` : 'Gateway WhatsApp belum diatur di wilayah mana pun, jadi broadcast dinonaktifkan. Atur di Pengaturan › Devices.'}</small>
         <div class="iv-prev"><b>Preview</b><div id="ivGPrev"></div></div>
       </div>
       <div class="iv-gen-r" id="ivGRight" hidden>

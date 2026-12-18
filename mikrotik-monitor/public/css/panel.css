@@ -243,11 +243,33 @@ main{padding:20px 26px 48px !important;}
     linear-gradient(150deg,#0b1220 0%,#1e1b4b 48%,#312e81 100%) !important;
 }
 #appAuthOverlay .auth-shell{position:relative;}
-#appAuthOverlay .auth-shell::before{
-  content:"PULSE";
-  display:block;margin:0 2px 18px;color:#fff;font:800 18px var(--sans);
-  letter-spacing:.2em;
+#appAuthOverlay .auth-brand{
+  display:flex;align-items:center;gap:12px;margin:0 2px 18px;min-height:44px;
+  color:#fff;font:800 18px var(--sans);letter-spacing:.2em;
 }
+#appAuthOverlay .auth-brand .brand-name{color:#fff;font:inherit;letter-spacing:inherit;}
+#appAuthOverlay .auth-brand .brand-mark{font-size:20px;}
+#appAuthOverlay .auth-brand .brand-mark.has-logo{
+  background:#fff !important;border-radius:14px;padding:8px 14px;
+  box-shadow:0 16px 36px -18px rgba(0,0,0,.75);
+}
+#appAuthOverlay .auth-brand .brand-mark.has-logo .brand-logo{height:32px;max-width:170px;}
+
+/* logo aplikasi: tampil proporsional di semua tempat (logo mendatar maupun kotak) */
+.brand-mark.has-logo{
+  display:inline-flex !important;align-items:center;justify-content:center;
+  width:auto !important;height:auto !important;min-width:0 !important;
+  padding:0 !important;border-radius:0 !important;background:none !important;box-shadow:none !important;
+  color:inherit !important;overflow:visible !important;
+}
+.brand-mark.has-logo .brand-logo{display:block;width:auto;height:1.7em;max-width:190px;object-fit:contain;}
+.m-brand .brand-mark.has-logo{height:34px !important;}
+.m-brand .brand-mark.has-logo .brand-logo{height:34px;max-width:130px;}
+.m-brand.has-logo-parent{gap:10px !important;align-items:center !important;}
+.m-brand.has-logo-parent .m-brand-sub{display:none;}
+.m-brand.has-logo-parent .m-brand-name{letter-spacing:.08em !important;}
+#loginOverlay .brand .brand-mark.has-logo .brand-logo{height:38px;max-width:200px;}
+.topbar .brand .brand-mark.has-logo .brand-logo{height:30px;max-width:150px;}
 #appAuthOverlay .auth-head h1{color:#fff !important;font-size:23px !important;}
 #appAuthOverlay .auth-head p{color:rgba(226,232,240,.72) !important;}
 #appAuthOverlay .auth-head .brand-sub{color:#c7d2fe !important;}

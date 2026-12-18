@@ -2,7 +2,7 @@
 // supaya bisa di-install sebagai PWA. Data API MikroTik/ACS TIDAK pernah
 // di-cache karena harus selalu real-time.
 
-const CACHE_NAME = 'pulse-shell-v90';
+const CACHE_NAME = 'pulse-shell-v91';
 const SHELL_FILES = [
   '/',
   '/index.html',

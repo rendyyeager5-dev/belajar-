@@ -68,7 +68,6 @@
       { tab: 'pengaturan', label: 'Pengaturan', admin: true },
       { tab: 'notif', label: 'Notifikasi', admin: true },
       { tab: 'areas', label: 'Daerah' },
-      { tab: 'wilayah', label: 'Wilayah', admin: true },
       { tab: 'integrations', label: 'Integrasi & API', admin: true },
       { tab: 'account', label: 'Akun Saya' },
       { tab: 'log', label: 'Log', admin: true } ] },

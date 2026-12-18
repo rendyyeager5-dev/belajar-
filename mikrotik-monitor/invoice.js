@@ -403,7 +403,7 @@ module.exports = function setup(ctx) {
     if (inv.status === 'paid') return fail(res, 'Invoice sudah lunas, tidak perlu pengingat.');
     const wa = regionWa(inv.region); const to = normPhone(inv.phone);
     if (!/^628\d{7,12}$/.test(to)) return fail(res, 'Nomor WhatsApp pelanggan belum ada / tidak valid.');
-    if (!wa) return fail(res, 'WhatsApp wilayah pelanggan ini belum diatur (menu Pengaturan › Wilayah / Devices).');
+    if (!wa) return fail(res, 'WhatsApp wilayah pelanggan ini belum diatur (menu Pengaturan › Devices).');
     try { await waSendRaw({ ...wa, target: to }, message(inv, 'remind')); }
     catch (e) { return fail(res, e.message || e, 502); }
     const d = load(); const x = d.items.find((i) => i.id === inv.id); if (x) { x.remindedAt = new Date().toISOString(); save(d); }

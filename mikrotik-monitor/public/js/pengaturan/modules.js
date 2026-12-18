@@ -50,7 +50,7 @@
     const picked = new Set(($(box.dataset.sync) || { value: '' }).value.split(',').map((x) => x.trim()).filter(Boolean));
     box.innerHTML = regions.length
       ? regions.map((r) => `<label><input type="checkbox" value="${esc(r.name)}" ${picked.has(r.name) ? 'checked' : ''}/>${esc(r.name)}</label>`).join('')
-      : '<span class="mod-note">Belum ada wilayah. Buat dulu di Pengaturan › Wilayah.</span>';
+      : '<span class="mod-note">Belum ada wilayah.</span>';
   }
   // ---------- Daerah pelanggan (terpisah dari Wilayah akun/router) ----------
   let areas = [];
@@ -135,28 +135,19 @@
 
   // ====================== WILAYAH ======================
   function regionsTable() {
-    const tb = $('#wlTable');
-    tb.innerHTML = regions.length ? regions.map((r) => `<tr>
-      <td data-label="Wilayah"><b>${esc(r.name)}</b></td>
-      <td data-label="Router">${r.routers || 0}</td>
-      <td data-label="WhatsApp">${r.wa && r.wa.enabled && r.wa.apiUrl ? '<span class="mod-pill on">Aktif</span>' : '<span class="mod-pill">Belum diatur</span>'}</td>
-      <td data-label="Telegram">${r.telegram && r.telegram.enabled && r.telegram.chatId ? '<span class="mod-pill on">Aktif</span>' : '<span class="mod-pill">Belum diatur</span>'}</td>
-      <td data-label="GenieACS">${r.acs && r.acs.url ? '<span class="mod-pill on">Terhubung</span>' : '<span class="mod-pill">Belum diatur</span>'}</td>
-      <td data-label=""><div class="mod-actions"><button class="btn-mini" data-rg-edit="${esc(r.id)}">Edit</button><button class="btn-mini" data-rg-del="${esc(r.id)}">Hapus</button></div></td></tr>`).join('')
-      : '<tr><td colspan="6" class="muted">Belum ada wilayah.</td></tr>';
     const dv = $('#dvTable');
     if (dv) dv.innerHTML = regions.length ? regions.map((r) => `<tr>
       <td data-label="Wilayah"><b>${esc(r.name)}</b></td>
       <td data-label="WhatsApp">${r.wa && r.wa.apiUrl ? (r.wa.enabled ? '<span class="mod-pill on">Aktif</span>' : '<span class="mod-pill warn">Nonaktif</span>') : '<span class="mod-pill">Belum diatur</span>'}<div class="mod-note">${esc(r.wa && r.wa.target || '')}</div></td>
       <td data-label="Telegram">${r.telegram && r.telegram.chatId ? (r.telegram.enabled ? '<span class="mod-pill on">Aktif</span>' : '<span class="mod-pill warn">Nonaktif</span>') : '<span class="mod-pill">Belum diatur</span>'}<div class="mod-note">${esc(r.telegram && r.telegram.chatId || '')}</div></td>
       <td data-label=""><div class="mod-actions"><button class="btn-mini" data-rg-edit="${esc(r.id)}">Atur</button><button class="btn-mini" data-rg-test="wa" data-id="${esc(r.id)}">Tes WA</button><button class="btn-mini" data-rg-test="telegram" data-id="${esc(r.id)}">Tes Telegram</button></div></td></tr>`).join('')
-      : '<tr><td colspan="4" class="muted">Belum ada wilayah. Buat di Pengaturan › Wilayah.</td></tr>';
+      : '<tr><td colspan="4" class="muted">Belum ada wilayah.</td></tr>';
     const tgd = $('#tgDvTable');
     if (tgd) tgd.innerHTML = regions.length ? regions.map((r) => `<tr>
       <td data-label="Wilayah"><b>${esc(r.name)}</b></td>
       <td data-label="Telegram">${r.telegram && r.telegram.chatId ? (r.telegram.enabled ? '<span class="mod-pill on">Aktif</span>' : '<span class="mod-pill warn">Nonaktif</span>') : '<span class="mod-pill">Belum diatur</span>'}<div class="mod-note">${esc(r.telegram && r.telegram.chatId || '')}${r.telegram && r.telegram.hasBotToken ? ' · token tersimpan' : ''}</div></td>
       <td data-label=""><div class="mod-actions"><button class="btn-mini" data-rg-edit="${esc(r.id)}">Atur</button><button class="btn-mini" data-rg-test="telegram" data-id="${esc(r.id)}">Tes Telegram</button></div></td></tr>`).join('')
-      : '<tr><td colspan="3" class="muted">Belum ada wilayah. Buat di Pengaturan › Wilayah.</td></tr>';
+      : '<tr><td colspan="3" class="muted">Belum ada wilayah.</td></tr>';
   }
   async function refreshRegions() { await loadRegions(); regionsTable(); }
 
@@ -229,22 +220,6 @@
     if (closeAfter) c.close();
   }
 
-  function wilayahPanel() {
-    addTab('wilayah', 'Wilayah', true, `
-      ${head('Wilayah', 'Wilayah dipilih dari daftar ini (router, akun, pelanggan)')}
-      <div class="mod-card"><div class="mod-toolbar">
-        <input type="text" id="wlNew" placeholder="Nama wilayah baru, mis. Tanggerang-CDS" style="flex:1;min-width:200px;padding:10px 12px;border:1px solid #cbd5e1;border-radius:8px;font:14px var(--sans)"/>
-        <button class="btn-login" id="wlAdd" style="flex:0 0 auto;width:auto;padding:10px 18px">Tambah Wilayah</button></div>
-        <p class="mod-msg" id="wlMsg"></p></div>
-      <div class="table-wrap"><table class="table-stack"><thead><tr><th>Wilayah</th><th>Router</th><th>WhatsApp</th><th>Telegram</th><th>GenieACS</th><th>Aksi</th></tr></thead><tbody id="wlTable"></tbody></table></div>
-      <p class="mod-note">Tiap wilayah punya gateway WhatsApp dan bot Telegram sendiri. Klik <b>Edit</b> untuk mengatur. Mengganti nama wilayah otomatis ikut memperbarui router dan akun yang memakainya.</p>`, refreshRegions);
-    $('#wlAdd').onclick = async () => {
-      const n = $('#wlNew').value.trim();
-      const d = await j('/api/regions', 'POST', { name: n });
-      msg($('#wlMsg'), !!d.ok, d.ok ? 'Wilayah ditambahkan. Klik Edit untuk mengatur WhatsApp/Telegram.' : d.error);
-      if (d.ok) { $('#wlNew').value = ''; refreshRegions(); }
-    };
-  }
   document.addEventListener('click', async (e) => {
     const ed = e.target.closest('[data-rg-edit]');
     if (ed) { const r = regions.find((x) => x.id === ed.dataset.rgEdit); if (r) openRegionModal(r); return; }
@@ -1556,7 +1531,7 @@
     addCustomerPanel(); areaPanel(); anomaliPanel(); paketPanel();
     broadcastPanel({ p: 'bc', tab: 'wa-broadcast', channel: 'wa' }); templatePanel(); externalApiPanel(); devicesPanel();
     broadcastPanel({ p: 'tb', tab: 'tg-broadcast', channel: 'telegram' }); tgDevicesPanel();
-    wilayahPanel(); logPanel(); pppoeCards();
+    logPanel(); pppoeCards();
     patchRouterForm(); patchAccountForm();
     $$('.mod-region-checks').forEach(fillChecks);
     // sinkronkan role (tab admin-only disembunyikan CSS lewat body.role-operator)

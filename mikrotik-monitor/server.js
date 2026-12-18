@@ -351,13 +351,28 @@ async function connectWithCreds(creds) {
 // tanpa ini, tiap request membuka koneksi API sendiri-sendiri (boros, bisa ditolak router, lalu error).
 const connecting = new Map();
 
+// Kredensial terbaru dari routers.json (bukan salinan lama di sesi), supaya perubahan
+// user/password router langsung terpakai saat koneksi disambung ulang.
+function currentCreds(req) {
+  const id = req.session.activeRouterId;
+  if (id) {
+    const r = loadRouters().find((x) => x.id === id);
+    if (r) {
+      const creds = { host: r.host, user: r.user, password: r.password || '', port: r.port, ssl: !!r.ssl };
+      req.session.mikrotik = creds;
+      return creds;
+    }
+  }
+  return req.session.mikrotik || null;
+}
+
 async function getConnection(req) {
   const sid = req.sessionID;
   const existing = connections.get(sid);
   if (existing && existing.connected) return existing;
   if (connecting.has(sid)) return connecting.get(sid);
 
-  const creds = req.session.mikrotik;
+  const creds = currentCreds(req);
   if (!creds) {
     const err = new Error('not_authenticated');
     err.code = 'NOT_AUTH';
@@ -377,6 +392,17 @@ async function getConnection(req) {
 }
 
 const isConnDrop = (e) => /closed|ECONNRESET|EPIPE|not connected|socket|SOCKTMOUT|timeout/i.test(String((e && (e.code || e.errno)) || '') + ' ' + String((e && e.message) || ''));
+// RouterOS membalas "not enough permissions" bila izin sesi API belum mencakup perintah
+// (mis. user router baru saja diubah ke grup full saat sesi lama masih terbuka).
+const isPermErr = (e) => /not enough permissions|permission denied/i.test(String((e && (e.code || e.errno)) || '') + ' ' + String((e && e.message) || ''));
+
+// Buang koneksi sesi lalu sambung ulang dengan kredensial terbaru.
+async function reconnect(req, old) {
+  const sid = req.sessionID;
+  if (!old || connections.get(sid) === old) connections.delete(sid);
+  if (old) safeClose(old);
+  return getConnection(req);
+}
 
 // Batas waktu per perintah ke router. Tanpa ini, router yang lambat/macet membuat request menggantung
 // selamanya (halaman "Memuat pelanggan..." tidak pernah selesai). Bisa diubah lewat MIKROTIK_CMD_TIMEOUT (detik).
@@ -411,8 +437,9 @@ async function api(req, command, params = [], timeoutMs) {
       if (connections.get(req.sessionID) === c) connections.delete(req.sessionID);
       throw e;
     }
-    // koneksi lama ke router mati (idle/putus): buang lalu coba sekali lagi dengan koneksi baru
-    if (!isConnDrop(e) || (e && e.code === 'NOT_AUTH')) throw e;
+    // koneksi lama ke router mati (idle/putus) atau izin sesi API belum terbarui
+    // (mis. user router baru diubah ke full): buang lalu coba sekali lagi dengan koneksi baru
+    if ((!isConnDrop(e) && !isPermErr(e)) || (e && e.code === 'NOT_AUTH')) throw e;
     if (connections.get(req.sessionID) === c) connections.delete(req.sessionID);
     safeClose(c);
     const c2 = await getConnection(req);
@@ -1381,10 +1408,22 @@ app.get('/api/ppp/active/ping', requireAuth, async (req, res) => {
     }
 
     const count = Math.min(Math.max(parseInt(req.query.count, 10) || 3, 1), 10);
-    const conn = await getConnection(req);
+    let conn = await getConnection(req);
+    let refreshP = null;
+    const refreshConn = () => {
+      if (!refreshP) refreshP = reconnect(req, conn).then((c2) => { conn = c2; return c2; });
+      return refreshP;
+    };
     const results = await mapWithConcurrency(clients, 15, async (c) => {
+      const run = () => conn.write('/ping', [`=address=${c.address}`, `=count=${count}`]);
       try {
-        const rows = await conn.write('/ping', [`=address=${c.address}`, `=count=${count}`]);
+        let rows;
+        try { rows = await run(); }
+        catch (e) {
+          if (!isPermErr(e)) throw e;
+          await refreshConn();
+          rows = await run();
+        }
         const last = rows[rows.length - 1] || {};
         const loss = parseFloat(last['packet-loss'] ?? '0') || 0;
         return { id: c.id, name: c.name, address: c.address, loss };
@@ -1638,7 +1677,22 @@ app.post('/api/ppp/customers/:username/ping', requireAuth, async (req, res) => {
     if (!net.isIP(address)) {
       return res.status(400).json({ ok: false, error: ses ? 'Sesi aktif tidak punya alamat IP.' : 'Pelanggan sedang offline dan tidak punya IP statik. Ping hanya bisa saat online.' });
     }
-    const rows = await rosWrite(conn, '/ping', [`=address=${address}`, `=count=${count}`], 25000);
+    const rows = await (async () => {
+      try {
+        return await rosWrite(conn, '/ping', [`=address=${address}`, `=count=${count}`], 25000);
+      } catch (e) {
+        if (!isPermErr(e)) throw e;
+        // Sesi API lama bisa masih memakai izin sebelum user router diubah ke full.
+        // Sambung ulang dengan kredensial terbaru lalu ulangi ping sekali.
+        if (temp) {
+          safeClose(conn);
+          conn = await connectWithCreds({ host: router.host, user: router.user, password: router.password || '', port: router.port, ssl: !!router.ssl });
+        } else {
+          conn = await reconnect(req, conn);
+        }
+        return rosWrite(conn, '/ping', [`=address=${address}`, `=count=${count}`], 25000);
+      }
+    })();
     const last = (rows && rows[rows.length - 1]) || {};
     const replies = (rows || []).filter((r) => String(r.status || '').toLowerCase() === 'echo reply');
     const sent = Number(last.sent) || count;
@@ -1680,7 +1734,7 @@ app.post('/api/ppp/customers/:username/ping', requireAuth, async (req, res) => {
     if (/timeout|ETIMEDOUT/i.test(raw)) friendly = 'Router tidak merespons (timeout).';
     else if (/ECONNREFUSED/i.test(raw)) friendly = 'Koneksi API router ditolak.';
     else if (/cannot log in|invalid user/i.test(raw)) friendly = 'Login ke router ditolak.';
-    else if (/not enough permissions|permission denied/i.test(raw)) friendly = 'Akun API router tidak punya izin "test" untuk ping. Tambahkan policy test pada user API router, lalu coba lagi.';
+    else if (isPermErr(raw)) friendly = `Router menolak perintah ping untuk user API "${router.user}". Pastikan user API bergrup full / punya policy "test", lalu coba lagi. (${raw})`;
     res.status(500).json({ ok: false, error: friendly });
   } finally {
     if (temp && conn) safeClose(conn);

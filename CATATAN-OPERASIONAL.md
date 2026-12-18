@@ -557,3 +557,41 @@ Data tidak hilang. Biasanya penyebabnya adalah **akun yang dipakai saat login**:
   buat akun SSTP ? user hub dibuat ? hapus ? user hub hilang. "Perbarui OpenVPN"
   JATIPANCUR tetap memakai username/password yang sama (users.txt tidak berubah).
 - Backup: `20261217-022955-vpn-agent`.
+
+## 18 Des 2026 - Hapus UI Wilayah, logo proporsional, perbaikan Tes Ping
+
+- **UI wilayah dihapus**: menu mobile `Wilayah`, tab `wilayah` di Pengaturan, dan
+  seksi "Pengaturan per Wilayah" (`#asRegWrap`, `initRegionSection`, `renderRegion`,
+  `wilayahPanel`) dihapus dari UI. Backend wilayah tetap dipakai untuk pelanggan,
+  router, akun, harga, dan Devices WhatsApp/Telegram. Tab **Devices** kini
+  menampilkan tabel gateway per wilayah (`#dvTable`).
+- **Logo proporsional**: `applyBrand()` di `appsettings.js` menambahkan class
+  `has-logo` pada `.brand-mark` dan `has-logo-parent` pada induknya; logo
+  memakai `<img class="brand-logo">` tanpa kotak latar ungu. Ukuran disesuaikan
+  lewat `panel.css` (login, drawer, topbar) dan `paket.css` (halaman paket):
+  tinggi 34px di drawer, 32px di plat putih login, lebar otomatis proporsional
+  (`object-fit: contain`). Ditambah blok `#appAuthBrand` di login overlay.
+  Cache-bust aset: `panel.css?v=7`, `app.js?v=27`, `mobile.js?v=20`,
+  `modules.js?v=26`, `appsettings.js?v=4`, `invoice.js?v=20`, `acs.js?v=3`,
+  `paket.css`/`paket.js` naik, service worker `pulse-shell-v91`.
+- **Tes Ping / izin RouterOS**: `server.js` kini menyimpan `currentCreds(req)`
+  yang membaca kredensial router terbaru dari `routers.json` (bukan salinan lama
+  sesi). `getConnection` palsu/kedaluwarsa dibuang lewat `reconnect()` saat
+  error izin (`not enough permissions|permission denied`) atau koneksi putus,
+  lalu perintah diulang sekali dengan koneksi baru. Berlaku di endpoint
+  `POST /api/ppp/customers/:username/ping` dan `GET /api/ppp/active/ping`.
+  Pesan error izin hanya muncul bila percobaan ulang tetap gagal. Diuji:
+  `062ipadah@aznet` dan `111ekoksmb@aznet` di SIGNALL-AZNET sukses loss 0%.
+- **Finance**: `today()`/`monthsBack()` memakai WIB (`+7*3600e3`), dan
+  `DELETE /api/finance/refunds/:id` memulihkan status invoice lewat
+  `restoreInvoicePaid` (sudah ter-deploy).
+- **sync-tenants.sh**: dideploy ulang. Sekarang memakai `docker cp` per file
+  (61 file) dengan `chmod 644` file sumber lebih dulu, karena `docker cp`
+  menjadikan file milik root; tanpa mode 644 container gagal start
+  (`EACCES /app/license.js`). Pelajaran operasional: setelah sync selalu cek
+  container `Up` dan endpoint `/api/app-branding` sebelum lanjut.
+- Backup sebelum deploy: `/opt/pulse-backups/20261218-052001-ui-logo-ping`.
+- Verifikasi: 8 container tenant sehat (4201-4215 `/`, `/paket`,
+  `/api/app-branding` = 200); login/drawer/paket JATIPANCUR menampilkan logo
+  SIGNALL proporsional; menu/tab/seksi Wilayah tidak ada; tab Devices jalan;
+  tenant lain tetap logo default kosong; API ping rendy sukses.
