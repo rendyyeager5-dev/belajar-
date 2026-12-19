@@ -345,7 +345,7 @@ module.exports = function setup(ctx) {
     return { d, inv };
   }
 
-  app.post('/api/invoices/:id/pay', requireAuth, (req, res) => {
+  app.post('/api/invoices/:id/pay', requireAuth, async (req, res) => {
     const f = find(req, res); if (!f) return; const { d, inv } = f;
     if (inv.status === 'paid') return fail(res, 'Invoice ini sudah lunas.');
     const b = req.body || {};
@@ -374,7 +374,13 @@ module.exports = function setup(ctx) {
     inv.status = 'paid'; inv.paidAt = date; inv.method = method; inv.paymentId = p.id; inv.paidBy = p.by; inv.note = String(b.note || '').trim().slice(0, 200);
     save(d);
     audit(req, 'Bayar invoice', `${inv.code} ${inv.username} ${rp(inv.total)}`);
-    res.json({ ok: true, data: inv, newDue: p.newDue || '' });
+    // Setelah lunas: auto un-isolir + kuitansi WA otomatis (bila diaktifkan di kebijakan wilayah).
+    let settled = null;
+    if (hooks && typeof hooks.postPaymentSettled === 'function') {
+      try { settled = await hooks.postPaymentSettled({ invoice: inv, payment: p, username: inv.username, region: inv.region, req }); }
+      catch (e) { settled = { error: (e && e.message) || String(e) }; }
+    }
+    res.json({ ok: true, data: inv, newDue: p.newDue || '', settled });
   });
 
   app.post('/api/invoices/:id/debt', requireAuth, (req, res) => {

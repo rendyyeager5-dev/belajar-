@@ -216,7 +216,7 @@ app.get('/sso/owner', (req, res) => {
 const PUBLIC_AUTH_PATHS = new Set(['/api/auth/session', '/api/auth/login', '/api/auth/setup', '/api/auth/logout', '/api/app-branding', '/api/public/status', '/api/public/ext/summary', '/api/public/packages', '/api/public/psb', '/api/public/psb/check']);
 app.use((req, res, next) => {
   if (!req.path.startsWith('/api/')) return next();
-  if (PUBLIC_AUTH_PATHS.has(req.path)) return next();
+  if (PUBLIC_AUTH_PATHS.has(req.path) || req.path.startsWith('/api/payments/callback/')) return next();
   if (!req.session.user) return res.status(401).json({ ok: false, error: 'not_logged_in' });
   // Selalu baca peran terbaru dari data/users.json (bukan snapshot sesi) supaya perubahan role/wilayah langsung berlaku
   const fresh = loadUsers().find((u) => u.id === req.session.user.id);
@@ -3486,9 +3486,16 @@ require('./reminder')({
   },
 });
 
+// Billing lanjutan: auto un-isolir + kuitansi WA setelah lunas, payment gateway online,
+// bukti transfer portal, dan rekonsiliasi mutasi bank. Dimuat setelah finance.js & catalog.js.
+require('./billing')({
+  hooks, app, requireAuth, regionAllowed, dataDir: DATA_DIR, audit: (...a) => audit(...a),
+  loadRouters, connectWithCreds, safeClose, rosWrite,
+});
+
 // Versi endpoint, supaya frontend bisa mendeteksi server lama (yang belum punya /api/ppp/customers)
 app.get('/api/version', (req, res) => {
-  res.json({ ok: true, features: ['customers', 'multi-router', 'roles', 'regions', 'broadcast', 'profiles', 'pools', 'customer-edit', 'app-settings', 'region-settings', 'catalog', 'finance-v2', 'reminders', 'olt'] });
+  res.json({ ok: true, features: ['customers', 'multi-router', 'roles', 'regions', 'broadcast', 'profiles', 'pools', 'customer-edit', 'app-settings', 'region-settings', 'catalog', 'finance-v2', 'reminders', 'olt', 'billing', 'payment-gateway', 'reconciliation'] });
 });
 
 // Semua /api/* yang tidak dikenal -> 404 berbentuk JSON dengan pesan jelas (bukan halaman HTML)

@@ -45,6 +45,7 @@ module.exports = function setup(ctx) {
     policy: {
       autoInvoice: false, autoInvoiceDays: 3, autoInvoiceWa: false,
       autoIsolir: false, isolirDays: 0,
+      autoUnisolir: true, autoReceiptWa: true,
       prorata: true, changePackage: true, uniqueCode: false, requirePG: false, allowDebt: true,
       requirePrepaid: false, customerUpdate: true, ticketAllTech: true, requireInventory: false,
     },
@@ -93,7 +94,7 @@ module.exports = function setup(ctx) {
     if (!Number.isFinite(n) || n < 0 || n > 100) throw new Error(`${label} harus 0–100.`);
     return Math.round(n * 100) / 100;
   };
-  const BOOLS = ['autoInvoice', 'autoInvoiceWa', 'autoIsolir', 'prorata', 'changePackage', 'uniqueCode', 'requirePG', 'allowDebt', 'requirePrepaid', 'customerUpdate', 'ticketAllTech', 'requireInventory'];
+  const BOOLS = ['autoInvoice', 'autoInvoiceWa', 'autoIsolir', 'autoUnisolir', 'autoReceiptWa', 'prorata', 'changePackage', 'uniqueCode', 'requirePG', 'allowDebt', 'requirePrepaid', 'customerUpdate', 'ticketAllTech', 'requireInventory'];
 
   function fillCompany(o, c, withPrefix) {
     if (c.name !== undefined) o.name = str(c.name, 80);

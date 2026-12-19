@@ -96,6 +96,10 @@
       extra: (p) => `<label class="as-sub">Hari setelah jatuh tempo<input type="number" min="0" max="15" id="as_isolirDays" value="${p.isolirDays}"/></label>
         <small class="mod-note">Min: 0 hari, Max: 15 hari. 0 = diisolir mulai sehari setelah tanggal jatuh tempo.</small>
         <div class="as-run"><button type="button" class="btn-collapse" data-run="isolir-dry">Simulasi</button><small class="mod-note" data-jobst="isolir"></small></div>` },
+    { k: 'autoUnisolir', t: 'Auto Un-isolir', d: 'Aktif kembali setelah lunas', c: 'green', live: true,
+      h: 'Setelah tagihan pelanggan lunas dan tidak ada tagihan lain yang belum dibayar, profil PPPoE dikembalikan dari profil isolir ke profil paket asal dan sesi lama diputus otomatis.' },
+    { k: 'autoReceiptWa', t: 'Kuitansi WA Otomatis', d: 'Kirim bukti bayar via WhatsApp', c: 'blue', live: true,
+      h: 'Setelah pembayaran dicatat lunas (manual, bukti transfer portal, payment gateway, atau rekonsiliasi bank), kuitansi dikirim otomatis ke WhatsApp pelanggan.' },
     { k: 'prorata', t: 'Prorata', d: 'Perhitungan proporsional', c: 'green', live: true, h: 'Jika dimatikan, opsi Prorata di form Tambah Pelanggan dikunci dan server menolak tagihan prorata.' },
     { k: 'changePackage', t: 'Ubah Paket', d: 'Akses pelanggan', c: 'purple', live: false, h: 'Izinkan pelanggan mengganti paket sendiri. Tersimpan, berlaku saat portal pelanggan tersedia.' },
     { k: 'uniqueCode', t: 'Kode Unik', d: 'Auto generate', c: 'orange', live: true, h: 'Menambahkan kode unik 1–999 ke total setiap invoice baru supaya mudah dicocokkan saat transfer.' },

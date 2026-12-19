@@ -226,6 +226,18 @@ ${p.newDue ? `<table>${row('Jatuh tempo berikutnya', p.newDue)}</table>` : ''}
     }
   }
 
+  // Hook dipakai modul billing (gateway / bukti transfer / rekonsiliasi / bayar invoice)
+  // supaya kuitansi WA otomatis bisa dikirim tanpa sesi browser admin.
+  if (hooks) hooks.sendReceiptByPayment = async (paymentId, phoneIn) => {
+    try {
+      const d = load();
+      const p = (d.payments || []).find((x) => x.id === paymentId);
+      if (!p) return { sent: false, error: 'Pembayaran tidak ditemukan untuk kuitansi.' };
+      const sysReq = { user: { username: 'sistem', role: 'admin', regions: [] }, session: {} };
+      return await sendReceipt(sysReq, p, phoneIn || p.phone || '');
+    } catch (e) { return { sent: false, error: (e && e.message) || String(e) }; }
+  };
+
   // ---------- Ringkasan keuangan periode ----------
   app.get('/api/finance', requireAuth, (req, res) => {
     const period = PERIOD_RE.test(req.query.period || '') ? req.query.period : curPeriod();

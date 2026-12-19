@@ -1,8 +1,46 @@
 // Kalau sesi login aplikasi hilang (mis. server di-restart), langsung kembali ke layar login
 (function () {
   const origFetch = window.fetch.bind(window);
+  let pending = 0, showTimer = null, hideTimer = null;
+  const bar = () => document.getElementById('pulseLoadBar');
+  function loadStart() {
+    pending++;
+    if (showTimer) return;
+    if (pending === 1) {
+      clearTimeout(hideTimer);
+      // Beri jeda singkat supaya request super cepat tidak berkedip
+      showTimer = setTimeout(() => {
+        showTimer = null;
+        if (pending > 0) {
+          const el = bar();
+          if (el) { el.classList.add('on'); el.dataset.since = String(Date.now()); }
+        }
+      }, 120);
+    }
+  }
+  function loadEnd() {
+    pending = Math.max(0, pending - 1);
+    if (pending > 0) return;
+    if (showTimer) { clearTimeout(showTimer); showTimer = null; }
+    const el = bar();
+    if (!el || !el.classList.contains('on')) return;
+    const since = Number(el.dataset.since || 0);
+    const wait = Math.max(0, 380 - (Date.now() - since));
+    clearTimeout(hideTimer);
+    hideTimer = setTimeout(() => {
+      if (pending === 0 && el) { el.classList.remove('on'); delete el.dataset.since; }
+    }, wait);
+  }
+  window.PulseLoading = { start: loadStart, end: loadEnd, pending: () => pending };
   window.fetch = async function (input, init) {
-    const res = await origFetch(input, init);
+    loadStart();
+    let res;
+    try {
+      res = await origFetch(input, init);
+    } catch (e) {
+      loadEnd();
+      throw e;
+    }
     try {
       const url = typeof input === 'string' ? input : (input && input.url) || '';
       if (res.status === 401 && url.indexOf('/api/') !== -1 && url.indexOf('/api/auth/') === -1) {
@@ -16,6 +54,7 @@
         }
       }
     } catch (e) { /* abaikan */ }
+    loadEnd();
     return res;
   };
 })();

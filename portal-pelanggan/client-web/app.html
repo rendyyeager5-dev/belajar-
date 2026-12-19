@@ -5,22 +5,46 @@
 <style>
 :root{
   --ink:#0f172a;--mut:#64748b;--line:#e7e9f0;--soft:#f7f8fc;--card:#fff;
-  --brand:#4f46e5;--brand-2:#4338ca;--ok:#16a34a;--ok-soft:#ecfdf3;--warn:#b45309;--warn-soft:#fffbeb;
+  --brand:#4f46e5;--brand-2:#4338ca;--brand-3:#312e81;--ok:#16a34a;--ok-soft:#ecfdf3;--warn:#b45309;--warn-soft:#fffbeb;
   --bad:#dc2626;--bad-soft:#fef2f2;--radius:16px;
 }
 *{box-sizing:border-box;margin:0}
-html{-webkit-text-size-adjust:100%}
+html{-webkit-text-size-adjust:100%;scroll-behavior:smooth}
 body{
   font:15px/1.55 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;color:var(--ink);
   background:var(--soft);min-height:100dvh;-webkit-font-smoothing:antialiased;
 }
 a{color:var(--brand);text-decoration:none}
-button{font:inherit}
-.wrap{width:100%;max-width:860px;margin:0 auto;padding:0 16px}
+button,input,select,textarea{font:inherit}
+img{max-width:100%}
+[hidden]{display:none!important}
+.wrap{width:100%;max-width:920px;margin:0 auto;padding:0 16px}
+
+/* ---------- loading global ---------- */
+#loadbar{position:fixed;left:0;top:0;height:3px;width:100%;z-index:200;opacity:0;pointer-events:none;transition:opacity .18s;overflow:hidden;background:rgba(99,102,241,.08)}
+#loadbar.on{opacity:1}
+#loadbar::after{content:"";position:absolute;top:0;bottom:0;width:42%;border-radius:999px;background:linear-gradient(90deg,transparent,#6366f1,#a855f7,#22d3ee,transparent);animation:lbSlide 1.05s cubic-bezier(.4,0,.2,1) infinite}
+@keyframes lbSlide{0%{left:-45%}100%{left:105%}}
+.veil{position:fixed;inset:0;z-index:160;display:none;align-items:center;justify-content:center;padding:22px;background:rgba(15,23,42,.42);-webkit-backdrop-filter:blur(3px);backdrop-filter:blur(3px)}
+.veil.on{display:flex;animation:fadeIn .18s ease both}
+.veil-box{display:flex;flex-direction:column;align-items:center;gap:14px;min-width:200px;max-width:300px;padding:22px 24px 20px;background:#fff;border-radius:18px;box-shadow:0 28px 70px -22px rgba(15,23,42,.55);text-align:center}
+.veil-box p{font-size:13px;color:#475569;line-height:1.45}
+.orbit{position:relative;width:52px;height:52px}
+.orbit i{position:absolute;inset:0;border-radius:50%;border:3px solid transparent;border-top-color:#4f46e5;animation:spin .82s linear infinite}
+.orbit i:nth-child(2){inset:7px;border-top-color:#a855f7;animation-duration:.66s;animation-direction:reverse}
+.orbit i:nth-child(3){inset:14px;border-top-color:#22d3ee;animation-duration:.98s}
+.orbit b{position:absolute;inset:21px;border-radius:50%;background:#4f46e5;box-shadow:0 0 0 4px rgba(79,70,229,.16);animation:pulseDot 1.2s ease-in-out infinite}
+@keyframes spin{to{transform:rotate(360deg)}}
+@keyframes pulseDot{0%,100%{transform:scale(.86);opacity:.75}50%{transform:scale(1.12);opacity:1}}
+@keyframes fadeIn{from{opacity:0}to{opacity:1}}
+@keyframes up{from{opacity:0;transform:translateY(10px)}to{opacity:1;transform:none}}
+@keyframes sh{0%{background-position:100% 50%}100%{background-position:0 50%}}
+@keyframes heroShift{0%{background-position:0% 50%}100%{background-position:100% 50%}}
+@keyframes softPulse{0%,100%{box-shadow:0 0 0 0 rgba(79,70,229,.25)}50%{box-shadow:0 0 0 7px rgba(79,70,229,0)}}
 
 /* ---------- header ---------- */
 .top{
-  position:sticky;top:0;z-index:20;background:rgba(255,255,255,.88);
+  position:sticky;top:0;z-index:30;background:rgba(255,255,255,.88);
   -webkit-backdrop-filter:blur(10px);backdrop-filter:blur(10px);border-bottom:1px solid var(--line);
 }
 .top .wrap{display:flex;align-items:center;justify-content:space-between;gap:12px;height:60px}
@@ -34,25 +58,39 @@ button{font:inherit}
 .brand small{display:block;font-size:11.5px;color:var(--mut);line-height:1.2}
 .acts{display:flex;align-items:center;gap:6px;flex:0 0 auto}
 .icon-btn{
-  width:38px;height:38px;display:grid;place-items:center;border:1px solid var(--line);border-radius:10px;
-  background:#fff;color:#475569;cursor:pointer;transition:background .15s,color .15s;
+  width:38px;height:38px;display:grid;place-items:center;border:1px solid var(--line);border-radius:10px;flex:0 0 auto;
+  background:#fff;color:#475569;cursor:pointer;transition:background .15s,color .15s,transform .15s;
 }
 .icon-btn:hover{background:#f8fafc;color:var(--ink)}
+.icon-btn:active{transform:scale(.94)}
 .icon-btn svg{width:17px;height:17px}
 .icon-btn.spinning svg{animation:spin .8s linear infinite}
-@keyframes spin{to{transform:rotate(360deg)}}
+
+/* ---------- navigasi tab ---------- */
+.tabs{display:flex;gap:6px;margin:14px 0 0;padding:4px;background:#fff;border:1px solid var(--line);border-radius:14px;box-shadow:0 1px 2px rgba(15,23,42,.03);overflow-x:auto}
+.tabs button{flex:1;min-width:92px;display:inline-flex;align-items:center;justify-content:center;gap:7px;height:38px;border:0;border-radius:10px;background:transparent;color:#64748b;font-size:13px;font-weight:650;cursor:pointer;transition:background .18s,color .18s,box-shadow .18s}
+.tabs button svg{width:15px;height:15px}
+.tabs button.on{color:#fff;background:linear-gradient(135deg,var(--brand),var(--brand-2));box-shadow:0 8px 18px -12px rgba(79,70,229,.95)}
+.tabs button:active{transform:scale(.98)}
+.bnav{display:none}
 
 /* ---------- layout ---------- */
 main{padding:18px 0 84px}
+.view{animation:up .34s cubic-bezier(.22,1,.36,1) both}
+.view>.card,.view>.hero,.view>.grid{animation:up .42s cubic-bezier(.22,1,.36,1) both}
+.view>.card:nth-child(2),.view>.grid:nth-child(2){animation-delay:.04s}
+.view>.card:nth-child(3){animation-delay:.08s}
+.view>.card:nth-child(4){animation-delay:.12s}
 .grid{display:grid;grid-template-columns:1fr;gap:14px}
-@media (min-width:720px){ .grid.two{grid-template-columns:1.15fr .85fr;align-items:start} }
+@media (min-width:740px){ .grid.two{grid-template-columns:1.12fr .88fr;align-items:start} }
 .card{
   background:var(--card);border:1px solid var(--line);border-radius:var(--radius);
   padding:18px;box-shadow:0 1px 2px rgba(15,23,42,.03);
 }
-.card + .card{margin-top:14px}
-.card h2{
-  display:flex;align-items:center;gap:8px;font-size:12px;font-weight:700;letter-spacing:.04em;
+.card+.card,.view>.card+.card{margin-top:14px}
+.grid>.card+.card{margin-top:0}
+.card h2,.card h3.sec{
+  display:flex;align-items:center;gap:8px;font-size:12px;font-weight:750;letter-spacing:.045em;
   text-transform:uppercase;color:#7c8496;margin-bottom:14px;
 }
 .card h2 svg{width:15px;height:15px;color:#94a3b8}
@@ -60,29 +98,21 @@ main{padding:18px 0 84px}
 /* ---------- hero ---------- */
 .hero{
   position:relative;overflow:hidden;border:0;color:#fff;border-radius:20px;padding:22px;
-  background:linear-gradient(135deg,#312e81 0%,#4338ca 55%,#4f46e5 100%);
+  background:linear-gradient(125deg,#312e81 0%,#4338ca 42%,#4f46e5 72%,#6366f1 100%);
+  background-size:180% 180%;animation:up .42s cubic-bezier(.22,1,.36,1) both,heroShift 12s ease-in-out infinite alternate;
   box-shadow:0 20px 40px -22px rgba(49,46,129,.75);
 }
-.hero::after{
-  content:"";position:absolute;width:280px;height:280px;border-radius:50%;right:-110px;top:-140px;
-  background:rgba(255,255,255,.13);
-}
-.hero .hi{font-size:12.5px;color:rgba(255,255,255,.75);letter-spacing:.02em}
+.hero::after{content:"";position:absolute;width:280px;height:280px;border-radius:50%;right:-110px;top:-140px;background:rgba(255,255,255,.13)}
+.hero::before{content:"";position:absolute;width:170px;height:170px;border-radius:50%;left:-80px;bottom:-120px;background:rgba(255,255,255,.07)}
+.hero .hi{font-size:12.5px;color:rgba(255,255,255,.75);letter-spacing:.02em;position:relative}
 .hero h1{font-size:23px;letter-spacing:-.02em;margin:2px 0 1px;line-height:1.25;position:relative}
 .hero .sub{font-size:12.5px;color:rgba(255,255,255,.72);position:relative}
 .chips{display:flex;flex-wrap:wrap;gap:7px;margin-top:14px;position:relative}
-.chip{
-  display:inline-flex;align-items:center;gap:6px;font-size:11.5px;font-weight:600;
-  padding:5px 10px;border-radius:999px;background:rgba(255,255,255,.15);color:#fff;
-  border:1px solid rgba(255,255,255,.18);
-}
+.chip{display:inline-flex;align-items:center;gap:6px;font-size:11.5px;font-weight:600;padding:5px 10px;border-radius:999px;background:rgba(255,255,255,.15);color:#fff;border:1px solid rgba(255,255,255,.18)}
 .chip .dot{width:6px;height:6px;border-radius:50%;background:#4ade80;box-shadow:0 0 0 3px rgba(74,222,128,.25)}
 .chip.off .dot{background:#fca5a5;box-shadow:0 0 0 3px rgba(252,165,165,.25)}
 .chip.hollow{background:transparent}
-.hero .due{
-  margin-top:16px;padding-top:14px;border-top:1px solid rgba(255,255,255,.16);
-  display:flex;align-items:flex-end;justify-content:space-between;gap:14px;position:relative;
-}
+.hero .due{margin-top:16px;padding-top:14px;border-top:1px solid rgba(255,255,255,.16);display:flex;align-items:flex-end;justify-content:space-between;gap:14px;position:relative}
 .hero .due .lbl{font-size:11.5px;color:rgba(255,255,255,.7)}
 .hero .due .val{font-size:17px;font-weight:700;letter-spacing:-.01em}
 .hero .due .right{text-align:right}
@@ -94,6 +124,7 @@ main{padding:18px 0 84px}
 .banner.bad{background:var(--bad-soft);color:#7f1d1d;border:1px solid #fecaca}
 .banner.warn{background:var(--warn-soft);color:#78350f;border:1px solid #fde68a}
 .banner.ok{background:var(--ok-soft);color:#14532d;border:1px solid #bbf7d0}
+.view>.banner{margin-top:14px}
 
 /* ---------- data grid ---------- */
 .kv{display:grid;grid-template-columns:1fr 1fr;gap:14px 16px}
@@ -101,57 +132,63 @@ main{padding:18px 0 84px}
 .kv .v{font-weight:650;font-size:15px;letter-spacing:-.01em;word-break:break-word}
 .kv .v.mono{font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-size:14px}
 .progress{height:6px;border-radius:999px;background:#eef1f7;overflow:hidden;margin-top:14px}
-.progress i{display:block;height:100%;border-radius:999px;background:linear-gradient(90deg,#6366f1,#4f46e5);transition:width .4s}
+.progress i{display:block;height:100%;border-radius:999px;background:linear-gradient(90deg,#6366f1,#4f46e5);transition:width .5s cubic-bezier(.22,1,.36,1)}
 .progress.ok i{background:linear-gradient(90deg,#34d399,#16a34a)}
 .progress.warn i{background:linear-gradient(90deg,#fbbf24,#d97706)}
 .progress.bad i{background:linear-gradient(90deg,#f87171,#dc2626)}
 .progress-cap{display:flex;justify-content:space-between;font-size:11.5px;color:var(--mut);margin-top:6px}
 
-/* ---------- invoice rows ---------- */
+/* ---------- invoice / list rows ---------- */
 .inv{padding:14px 0;border-top:1px solid #f0f2f8}
 .inv:first-of-type{border-top:0;padding-top:0}
+.inv:last-of-type{padding-bottom:0}
 .inv .head{display:flex;justify-content:space-between;align-items:baseline;gap:14px}
 .inv .code{font-weight:650;font-size:14px;letter-spacing:-.01em}
-.inv .amt{font-weight:700;font-size:15.5px;white-space:nowrap}
+.inv .amt{font-weight:750;font-size:15.5px;white-space:nowrap}
 .inv .meta{font-size:12.5px;color:var(--mut);margin-top:3px;line-height:1.55}
 .inv .actions{margin-top:10px;justify-content:flex-start}
 .inv .actions .btn{flex:0 0 auto}
 .flag{display:inline-block;font-size:11px;font-weight:700;padding:2px 8px;border-radius:999px;vertical-align:1px}
-.flag.late{background:var(--bad-soft);color:#b91c1c}
+.flag.late,.flag.bad{background:var(--bad-soft);color:#b91c1c}
 .flag.wait{background:var(--warn-soft);color:#92400e}
-.flag.paid{background:var(--ok-soft);color:#15803d}
+.flag.paid,.flag.ok{background:var(--ok-soft);color:#15803d}
 .flag.gray{background:#f1f5f9;color:#475569}
+.flag.blue{background:#eef2ff;color:#4338ca}
 
 /* ---------- buttons ---------- */
 .btn{
-  display:inline-flex;align-items:center;justify-content:center;gap:7px;min-height:40px;
+  position:relative;display:inline-flex;align-items:center;justify-content:center;gap:7px;min-height:40px;
   padding:9px 14px;border-radius:10px;border:1px solid transparent;cursor:pointer;
-  font-size:13.5px;font-weight:600;transition:filter .15s,background .15s,transform .1s;
-  text-decoration:none;
+  font-size:13.5px;font-weight:650;transition:filter .15s,background .15s,transform .1s,box-shadow .2s,opacity .15s;
+  text-decoration:none;color:inherit;overflow:hidden;
 }
 .btn:active{transform:translateY(1px)}
-.btn svg{width:15px;height:15px}
+.btn svg{width:15px;height:15px;flex:0 0 auto}
 .btn.primary{background:linear-gradient(180deg,var(--brand),var(--brand-2));color:#fff;box-shadow:0 8px 18px -12px rgba(79,70,229,.9)}
 .btn.primary:hover{filter:brightness(1.06)}
 .btn.wa{background:#16a34a;color:#fff}
 .btn.wa:hover{filter:brightness(1.05)}
 .btn.ghost{background:#fff;border-color:#dbe0ea;color:#374151}
 .btn.ghost:hover{background:#f8fafc}
+.btn.danger{background:#fff;border-color:#fecaca;color:#b91c1c}
+.btn.danger:hover{background:#fef2f2}
 .btn.sm{min-height:34px;padding:6px 11px;font-size:12.5px;border-radius:9px}
 .btn.block{width:100%}
+.btn:disabled{opacity:.62;cursor:not-allowed}
+.btn.loading{pointer-events:none;color:transparent!important}
+.btn.loading::after{content:"";position:absolute;left:50%;top:50%;width:16px;height:16px;margin:-8px 0 0 -8px;border-radius:50%;border:2px solid rgba(79,70,229,.25);border-top-color:var(--brand);animation:spin .7s linear infinite;background:transparent}
+.btn.primary.loading::after,.btn.wa.loading::after{border-color:rgba(255,255,255,.35);border-top-color:#fff}
 .actions{display:flex;flex-wrap:wrap;gap:8px;margin-top:14px}
 .actions .btn{flex:1 1 auto}
+.icon-link{display:inline-flex;align-items:center;gap:5px;font-weight:650;font-size:13px;cursor:pointer;background:none;border:0;padding:0;color:var(--brand)}
 
-/* ---------- bank ---------- */
-.bank{
-  background:#f8fafc;border:1px dashed #d9dfeb;border-radius:12px;padding:13px 14px;
-  font-size:13.5px;line-height:1.6;white-space:pre-wrap;word-break:break-word;color:#334155;
-  font-family:ui-monospace,SFMono-Regular,Menlo,monospace;
-}
+/* ---------- bank & info ---------- */
+.bank{background:#f8fafc;border:1px dashed #d9dfeb;border-radius:12px;padding:13px 14px;font-size:13.5px;line-height:1.6;white-space:pre-wrap;word-break:break-word;color:#334155;font-family:ui-monospace,SFMono-Regular,Menlo,monospace}
 .copy-row{display:flex;justify-content:space-between;align-items:center;gap:10px;margin-top:10px}
-.hint{font-size:12px;color:var(--mut)}
+.hint{font-size:12px;color:var(--mut);line-height:1.5}
+.hint b{color:#334155}
 
-/* ---------- empty / loading / error ---------- */
+/* ---------- empty / skeleton / state ---------- */
 .empty{display:flex;flex-direction:column;align-items:center;gap:8px;text-align:center;color:var(--mut);font-size:13.5px;padding:26px 10px}
 .empty svg{width:30px;height:30px;color:#cbd5e1}
 .state{max-width:420px;margin:46px auto;text-align:center;padding:0 18px}
@@ -160,57 +197,118 @@ main{padding:18px 0 84px}
 .state h2{font-size:17px;letter-spacing:-.01em;margin-bottom:4px}
 .state p{color:var(--mut);font-size:13.5px;margin-bottom:14px}
 .skel{background:#fff;border:1px solid var(--line);border-radius:var(--radius);padding:18px;margin-bottom:14px}
-.sk{height:12px;border-radius:7px;background:linear-gradient(90deg,#eef1f7 25%,#f7f9fc 37%,#eef1f7 63%);background-size:400% 100%;animation:sh 1.2s ease infinite}
-@keyframes sh{0%{background-position:100% 50%}100%{background-position:0 50%}}
-.sk + .sk{margin-top:10px}
+.sk{height:12px;border-radius:7px;background:linear-gradient(90deg,#eef1f7 25%,#f9fafc 37%,#eef1f7 63%);background-size:400% 100%;animation:sh 1.2s ease infinite}
+.sk+.sk{margin-top:10px}
+.sk.tall{height:44px;border-radius:12px}
+.sk.pill{height:26px;width:44%;border-radius:999px}
+
+/* ---------- forms ---------- */
+.form{display:flex;flex-direction:column;gap:12px}
+.field{display:flex;flex-direction:column;gap:5px}
+.field>span{font-size:12.5px;font-weight:650;color:#475569}
+.input,select.input,textarea.input{
+  width:100%;min-height:42px;padding:9px 12px;border:1px solid #dbe0ea;border-radius:10px;background:#fff;color:var(--ink);outline:none;
+  transition:border-color .15s,box-shadow .15s;
+}
+textarea.input{min-height:92px;resize:vertical;line-height:1.5}
+.input:focus{border-color:#818cf8;box-shadow:0 0 0 3px rgba(79,70,229,.13)}
+.input::placeholder{color:#a3adbd}
+.input[readonly]{background:#f8fafc;color:#475569}
+.form-row{display:grid;grid-template-columns:1fr 1fr;gap:10px}
+.file-drop{display:flex;flex-direction:column;gap:6px;padding:12px;border:1.5px dashed #cbd5e1;border-radius:12px;background:#f8fafc;cursor:pointer;transition:border-color .15s,background .15s}
+.file-drop:hover{border-color:#818cf8;background:#f5f6ff}
+.file-drop input{font-size:12.5px;max-width:100%}
+.file-drop small{font-size:11.5px;color:var(--mut)}
+
+/* ---------- orders / proofs / tickets ---------- */
+.order,.proof,.ticket,.pay-card{border:1px solid #edf0f6;border-radius:13px;padding:13px 14px;background:#fff;transition:border-color .18s,box-shadow .18s,transform .18s}
+.order+.order,.proof+.proof,.ticket+.ticket{margin-top:9px}
+.order:hover,.proof:hover,.ticket:hover{border-color:#d9dff0;box-shadow:0 8px 22px -18px rgba(15,23,42,.4)}
+.ticket{cursor:pointer}
+.ticket:active{transform:scale(.995)}
+.order .row,.proof .row{display:flex;justify-content:space-between;align-items:flex-start;gap:10px}
+.order b,.proof b{font-size:13.5px}
+.order .sub,.proof .sub{font-size:12px;color:var(--mut);margin-top:2px;line-height:1.5}
+.ticket .t-top{display:flex;justify-content:space-between;align-items:center;gap:8px;margin-bottom:5px}
+.ticket .t-code{font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-size:11.5px;color:var(--mut)}
+.ticket .t-title{font-weight:700;font-size:14px;letter-spacing:-.01em;line-height:1.4}
+.ticket .t-meta{font-size:12px;color:var(--mut);margin-top:4px}
+.timeline{margin-top:12px;border-left:2px solid #e8ebf5;padding-left:14px;display:flex;flex-direction:column;gap:12px}
+.tl-item{position:relative}
+.tl-item::before{content:"";position:absolute;left:-20px;top:5px;width:10px;height:10px;border-radius:50%;background:#fff;border:2px solid #818cf8}
+.tl-item.portal::before{border-color:#22c55e}
+.tl-top{display:flex;justify-content:space-between;gap:8px;font-size:11.5px;color:var(--mut)}
+.tl-top b{color:#334155;font-weight:700}
+.tl-text{font-size:13.5px;color:#334155;line-height:1.55;margin-top:2px;white-space:pre-wrap;word-break:break-word}
+.section-gap{margin-top:16px}
+.sec-head{display:flex;align-items:center;justify-content:space-between;gap:10px;margin-bottom:10px}
+.sec-head h3{font-size:13px;font-weight:750;letter-spacing:-.01em}
+.sec-head span{font-size:11.5px;color:var(--mut)}
+.total-bar{display:flex;justify-content:space-between;align-items:center;gap:10px;padding:12px 14px;border-radius:12px;background:#eef2ff;border:1px solid #e0e7ff;margin-bottom:12px}
+.total-bar small{display:block;font-size:11.5px;color:#6366f1;font-weight:650}
+.total-bar b{font-size:18px;letter-spacing:-.02em;color:#312e81}
 
 /* ---------- footer ---------- */
-.foot{text-align:center;font-size:11.5px;color:#94a3b8;padding:22px 10px 0}
+.foot{text-align:center;font-size:11.5px;color:#94a3b8;padding:22px 10px 0;line-height:1.6}
 .foot a{color:#64748b}
 
 /* ---------- toast ---------- */
-.toast{
-  position:fixed;left:50%;bottom:22px;transform:translate(-50%,16px);z-index:80;
-  background:#111827;color:#fff;font-size:13px;padding:10px 16px;border-radius:999px;
-  box-shadow:0 14px 30px -12px rgba(0,0,0,.5);opacity:0;transition:opacity .2s,transform .2s;pointer-events:none;
-  max-width:calc(100vw - 40px);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;
-}
+.toast{position:fixed;left:50%;bottom:26px;transform:translate(-50%,16px);z-index:190;background:#111827;color:#fff;font-size:13px;font-weight:550;padding:11px 17px;border-radius:999px;box-shadow:0 14px 30px -12px rgba(0,0,0,.5);opacity:0;transition:opacity .2s,transform .2s;pointer-events:none;max-width:calc(100vw - 36px);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .toast.on{opacity:1;transform:translate(-50%,0)}
+.toast.ok{background:#166534}
+.toast.bad{background:#991b1b}
 
 /* ---------- modal ---------- */
-.ov{
-  position:fixed;inset:0;z-index:70;background:rgba(15,23,42,.52);
-  -webkit-backdrop-filter:blur(4px);backdrop-filter:blur(4px);
-  display:flex;align-items:center;justify-content:center;padding:18px;
-  opacity:0;visibility:hidden;transition:opacity .18s;
-}
+.ov{position:fixed;inset:0;z-index:120;background:rgba(15,23,42,.52);-webkit-backdrop-filter:blur(4px);backdrop-filter:blur(4px);display:flex;align-items:center;justify-content:center;padding:18px;opacity:0;visibility:hidden;transition:opacity .18s,visibility .18s}
 .ov.on{opacity:1;visibility:visible}
-.dlg{
-  width:min(440px,100%);max-height:88dvh;overflow:auto;background:#fff;border-radius:18px;
-  box-shadow:0 30px 70px -18px rgba(15,23,42,.5);transform:translateY(10px) scale(.98);
-  transition:transform .2s;padding:0;
-}
+.dlg{width:min(460px,100%);max-height:88dvh;overflow:auto;background:#fff;border-radius:18px;box-shadow:0 30px 70px -18px rgba(15,23,42,.5);transform:translateY(12px) scale(.975);transition:transform .22s cubic-bezier(.22,1,.36,1);padding:0}
 .ov.on .dlg{transform:none}
-.dlg header{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:16px 18px;border-bottom:1px solid #f0f2f8}
+.dlg header{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:16px 18px;border-bottom:1px solid #f0f2f8;position:sticky;top:0;background:rgba(255,255,255,.95);z-index:2}
 .dlg header h3{font-size:15.5px;letter-spacing:-.01em}
 .dlg .body{padding:16px 18px}
-.dlg .body p{font-size:13.5px;color:#475569;margin-bottom:10px}
-.dlg footer{display:flex;gap:8px;padding:14px 18px;border-top:1px solid #f0f2f8;background:#fafbfd;border-radius:0 0 18px 18px}
+.dlg .body p{font-size:13.5px;color:#475569;margin-bottom:10px;line-height:1.55}
+.dlg footer{display:flex;gap:8px;padding:14px 18px;border-top:1px solid #f0f2f8;background:#fafbfd;border-radius:0 0 18px 18px;position:sticky;bottom:0}
 .dlg footer .btn{flex:1}
+.dlg .body .form+.actions{margin-top:14px}
 .r-table{width:100%;border-collapse:collapse;font-size:13.5px}
 .r-table td{padding:8px 0;vertical-align:top;border-bottom:1px solid #f3f5f9}
 .r-table td:last-child{text-align:right;font-weight:600}
 .r-total{font-size:16px;font-weight:750;padding-top:12px}
 .r-note{font-size:11.5px;color:var(--mut);margin-top:12px;line-height:1.5}
-@media (max-width:480px){
-  .kv{grid-template-columns:1fr 1fr}
-  .hero{padding:18px;border-radius:16px}
+.pay-va{display:flex;justify-content:space-between;align-items:center;gap:10px;margin:10px 0;padding:12px 13px;border-radius:11px;background:#f8fafc;border:1px dashed #d7deec}
+.pay-va .val{font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-size:15px;font-weight:700;letter-spacing:.03em;word-break:break-all}
+.pay-status{display:flex;align-items:center;gap:8px;font-size:12.5px;color:var(--mut);margin-top:10px}
+.pay-status .dot{width:8px;height:8px;border-radius:50%;background:#f59e0b;animation:softPulse 1.6s ease-in-out infinite}
+.pay-status.paid .dot{background:#16a34a;animation:none}
+.steps{counter-reset:st;display:flex;flex-direction:column;gap:8px;margin-top:10px}
+.steps li{list-style:none;position:relative;padding-left:26px;font-size:13px;color:#475569;line-height:1.5}
+.steps li::before{counter-increment:st;content:counter(st);position:absolute;left:0;top:0;width:18px;height:18px;border-radius:50%;background:#eef2ff;color:#4338ca;font-size:10.5px;font-weight:750;display:grid;place-items:center}
+
+@media (max-width:640px){
+  main{padding:14px 0 92px}
+  .grid.two{grid-template-columns:1fr}
+  .hero{padding:18px;border-radius:17px}
   .hero h1{font-size:20px}
-  main{padding-top:14px}
   .inv .head{gap:10px}
   .inv .code{font-size:13.5px;word-break:break-all}
   .inv .amt{font-size:14.5px}
   .dlg footer{flex-direction:column-reverse}
+  .form-row{grid-template-columns:1fr}
+  .tabs{display:none}
+  .bnav{
+    display:flex;position:fixed;left:0;right:0;bottom:0;z-index:40;padding:6px 8px calc(6px + env(safe-area-inset-bottom,0px));
+    background:rgba(255,255,255,.94);-webkit-backdrop-filter:blur(12px);backdrop-filter:blur(12px);border-top:1px solid var(--line);
+    box-shadow:0 -10px 30px -24px rgba(15,23,42,.45);
+  }
+  .bnav button{flex:1;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:3px;height:54px;border:0;background:transparent;color:#7c8496;font-size:10.5px;font-weight:650;border-radius:12px;cursor:pointer;transition:color .15s,background .15s}
+  .bnav button svg{width:19px;height:19px;transition:transform .2s cubic-bezier(.34,1.56,.64,1)}
+  .bnav button.on{color:var(--brand);background:#eef2ff}
+  .bnav button.on svg{transform:translateY(-1px) scale(1.08)}
+  .toast{bottom:76px}
+  .kv{grid-template-columns:1fr 1fr}
+}
+@media (prefers-reduced-motion:reduce){
+  *,*::before,*::after{animation:none!important;transition:none!important;scroll-behavior:auto!important}
 }
 
 /* ---------- print ---------- */
@@ -227,6 +325,7 @@ main{padding:18px 0 84px}
   #printArea .tot td{font-size:15px;border-bottom:0;padding-top:12px}
 }
 </style></head><body>
+<div id="loadbar" aria-hidden="true"></div>
 
 <header class="top">
   <div class="wrap">
@@ -240,7 +339,7 @@ main{padding:18px 0 84px}
       <button class="icon-btn" id="refresh" title="Muat ulang data" aria-label="Muat ulang data">
         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 12a9 9 0 1 1-3-6.7L21 8"/><path d="M21 3v5h-5"/></svg>
       </button>
-      <button class="icon-btn" id="out" title="Keluar" aria-label="Keluar">
+      <button class="icon-btn" id="outTop" title="Keluar" aria-label="Keluar">
         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4"/><path d="m16 17 5-5-5-5M21 12H9"/></svg>
       </button>
     </div>
@@ -248,9 +347,19 @@ main{padding:18px 0 84px}
 </header>
 
 <main class="wrap" id="main">
+  <nav class="tabs" id="tabs" aria-label="Navigasi client area" hidden>
+    <button type="button" data-tab="home" class="on"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m3 10 9-7 9 7v10a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2Z"/><path d="M9 22V12h6v10"/></svg>Beranda</button>
+    <button type="button" data-tab="bills"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect width="20" height="14" x="2" y="5" rx="2"/><path d="M2 10h20"/></svg>Tagihan</button>
+    <button type="button" data-tab="help"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/></svg>Bantuan</button>
+    <button type="button" data-tab="account"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="8" r="4"/><path d="M4 21a8 8 0 0 1 16 0"/></svg>Akun</button>
+  </nav>
+
   <div id="skeleton">
-    <div class="skel"><div class="sk" style="width:52%"></div><div class="sk" style="width:78%"></div><div class="sk" style="width:64%"></div></div>
-    <div class="skel"><div class="sk" style="width:40%"></div><div class="sk" style="width:88%"></div><div class="sk" style="width:72%"></div></div>
+    <div class="skel"><div class="sk pill"></div><div class="sk" style="width:66%;height:20px"></div><div class="sk" style="width:82%"></div><div class="sk tall" style="margin-top:16px"></div></div>
+    <div class="grid two">
+      <div class="skel"><div class="sk" style="width:40%"></div><div class="sk" style="width:88%"></div><div class="sk" style="width:72%"></div><div class="sk tall" style="margin-top:14px"></div></div>
+      <div class="skel"><div class="sk" style="width:52%"></div><div class="sk" style="width:78%"></div><div class="sk" style="width:64%"></div></div>
+    </div>
   </div>
   <div class="state" id="error" hidden>
     <div class="ico"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><path d="m21.73 18-8-14a2 2 0 0 0-3.48 0l-8 14A2 2 0 0 0 4 21h16a2 2 0 0 0 1.73-3Z"/><path d="M12 9v4M12 17h.01"/></svg></div>
@@ -261,11 +370,25 @@ main{padding:18px 0 84px}
   <div id="root" hidden></div>
 </main>
 
+<nav class="bnav" id="bnav" aria-label="Navigasi bawah" hidden>
+  <button type="button" data-tab="home" class="on"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m3 10 9-7 9 7v10a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2Z"/><path d="M9 22V12h6v10"/></svg>Beranda</button>
+  <button type="button" data-tab="bills"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect width="20" height="14" x="2" y="5" rx="2"/><path d="M2 10h20"/></svg>Tagihan</button>
+  <button type="button" data-tab="help"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/></svg>Bantuan</button>
+  <button type="button" data-tab="account"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="8" r="4"/><path d="M4 21a8 8 0 0 1 16 0"/></svg>Akun</button>
+</nav>
+
 <div class="ov" id="ov" role="dialog" aria-modal="true" aria-labelledby="ovTitle">
   <div class="dlg">
-    <header><h3 id="ovTitle">Detail</h3><button class="icon-btn" id="ovX" aria-label="Tutup"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M18 6 6 18M6 6l12 12"/></svg></button></header>
+    <header><h3 id="ovTitle">Detail</h3><button class="icon-btn" id="ovX" aria-label="Tutup" style="width:32px;height:32px"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M18 6 6 18M6 6l12 12"/></svg></button></header>
     <div class="body" id="ovBody"></div>
     <footer id="ovFoot"></footer>
+  </div>
+</div>
+
+<div class="veil" id="veil" role="status" aria-live="polite">
+  <div class="veil-box">
+    <div class="orbit" aria-hidden="true"><i></i><i></i><i></i><b></b></div>
+    <p id="veilText">Memproses…</p>
   </div>
 </div>
 
@@ -274,231 +397,625 @@ main{padding:18px 0 84px}
 
 <script>
 (function(){
+  'use strict';
   var $=function(s){return document.querySelector(s)};
+  var $$=function(s,r){return Array.prototype.slice.call((r||document).querySelectorAll(s))};
   var esc=function(s){return String(s==null?'':s).replace(/[&<>"']/g,function(c){return {'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]})};
   var rp=function(n){return 'Rp '+Number(n||0).toLocaleString('id-ID')};
   var MON=['Januari','Februari','Maret','April','Mei','Juni','Juli','Agustus','September','Oktober','November','Desember'];
-  var per=function(p){var m=/^(\d{4})-(\d{2})$/.exec(p||'');return m?MON[+m[2]-1]+' '+m[1]:(p||'')};
+  var per=function(p){var m=/^(\d{4})-(\d{2})$/.exec(p||'');return m?MON[+m[2]-1]+' '+m[1]:(p||'—')};
   var dmy=function(d){var m=/^(\d{4})-(\d{2})-(\d{2})$/.exec(d||'');return m?(+m[3])+' '+MON[+m[2]-1]+' '+m[1]:'—'};
-  var D=null, busy=false, timer=null, ovMode=null;
+  var dt=function(iso){if(!iso)return '—';var x=new Date(iso);return isNaN(x.getTime())?'—':x.toLocaleString('id-ID',{day:'2-digit',month:'short',year:'numeric',hour:'2-digit',minute:'2-digit'})};
+  var fmtBytes=function(n){n=Number(n||0);if(!n)return '0 MB';var u=['B','KB','MB','GB','TB'];var i=Math.floor(Math.log(n)/Math.log(1024));i=Math.max(0,Math.min(i,u.length-1));return (n/Math.pow(1024,i)).toLocaleString('id-ID',{maximumFractionDigits:i?1:0})+' '+u[i]};
+  var IC={
+    home:'<path d="m3 10 9-7 9 7v10a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2Z"/><path d="M9 22V12h6v10"/>',
+    bill:'<rect width="20" height="14" x="2" y="5" rx="2"/><path d="M2 10h20"/>',
+    help:'<path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/>',
+    user:'<circle cx="12" cy="8" r="4"/><path d="M4 21a8 8 0 0 1 16 0"/>',
+    wifi:'<path d="M5 12.55a11 11 0 0 1 14.08 0"/><path d="M1.42 9a16 16 0 0 1 21.16 0"/><path d="M8.53 16.11a6 6 0 0 1 6.95 0"/><circle cx="12" cy="20" r="1"/>',
+    clock:'<circle cx="12" cy="12" r="10"/><path d="M12 6v6l4 2"/>',
+    info:'<circle cx="12" cy="12" r="10"/><path d="M12 16v-4M12 8h.01"/>',
+    warn:'<path d="m21.73 18-8-14a2 2 0 0 0-3.48 0l-8 14A2 2 0 0 0 4 21h16a2 2 0 0 0 1.73-3Z"/><path d="M12 9v4M12 17h.01"/>',
+    check:'<path d="M20 6 9 17l-5-5"/>',
+    copy:'<rect width="14" height="14" x="8" y="8" rx="2"/><path d="M4 16c-1.1 0-2-.9-2-2V4c0-1.1.9-2 2-2h10c1.1 0 2 .9 2 2"/>',
+    upload:'<path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><path d="m17 8-5-5-5 5M12 3v12"/>',
+    wa:'<path d="M21 11.5a8.38 8.38 0 0 1-.9 3.8 8.5 8.5 0 0 1-7.6 4.7 8.38 8.38 0 0 1-3.8-.9L3 21l1.9-5.7a8.38 8.38 0 0 1-.9-3.8 8.5 8.5 0 0 1 4.7-7.6 8.38 8.38 0 0 1 3.8-.9h.5a8.48 8.48 0 0 1 8 8v.5Z"/>',
+    card:'<rect width="20" height="14" x="2" y="5" rx="2"/><path d="M2 10h20"/>',
+    ticket:'<path d="M2 9a3 3 0 0 1 0 6v2a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2v-2a3 3 0 0 1 0-6V7a2 2 0 0 0-2-2H4a2 2 0 0 0-2 2Z"/><path d="M13 5v2M13 17v2M13 11v2"/>',
+    lock:'<rect width="18" height="11" x="3" y="11" rx="2"/><path d="M7 11V7a5 5 0 0 1 10 0v4"/>',
+    ext:'<path d="M15 3h6v6M10 14 21 3"/><path d="M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6"/>',
+    trash:'<path d="M3 6h18M8 6V4a1 1 0 0 1 1-1h6a1 1 0 0 1 1 1v2M19 6l-1 14a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2L5 6"/>',
+    file:'<path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8Z"/><path d="M14 2v6h6"/>',
+    chev:'<path d="m9 18 6-6-6-6"/>',
+    send:'<path d="m22 2-7 20-4-9-9-4Z"/><path d="M22 2 11 13"/>',
+    home2:'<path d="M3 10.5 12 3l9 7.5"/><path d="M5 9.5V21h14V9.5"/>'
+  };
+  var ic=function(n,cls){return '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"'+(cls?' class="'+cls+'"':'')+' aria-hidden="true">'+(IC[n]||IC.info)+'</svg>'};
 
-  function toast(msg){
-    var t=$('#toast'); t.textContent=msg; t.classList.add('on');
-    clearTimeout(t._h); t._h=setTimeout(function(){ t.classList.remove('on'); },2200);
+  var D=null, tab='home', busy=false, pollTimer=null, ovKind=null, pending=0, lbTimer=null, lbHideTimer=null, lbShownAt=0;
+
+  /* ---------- loading helpers ---------- */
+  function loadStart(){
+    pending++; clearTimeout(lbHideTimer);
+    if(pending===1 && !lbTimer){ lbTimer=setTimeout(function(){ lbTimer=null; if(pending>0){ $('#loadbar').classList.add('on'); lbShownAt=Date.now(); } },140); }
+  }
+  function loadEnd(){
+    pending=Math.max(0,pending-1);
+    if(pending===0){
+      if(lbTimer){ clearTimeout(lbTimer); lbTimer=null; }
+      if(lbShownAt){
+        var wait=Math.max(0,430-(Date.now()-lbShownAt));
+        lbHideTimer=setTimeout(function(){ if(pending===0){ $('#loadbar').classList.remove('on'); lbShownAt=0; } },wait);
+      }
+    }
+  }
+  function veil(on,text){
+    var v=$('#veil'); if(!v) return;
+    if(text) $('#veilText').textContent=text;
+    v.classList.toggle('on',!!on);
+    document.body.style.overflow=on?'hidden':'';
+  }
+  function btnBusy(btn,on){
+    if(!btn) return;
+    btn.classList.toggle('loading',!!on);
+    btn.disabled=!!on;
+  }
+  async function withVeil(text, fn){
+    veil(true,text);
+    try{ return await fn(); } finally { veil(false); }
+  }
+
+  /* ---------- toast & copy ---------- */
+  function toast(msg,tone){
+    var t=$('#toast'); t.textContent=String(msg||''); t.className='toast on'+(tone?' '+tone:'');
+    clearTimeout(t._h); t._h=setTimeout(function(){ t.className='toast'+(tone?' '+tone:''); },2600);
   }
   function copy(text,label){
-    var done=function(){ toast((label||'Teks')+' disalin'); };
+    var done=function(){ toast((label||'Teks')+' disalin','ok'); };
     if(navigator.clipboard&&navigator.clipboard.writeText){
       navigator.clipboard.writeText(text).then(done,function(){ fallback(); });
     } else fallback();
     function fallback(){
       var ta=document.createElement('textarea'); ta.value=text; ta.style.position='fixed'; ta.style.opacity='0';
       document.body.appendChild(ta); ta.select();
-      try{ document.execCommand('copy'); done(); }catch(e){ toast('Gagal menyalin. Salin manual: '+text); }
+      try{ document.execCommand('copy'); done(); }catch(e){ toast('Gagal menyalin. Salin manual: '+text,'bad'); }
       ta.remove();
     }
   }
+
+  /* ---------- API ---------- */
+  async function api(url,opts){
+    opts=opts||{};
+    var o=Object.assign({credentials:'same-origin',cache:'no-store'},opts);
+    o.headers=Object.assign({'Accept':'application/json'},opts.headers||{});
+    if(o.body && typeof o.body!=='string'){ o.headers['Content-Type']='application/json'; o.body=JSON.stringify(o.body); }
+    loadStart();
+    try{
+      var r=await fetch(url,o);
+      var d=await r.json().catch(function(){return {}});
+      if(r.status===401){ location.href='/login'; var e=new Error(d.error||'Sesi berakhir.'); e.status=401; throw e; }
+      if(!r.ok||d.ok===false){ var er=new Error(d.error||('Permintaan gagal ('+r.status+').')); er.status=r.status; er.data=d; throw er; }
+      return d;
+    } finally { loadEnd(); }
+  }
+
+  /* ---------- util tampilan ---------- */
   function wa(txt){
     if(!D||!D.company||!D.company.wa) return '';
-    var num=String(D.company.wa).replace(/\D/g,'');
-    if(!num) return '';
+    var num=String(D.company.wa).replace(/\D/g,''); if(!num) return '';
     return 'https://wa.me/'+num+'?text='+encodeURIComponent(txt);
   }
-  function waBtn(text,cls,small){
-    var url=wa(text); if(!url) return '';
-    return '<a class="btn '+(cls||'ghost')+(small?' sm':'')+'" target="_blank" rel="noopener noreferrer" href="'+esc(url)+'">'+
-      '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M21 11.5a8.38 8.38 0 0 1-.9 3.8 8.5 8.5 0 0 1-7.6 4.7 8.38 8.38 0 0 1-3.8-.9L3 21l1.9-5.7a8.38 8.38 0 0 1-.9-3.8 8.5 8.5 0 0 1 4.7-7.6 8.38 8.38 0 0 1 3.8-.9h.5a8.48 8.48 0 0 1 8 8v.5Z"/></svg>'+
-      (small?'WA':'Hubungi via WhatsApp')+'</a>';
+  function waBtn(text,cls,label){
+    var u=wa(text); if(!u) return '';
+    return '<a class="btn '+(cls||'ghost')+'" target="_blank" rel="noopener noreferrer" href="'+esc(u)+'">'+ic('wa')+'<span>'+(label||'WhatsApp')+'</span></a>';
   }
-
-  function draw(){
-    var c=D.customer,s=D.service,co=D.company||{};
-    var st={active:['Aktif','ok'],isolir:['Terisolir','bad'],stopped:['Dihentikan','gray']}[s.status]||['Tidak diketahui','gray'];
-    var statusChip='<span class="chip hollow"><span class="dot" style="background:'+(s.status==='active'?'#4ade80':'#fca5a5')+';box-shadow:none"></span>'+esc(st[0])+'</span>';
-    var netChip=s.status==='active'?'<span class="chip '+(s.online?'':'off')+'"><span class="dot"></span>'+(s.online?'Online':'Offline')+'</span>':'';
-
-    var ban='';
-    var ic='<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="12" cy="12" r="10"/><path d="M12 8v4M12 16h.01"/></svg>';
-    if(s.status==='isolir'){
-      ban='<div class="banner bad">'+ic+'<div><b>Internet sedang diisolir.</b> Selesaikan tagihan di bawah. Setelah pembayaran dikonfirmasi admin, internet aktif kembali otomatis.</div></div>';
-    } else if(s.status==='stopped'){
-      ban='<div class="banner warn">'+ic+'<div><b>Layanan dihentikan.</b> Hubungi admin untuk mengaktifkan kembali layanan Anda.</div></div>';
-    } else if(s.daysLeft!=null&&s.daysLeft<0){
-      ban='<div class="banner warn">'+ic+'<div><b>Jatuh tempo sudah lewat '+(-s.daysLeft)+' hari.</b> Segera lakukan pembayaran agar internet tidak terisolir.</div></div>';
-    } else if(s.daysLeft!=null&&s.daysLeft<=3){
-      ban='<div class="banner warn">'+ic+'<div><b>Jatuh tempo '+(s.daysLeft===0?'hari ini':s.daysLeft+' hari lagi')+'.</b> Bayar tepat waktu agar layanan tidak terganggu.</div></div>';
-    }
-
-    var cycle=30, left=s.daysLeft, pct=left==null?100:Math.max(0,Math.min(100,Math.round((left/cycle)*100)));
-    var pcls=left==null?'':left<0?'bad':left<=3?'warn':left<=7?'warn':'ok';
-    var prog='';
-    if(left!=null){
-      prog='<div class="progress '+(pcls==='ok'?'ok':pcls)+'"><i style="width:'+pct+'%"></i></div>'+
-        '<div class="progress-cap"><span>'+(left<0?'Lewat '+(-left)+' hari':'Sisa '+left+' hari')+'</span><span>siklus 30 hari</span></div>';
-    }
-
-    var openRows=(D.open||[]).map(function(x){
-      var late=x.late?'<span class="flag late">Terlambat</span>':'<span class="flag wait">Belum dibayar</span>';
-      var msg='Halo admin, saya '+c.username+' ('+c.name+') sudah membayar invoice '+x.code+' sebesar '+rp(x.total)+' untuk periode '+per(x.period)+'. Berikut bukti transfernya.';
-      return '<div class="inv"><div class="head"><span class="code">'+esc(x.code)+'</span><span class="amt">'+rp(x.total)+'</span></div>'+
-        '<div class="meta">'+late+' · '+esc(x.type)+' · '+esc(per(x.period))+(x.dueDate?' · jatuh tempo '+esc(dmy(x.dueDate)):'')+'</div>'+
-        '<div class="actions">'+
-          '<button class="btn ghost sm" data-copy="'+esc(x.code+' '+rp(x.total))+'">Salin kode</button>'+
-          (wa(msg)?'<a class="btn wa sm" target="_blank" rel="noopener noreferrer" href="'+esc(wa(msg))+'">Konfirmasi bayar</a>':'')+
-        '</div></div>';
-    }).join('');
-
-    var hist=(D.invoices||[]).filter(function(x){return x.status==='paid'||x.status==='expired'}).map(function(x){
-      var paid=x.status==='paid';
-      return '<div class="inv"><div class="head"><span class="code">'+esc(x.code)+'</span><span class="amt">'+rp(x.total)+'</span></div>'+
-        '<div class="meta"><span class="flag '+(paid?'paid':'gray')+'">'+(paid?'Lunas':'Kedaluwarsa')+'</span> · '+esc(per(x.period))+(paid?' · dibayar '+esc(dmy(x.paidAt))+(x.method?' ('+esc(x.method)+')':''):' · tidak dibayar')+'</div>'+
-        (paid?'<div class="actions"><button class="btn ghost sm" data-receipt="'+esc(x.id)+'">Lihat bukti</button></div>':'')+
-      '</div>';
-    }).join('');
-
-    var bank = D.bank ? '<div class="card"><h2><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect width="20" height="14" x="2" y="5" rx="2"/><path d="M2 10h20"/></svg>Cara membayar</h2>'+
-      '<div class="bank" id="bankText">'+esc(D.bank)+'</div>'+
-      '<div class="copy-row"><span class="hint">Sudah transfer? Kirim bukti lewat WhatsApp admin.</span>'+
-      '<button class="btn ghost sm" id="copyBank">Salin info</button></div>'+
-      (wa('Halo admin, saya '+c.username+' ingin konfirmasi pembayaran.')?'<div class="actions">'+waBtn('Halo admin, saya '+c.username+' ingin konfirmasi pembayaran.','wa')+'</div>':'')+
-      '</div>' : '';
-
-    var help='<div class="card"><h2><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"/><path d="M9.1 9a3 3 0 0 1 5.8 1c0 2-3 2.2-3 3.8M12 17h.01"/></svg>Butuh bantuan?</h2>'+
-      '<div style="font-size:14px;font-weight:650">'+esc(co.name||'')+'</div>'+
-      (co.address?'<div class="hint" style="margin-top:4px">'+esc(co.address)+'</div>':'')+
-      (co.phone?'<div class="hint">Telepon: '+esc(co.phone)+'</div>':'')+
-      (co.email?'<div class="hint">Email: '+esc(co.email)+'</div>':'')+
-      '<div class="actions">'+
-        (wa('Halo admin, saya '+c.username+' butuh bantuan terkait layanan internet.')?waBtn('Halo admin, saya '+c.username+' butuh bantuan terkait layanan internet.','wa'):'')+
-        (co.email?'<a class="btn ghost" href="mailto:'+esc(co.email)+'">Email admin</a>':'')+
-      '</div></div>';
-
-    $('#root').innerHTML=
-      '<div class="hero">'+
-        '<div class="hi">Selamat datang,</div>'+
-        '<h1>'+esc(c.name||c.username)+'</h1>'+
-        '<div class="sub">@'+esc(c.username)+(c.region?' · '+esc(c.region):'')+'</div>'+
-        '<div class="chips">'+statusChip+netChip+'<span class="chip hollow">'+(s.package?esc(s.package):'Paket belum diatur')+'</span></div>'+
-        '<div class="due">'+
-          '<div><div class="lbl">Jatuh tempo berikutnya</div><div class="val">'+(s.due?esc(dmy(s.due)):'—')+'</div></div>'+
-          '<div class="right"><div class="lbl">Tarif bulanan</div><div class="val">'+(s.price?rp(s.price):'—')+'</div></div>'+
-        '</div>'+ban+
-      '</div>'+
-
-      '<div class="grid two" style="margin-top:14px">'+
-        '<div>'+
-          '<div class="card"><h2><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect width="20" height="8" x="2" y="14" rx="2"/><path d="M6.01 18H6M10.01 18H10M15 10v4M17.84 7.17a4 4 0 0 0-5.66 0M20.66 4.34a8 8 0 0 0-11.31 0"/></svg>Layanan internet</h2>'+
-            '<div class="kv">'+
-              '<div><div class="k">Paket</div><div class="v">'+esc(s.package||'—')+'</div></div>'+
-              '<div><div class="k">Status</div><div class="v">'+esc(st[0])+'</div></div>'+
-              '<div><div class="k">IP saat ini</div><div class="v mono">'+esc(s.ip||'—')+'</div></div>'+
-              '<div><div class="k">Terhubung</div><div class="v">'+esc(s.uptime||'—')+'</div></div>'+
-            '</div>'+prog+
-          '</div>'+
-          bank+
-        '</div>'+
-        '<div>'+
-          '<div class="card"><h2><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect width="20" height="14" x="2" y="5" rx="2"/><path d="M2 10h20"/></svg>Tagihan belum dibayar</h2>'+
-            (openRows||'<div class="empty"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6"><circle cx="12" cy="12" r="10"/><path d="m9 12 2 2 4-4"/></svg><div>Tidak ada tagihan tertunggak.<br>Terima kasih sudah membayar tepat waktu.</div></div>')+
-          '</div>'+
-          help+
-        '</div>'+
-      '</div>'+
-
-      '<div class="card" style="margin-top:14px"><h2><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 8v4l3 2"/><circle cx="12" cy="12" r="10"/></svg>Riwayat pembayaran</h2>'+
-        (hist||'<div class="empty"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6"><path d="M3 3v18h18"/><path d="m19 9-5 5-4-4-3 3"/></svg><div>Belum ada riwayat pembayaran.</div></div>')+
-      '</div>'+
-
-      '<div class="foot">Diperbarui <span id="upd">'+new Date().toLocaleTimeString('id-ID',{hour:'2-digit',minute:'2-digit'})+'</span> · otomatis tiap 60 detik<br>© '+new Date().getFullYear()+' '+esc(co.name||'')+'</div>';
-
-    $('#root').hidden=false; $('#skeleton').hidden=true; $('#error').hidden=true;
-
-    $('#copyBank')&&($('#copyBank').onclick=function(){ copy(D.bank,'Info pembayaran'); });
-    Array.prototype.forEach.call(document.querySelectorAll('[data-copy]'),function(b){
-      b.onclick=function(){ copy(b.getAttribute('data-copy'),'Kode tagihan'); };
-    });
-    Array.prototype.forEach.call(document.querySelectorAll('[data-receipt]'),function(b){
-      b.onclick=function(){ receipt(b.getAttribute('data-receipt')); };
-    });
+  var statusLabel={active:'Aktif',isolir:'Terisolir',stopped:'Dihentikan'};
+  var ticketStatus={baru:'Baru',ditugaskan:'Ditugaskan',ditangani:'Ditangani',menunggu:'Menunggu',selesai:'Selesai',batal:'Dibatalkan'};
+  var ticketTone={baru:'blue',ditugaskan:'wait',ditangani:'wait',menunggu:'wait',selesai:'paid',batal:'gray'};
+  var prioLabel={rendah:'Rendah',normal:'Normal',tinggi:'Tinggi',darurat:'Darurat'};
+  var prioTone={rendah:'gray',normal:'blue',tinggi:'wait',darurat:'bad'};
+  function proofStatus(s){
+    if(s==='disetujui') return '<span class="flag paid">Disetujui</span>';
+    if(s==='ditolak') return '<span class="flag bad">Ditolak</span>';
+    return '<span class="flag wait">Menunggu verifikasi</span>';
   }
+  function orderStatus(s){
+    if(s==='paid') return '<span class="flag paid">Lunas</span>';
+    if(s==='expired') return '<span class="flag gray">Kedaluwarsa</span>';
+    return '<span class="flag wait">Menunggu pembayaran</span>';
+  }
+  function openInvoices(){ return (D.open||[]); }
+  function findInv(id){ return (D.invoices||[]).filter(function(x){return x.id===id||x.code===id})[0]||null; }
+  function findTicket(id){ return (D.tickets||[]).filter(function(x){return x.id===id})[0]||null; }
 
-  function openOv(title,body,foot,mode){
-    ovMode=mode||null;
+  /* ---------- modal ---------- */
+  function stopPoll(){ if(pollTimer){ clearInterval(pollTimer); pollTimer=null; } }
+  function openOv(title,body,foot,kind){
+    stopPoll(); ovKind=kind||null;
     $('#ovTitle').textContent=title; $('#ovBody').innerHTML=body; $('#ovFoot').innerHTML=foot||'';
     $('#ov').classList.add('on'); document.body.style.overflow='hidden';
   }
-  function closeOv(){ $('#ov').classList.remove('on'); document.body.style.overflow=''; ovMode=null; }
+  function closeOv(){ stopPoll(); $('#ov').classList.remove('on'); document.body.style.overflow=''; ovKind=null; }
+  function confirmAsk(title,msg,okText,fn,danger){
+    openOv(title,'<p>'+esc(msg)+'</p>',
+      '<button class="btn ghost" id="cfNo">Batal</button><button class="btn '+(danger?'danger':'primary')+'" id="cfYes">'+esc(okText||'Lanjutkan')+'</button>','confirm');
+    $('#cfNo').onclick=closeOv;
+    $('#cfYes').onclick=fn;
+  }
+  function bindOpen(){
+    $$('#ovBody [data-copy]').forEach(function(b){ b.onclick=function(){ copy(b.getAttribute('data-copy'),b.getAttribute('data-copy-label')||'Teks'); }; });
+  }
 
-  function receipt(id){
-    var x=D.invoices.filter(function(i){return i.id===id})[0]; if(!x) return;
-    var c=D.customer,co=D.company||{};
-    openOv('Bukti pembayaran',
-      '<table class="r-table">'+
-        '<tr><td>No. invoice</td><td>'+esc(x.code)+'</td></tr>'+
-        '<tr><td>Pelanggan</td><td>'+esc(c.name)+'<br><span class="hint">@'+esc(c.username)+'</span></td></tr>'+
-        '<tr><td>Periode</td><td>'+esc(per(x.period))+'</td></tr>'+
-        '<tr><td>Keterangan</td><td>'+esc(x.type)+(x.description?'<br><span class="hint">'+esc(x.description)+'</span>':'')+'</td></tr>'+
-        '<tr><td>Tanggal bayar</td><td>'+esc(dmy(x.paidAt))+'</td></tr>'+
-        '<tr><td>Metode</td><td>'+esc(x.method||'—')+'</td></tr>'+
-        '<tr class="tot"><td>Total</td><td>'+rp(x.total)+'</td></tr>'+
-      '</table>'+
-      '<div class="r-note">Status: <b>LUNAS</b>. '+esc(co.name||'')+'</div>',
-      '<button class="btn ghost" id="rPrint">Cetak</button><button class="btn primary" id="rClose">Tutup</button>','receipt');
-    $('#rClose').onclick=closeOv;
-    $('#rPrint').onclick=function(){
-      $('#printArea').innerHTML='<h2>'+esc(co.name||'')+'</h2><div class="muted">'+esc(co.address||'')+' '+esc(co.phone||'')+'</div>'+
-        '<h2 style="margin-top:18px;font-size:16px">Bukti Pembayaran</h2>'+
-        '<table>'+
-          '<tr><td>No. invoice</td><td>'+esc(x.code)+'</td></tr>'+
-          '<tr><td>Pelanggan</td><td>'+esc(c.name)+' (@'+esc(c.username)+')</td></tr>'+
-          '<tr><td>Periode</td><td>'+esc(per(x.period))+'</td></tr>'+
-          '<tr><td>Keterangan</td><td>'+esc(x.type)+(x.description?' — '+esc(x.description):'')+'</td></tr>'+
-          '<tr><td>Tanggal bayar</td><td>'+esc(dmy(x.paidAt))+'</td></tr>'+
-          '<tr><td>Metode</td><td>'+esc(x.method||'—')+'</td></tr>'+
-          '<tr class="tot"><td>Total</td><td>'+rp(x.total)+'</td></tr>'+
-        '</table><div class="muted" style="margin-top:14px">Status: LUNAS</div>';
-      window.print();
+  /* ---------- aksi pembayaran ---------- */
+  function invoiceActions(x,compact){
+    var btns=[];
+    if(D.gateways&&D.gateways.length) btns.push('<button type="button" class="btn primary sm" data-pay="'+esc(x.id)+'">'+ic('card')+'Bayar Online</button>');
+    btns.push('<button type="button" class="btn ghost sm" data-proof="'+esc(x.id)+'">'+ic('upload')+'Upload Bukti</button>');
+    btns.push('<button type="button" class="btn ghost sm" data-copy="'+esc(x.code+' '+rp(x.total))+'" data-copy-label="Kode tagihan">'+ic('copy')+'Salin</button>');
+    var msg='Halo admin, saya '+D.customer.username+' ('+D.customer.name+') ingin konfirmasi tagihan '+x.code+' sebesar '+rp(x.total)+' periode '+per(x.period)+'.';
+    if(wa(msg)) btns.push('<a class="btn wa sm" target="_blank" rel="noopener noreferrer" href="'+esc(wa(msg))+'">'+ic('wa')+'WhatsApp</a>');
+    return btns.join('');
+  }
+
+  function openPay(inv){
+    if(!inv) return;
+    if(!D.gateways||!D.gateways.length){ toast('Pembayaran online belum tersedia. Silakan transfer manual.','bad'); return; }
+    var gwOpts=D.gateways.map(function(g){return '<option value="'+esc(g.key)+'">'+esc(g.label)+'</option>'}).join('');
+    var hasDuitku=D.gateways.some(function(g){return g.key==='duitku'});
+    openOv('Bayar Online',
+      '<div class="pay-card"><div class="row" style="display:flex;justify-content:space-between;gap:10px;align-items:baseline"><div><b>'+esc(inv.code)+'</b><div class="hint">'+esc(inv.type)+' · '+esc(per(inv.period))+'</div></div><b style="font-size:17px">'+rp(inv.total)+'</b></div></div>'+
+      '<div class="form" style="margin-top:14px">'+
+        '<label class="field"><span>Metode pembayaran</span><select class="input" id="payGw">'+gwOpts+'</select></label>'+
+        (hasDuitku?'<label class="field"><span>Kode channel Duitku (opsional)</span><input class="input" id="payChannel" placeholder="mis. BC / QRIS / VA" maxlength="20" autocomplete="off"></label>':'')+
+        '<p class="hint">Anda akan diarahkan ke halaman pembayaran resmi payment gateway. Status tagihan diperbarui otomatis setelah pembayaran berhasil.</p>'+
+      '</div>',
+      '<button class="btn ghost" id="payCancel">Batal</button><button class="btn primary" id="payGo">'+ic('card')+'Lanjutkan</button>','pay');
+    $('#payCancel').onclick=closeOv;
+    $('#payGo').onclick=function(){
+      var btn=this, provider=$('#payGw').value, channel=$('#payChannel')?$('#payChannel').value.trim():'';
+      btnBusy(btn,true); veil(true,'Membuat transaksi pembayaran…');
+      api('/api/pay-online',{method:'POST',body:{invoiceId:inv.id,provider:provider,channel:channel}})
+        .then(function(r){ veil(false); openOrder(r.data,true); })
+        .catch(function(e){ veil(false); btnBusy(btn,false); toast(e.message||'Gagal membuat pembayaran online.','bad'); });
     };
   }
 
+  function openOrder(order,isNew){
+    if(!order) return;
+    var paid=order.status==='paid';
+    var body='<div class="pay-card"><div style="display:flex;justify-content:space-between;gap:10px;align-items:baseline"><div><b>'+esc(order.invoiceCode||'')+'</b><div class="hint">'+esc(order.providerLabel||order.provider||'')+' · '+esc(order.orderId||'')+'</div></div><b style="font-size:17px">'+rp(order.amount)+'</b></div></div>';
+    if(paid){
+      body+='<div class="banner ok" style="margin-top:12px">'+ic('check')+'<div><b>Pembayaran berhasil.</b> Tagihan sudah lunas. Terima kasih.</div></div>';
+    } else {
+      if(order.vaNumber) body+='<div class="pay-va"><div><div class="hint">Nomor Virtual Account</div><div class="val">'+esc(order.vaNumber)+'</div></div><button type="button" class="btn ghost sm" data-copy="'+esc(order.vaNumber)+'" data-copy-label="Nomor VA">'+ic('copy')+'Salin</button></div>';
+      if(order.qrString) body+='<div class="pay-va"><div><div class="hint">Kode QRIS</div><div class="val" style="font-size:12px">'+esc(order.qrString)+'</div></div><button type="button" class="btn ghost sm" data-copy="'+esc(order.qrString)+'" data-copy-label="Kode QRIS">'+ic('copy')+'Salin</button></div>';
+      if(order.payUrl) body+='<a class="btn primary block" id="payOpen" target="_blank" rel="noopener noreferrer" href="'+esc(order.payUrl)+'">'+ic('ext')+'Buka Halaman Pembayaran</a>';
+      body+='<ol class="steps"><li>Buka halaman pembayaran atau gunakan nomor VA/QRIS di atas.</li><li>Selesaikan pembayaran sesuai nominal <b>'+rp(order.amount)+'</b>.</li><li>Status akan diperbarui otomatis di halaman ini.</li></ol>';
+      body+='<div class="pay-status" id="payStatus"><span class="dot"></span><span id="payStatusText">Menunggu pembayaran…</span></div>';
+    }
+    openOv(paid?'Pembayaran Lunas':'Selesaikan Pembayaran',body,
+      paid?'<button class="btn primary" id="payClose">Tutup</button>'
+          :'<button class="btn ghost" id="payClose">Tutup</button><button class="btn primary" id="payCheck">Cek Status</button>','order');
+    bindOpen();
+    $('#payClose').onclick=closeOv;
+    if(paid) return;
+    var check=function(manual){
+      api('/api/payment-orders/'+encodeURIComponent(order.orderId)).then(function(r){
+        var o=r.data||{};
+        if(o.status==='paid'){
+          stopPoll();
+          if($('#ovBody')){ $('#payStatus').classList.add('paid'); $('#payStatusText').textContent='Pembayaran diterima. Tagihan lunas.'; }
+          toast('Pembayaran berhasil diterima','ok');
+          setTimeout(function(){ closeOv(); load(true); },900);
+        } else if(manual){ toast('Pembayaran belum diterima. Coba lagi sebentar lagi.'); }
+      }).catch(function(e){ if(manual) toast(e.message||'Gagal mengecek status.','bad'); });
+    };
+    $('#payCheck').onclick=function(){ check(true); };
+    check(false);
+    stopPoll(); pollTimer=setInterval(function(){ if(!$('#ov').classList.contains('on')||ovKind!=='order'){ stopPoll(); return; } check(false); },5000);
+  }
+
+  function openProof(invId){
+    var opens=openInvoices();
+    if(!opens.length){ toast('Tidak ada tagihan yang perlu dibayar.','ok'); return; }
+    var sel=invId?opens.filter(function(x){return x.id===invId||x.code===invId})[0]:opens[0];
+    if(!sel) sel=opens[0];
+    var opts=opens.map(function(x){return '<option value="'+esc(x.id)+'"'+(x.id===sel.id?' selected':'')+'>'+esc(x.code)+' — '+rp(x.total)+' ('+esc(per(x.period))+')</option>'}).join('');
+    openOv('Upload Bukti Transfer',
+      '<div class="form">'+
+        '<label class="field"><span>Tagihan</span><select class="input" id="pfInv">'+opts+'</select></label>'+
+        '<div class="form-row">'+
+          '<label class="field"><span>Nominal ditransfer</span><input class="input" id="pfAmt" value="'+esc(sel.total)+'" readonly></label>'+
+          '<label class="field"><span>Tanggal transfer</span><input class="input" id="pfDate" type="date" value="'+esc(D.today||'')+'"></label>'+
+        '</div>'+
+        '<label class="field"><span>Nama pengirim (opsional)</span><input class="input" id="pfSender" value="'+esc(D.customer.name||'')+'" maxlength="80" placeholder="Nama di rekening"></label>'+
+        '<label class="field"><span>Catatan (opsional)</span><input class="input" id="pfNote" maxlength="200" placeholder="mis. transfer dari BCA a.n. Budi"></label>'+
+        '<label class="field"><span>File bukti transfer</span><span class="file-drop"><input type="file" id="pfFile" accept="image/jpeg,image/png,image/webp,application/pdf"><small>JPG, PNG, WebP, atau PDF. Maksimal 2 MB. Nominal harus sama dengan total tagihan.</small></span></label>'+
+        '<p class="hint">Setelah dikirim, admin akan memverifikasi bukti transfer. Anda bisa memantau statusnya di menu Tagihan.</p>'+
+      '</div>',
+      '<button class="btn ghost" id="pfCancel">Batal</button><button class="btn primary" id="pfSend">'+ic('upload')+'Kirim Bukti</button>','proof');
+    var syncAmt=function(){ var x=opens.filter(function(i){return i.id===$('#pfInv').value})[0]; if(x) $('#pfAmt').value=x.total; };
+    $('#pfInv').onchange=syncAmt;
+    $('#pfCancel').onclick=closeOv;
+    $('#pfSend').onclick=function(){
+      var btn=this, fileEl=$('#pfFile'); var file=fileEl.files&&fileEl.files[0];
+      if(!file){ toast('Pilih file bukti transfer terlebih dahulu.','bad'); return; }
+      if(file.size>2*1024*1024){ toast('Ukuran file maksimal 2 MB.','bad'); return; }
+      var inv=opens.filter(function(i){return i.id===$('#pfInv').value})[0]; if(!inv){ toast('Tagihan tidak ditemukan.','bad'); return; }
+      btnBusy(btn,true);
+      var fr=new FileReader();
+      fr.onerror=function(){ btnBusy(btn,false); toast('Gagal membaca file. Coba file lain.','bad'); };
+      fr.onload=function(){
+        veil(true,'Mengunggah bukti transfer…');
+        api('/api/payment-proofs',{method:'POST',body:{invoiceId:inv.id,amount:inv.total,date:$('#pfDate').value,sender:$('#pfSender').value,note:$('#pfNote').value,fileName:file.name,mime:file.type,dataBase64:String(fr.result||'')}})
+          .then(function(){ veil(false); toast('Bukti transfer terkirim. Menunggu verifikasi admin.','ok'); closeOv(); load(true); })
+          .catch(function(e){ veil(false); btnBusy(btn,false); toast(e.message||'Gagal mengunggah bukti transfer.','bad'); });
+      };
+      fr.readAsDataURL(file);
+    };
+  }
+
+  /* ---------- invoices ---------- */
+  function openInvoiceDetail(id){
+    var x=findInv(id); if(!x) return;
+    var flags=x.status==='paid'?'<span class="flag paid">Lunas</span>':x.status==='debt'?'<span class="flag wait">Hutang</span>':x.status==='expired'?'<span class="flag gray">Kedaluwarsa</span>':(x.late?'<span class="flag late">Terlambat</span>':'<span class="flag wait">Belum dibayar</span>');
+    var body='<table class="r-table">'+
+      '<tr><td>No. invoice</td><td>'+esc(x.code)+'</td></tr>'+
+      '<tr><td>Jenis</td><td>'+esc(x.type||'—')+'</td></tr>'+
+      '<tr><td>Periode</td><td>'+esc(per(x.period))+'</td></tr>'+
+      (x.description?'<tr><td>Keterangan</td><td>'+esc(x.description)+'</td></tr>':'')+
+      '<tr><td>Jatuh tempo</td><td>'+esc(dmy(x.dueDate))+'</td></tr>'+
+      '<tr><td>Status</td><td>'+flags+'</td></tr>'+
+      (x.paidAt?'<tr><td>Tanggal bayar</td><td>'+esc(dmy(x.paidAt))+'</td></tr>':'')+
+      (x.method?'<tr><td>Metode</td><td>'+esc(x.method)+'</td></tr>':'')+
+      '<tr class="r-total"><td>Total</td><td>'+rp(x.total)+'</td></tr>'+
+    '</table>'+
+    (x.status==='paid'?'<div class="r-note">Tagihan ini sudah <b>LUNAS</b>. Terima kasih.</div>':'<div class="r-note">Selesaikan pembayaran sebelum jatuh tempo agar layanan tidak terisolir.</div>');
+    var foot;
+    if(x.status==='paid'){
+      foot='<button class="btn ghost" id="ivPrint">Cetak</button><button class="btn primary" id="ivClose">Tutup</button>';
+    } else {
+      foot='<button class="btn ghost" id="ivProof">Upload Bukti</button>'+(D.gateways&&D.gateways.length?'<button class="btn primary" id="ivPay">Bayar Online</button>':'<button class="btn primary" id="ivClose">Tutup</button>');
+    }
+    openOv('Detail Tagihan',body,foot,'invoice');
+    $('#ivClose')&&($('#ivClose').onclick=closeOv);
+    $('#ivPay')&&($('#ivPay').onclick=function(){ openPay(x); });
+    $('#ivProof')&&($('#ivProof').onclick=function(){ openProof(x.id); });
+    $('#ivPrint')&&($('#ivPrint').onclick=function(){ printInvoice(x); });
+  }
+  function printInvoice(x){
+    var co=D.company||{},c=D.customer;
+    $('#printArea').innerHTML='<h2>'+esc(co.name||'')+'</h2><div class="muted">'+esc(co.address||'')+' '+esc(co.phone||'')+'</div>'+
+      '<h2 style="margin-top:18px;font-size:16px">'+(x.status==='paid'?'Bukti Pembayaran':'Tagihan')+'</h2>'+
+      '<table>'+
+        '<tr><td>No. invoice</td><td>'+esc(x.code)+'</td></tr>'+
+        '<tr><td>Pelanggan</td><td>'+esc(c.name)+' (@'+esc(c.username)+')</td></tr>'+
+        '<tr><td>Periode</td><td>'+esc(per(x.period))+'</td></tr>'+
+        '<tr><td>Keterangan</td><td>'+esc(x.type)+(x.description?' — '+esc(x.description):'')+'</td></tr>'+
+        '<tr><td>Jatuh tempo</td><td>'+esc(dmy(x.dueDate))+'</td></tr>'+
+        (x.status==='paid'?'<tr><td>Tanggal bayar</td><td>'+esc(dmy(x.paidAt))+'</td></tr><tr><td>Metode</td><td>'+esc(x.method||'—')+'</td></tr>':'')+
+        '<tr class="tot"><td>Total</td><td>'+rp(x.total)+'</td></tr>'+
+      '</table><div class="muted" style="margin-top:14px">Status: '+(x.status==='paid'?'LUNAS':'BELUM DIBAYAR')+'</div>';
+    window.print();
+  }
+
+  /* ---------- tiket ---------- */
+  function openTicketForm(){
+    var cats=['Internet','Gangguan','Tagihan','Pemasangan','Lainnya'];
+    var opts=cats.map(function(c){return '<option>'+c+'</option>'}).join('');
+    openOv('Buat Tiket Gangguan',
+      '<div class="form">'+
+        '<label class="field"><span>Judul gangguan</span><input class="input" id="tkTitle" maxlength="160" placeholder="mis. Internet lambat / lampu LOS merah"></label>'+
+        '<div class="form-row">'+
+          '<label class="field"><span>Kategori</span><select class="input" id="tkCat">'+opts+'</select></label>'+
+          '<label class="field"><span>Prioritas</span><select class="input" id="tkPri"><option value="rendah">Rendah</option><option value="normal" selected>Normal</option><option value="tinggi">Tinggi</option><option value="darurat">Darurat</option></select></label>'+
+        '</div>'+
+        '<label class="field"><span>Deskripsi masalah</span><textarea class="input" id="tkDesc" maxlength="1000" placeholder="Jelaskan kendala yang Anda alami..."></textarea></label>'+
+        '<p class="hint">Tiket akan diteruskan ke admin wilayah '+esc(D.customer.region||D.company.name||'')+'. Anda bisa memantau balasan di menu Bantuan.</p>'+
+      '</div>',
+      '<button class="btn ghost" id="tkCancel">Batal</button><button class="btn primary" id="tkSend">'+ic('ticket')+'Kirim Tiket</button>','ticket-form');
+    $('#tkCancel').onclick=closeOv;
+    $('#tkSend').onclick=function(){
+      var btn=this,title=$('#tkTitle').value.trim();
+      if(!title){ toast('Judul gangguan wajib diisi.','bad'); $('#tkTitle').focus(); return; }
+      btnBusy(btn,true);
+      api('/api/tickets',{method:'POST',body:{title:title,category:$('#tkCat').value,priority:$('#tkPri').value,description:$('#tkDesc').value}})
+        .then(function(r){ toast('Tiket '+r.data.code+' berhasil dibuat.','ok'); closeOv(); tab='help'; load(true); })
+        .catch(function(e){ btnBusy(btn,false); toast(e.message||'Gagal membuat tiket.','bad'); });
+    };
+  }
+  function openTicket(t){
+    if(!t) return;
+    var canReply=t.status!=='selesai'&&t.status!=='batal';
+    var comments=(t.comments||[]).map(function(c){
+      return '<div class="tl-item'+(c.portal?' portal':'')+'"><div class="tl-top"><b>'+esc(c.by||'sistem')+'</b><span>'+esc(dt(c.at))+'</span></div><div class="tl-text">'+esc(c.text||'')+'</div></div>';
+    }).join('');
+    var body='<div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin-bottom:10px">'+
+      '<span class="flag '+(ticketTone[t.status]||'gray')+'">'+esc(ticketStatus[t.status]||t.status)+'</span>'+
+      '<span class="flag '+(prioTone[t.priority]||'gray')+'">Prioritas '+esc(prioLabel[t.priority]||t.priority)+'</span>'+
+      '<span class="hint">'+esc(t.category||'Internet')+'</span></div>'+
+      '<h4 style="font-size:15px;line-height:1.4;margin-bottom:6px">'+esc(t.title)+'</h4>'+
+      (t.description?'<div class="tl-text" style="margin-bottom:8px">'+esc(t.description)+'</div>':'')+
+      '<div class="hint">Dibuat '+esc(dt(t.createdAt))+' · Diperbarui '+esc(dt(t.updatedAt))+'</div>'+
+      '<div class="timeline">'+(comments||'<div class="hint">Belum ada catatan.</div>')+'</div>'+
+      (canReply?'<div class="form" style="margin-top:14px"><label class="field"><span>Balasan / informasi tambahan</span><textarea class="input" id="tkReply" maxlength="800" placeholder="Tulis balasan untuk admin..."></textarea></label></div>':'<div class="banner ok" style="margin-top:14px">'+ic('check')+'<div>Tiket ini sudah ditutup. Buat tiket baru bila masih ada kendala.</div></div>');
+    var foot=canReply?'<button class="btn ghost" id="tkClose">Tutup</button><button class="btn primary" id="tkReplyBtn">'+ic('send')+'Kirim Balasan</button>':'<button class="btn primary" id="tkClose">Tutup</button>';
+    openOv('Tiket '+(t.code||''),body,foot,'ticket');
+    $('#tkClose').onclick=closeOv;
+    if(canReply) $('#tkReplyBtn').onclick=function(){
+      var btn=this,text=$('#tkReply').value.trim(); if(!text){ toast('Tulis balasan terlebih dahulu.','bad'); $('#tkReply').focus(); return; }
+      btnBusy(btn,true);
+      api('/api/tickets/'+encodeURIComponent(t.id)+'/comment',{method:'POST',body:{text:text}})
+        .then(function(){ toast('Balasan terkirim.','ok'); return load(true); })
+        .then(function(){ var nt=findTicket(t.id); if(nt) openTicket(nt); else closeOv(); })
+        .catch(function(e){ btnBusy(btn,false); toast(e.message||'Gagal mengirim balasan.','bad'); });
+    };
+  }
+
+  /* ---------- ganti sandi ---------- */
+  function bindAccount(){
+    var f=$('#pwForm'); if(!f) return;
+    f.onsubmit=function(ev){
+      ev.preventDefault();
+      var btn=$('#pwBtn'),cur=$('#pwCur').value,next=$('#pwNew').value,conf=$('#pwConf').value;
+      if(!cur){ toast('Isi kata sandi saat ini.','bad'); return; }
+      if(next.length<6||/\s/.test(next)){ toast('Kata sandi baru minimal 6 karakter tanpa spasi.','bad'); return; }
+      if(next!==conf){ toast('Konfirmasi kata sandi baru tidak cocok.','bad'); return; }
+      btnBusy(btn,true);
+      api('/api/change-password',{method:'POST',body:{currentPassword:cur,newPassword:next}})
+        .then(function(){ toast('Kata sandi PPPoE berhasil diubah.','ok'); f.reset(); btnBusy(btn,false); })
+        .catch(function(e){ btnBusy(btn,false); toast(e.message||'Gagal mengubah kata sandi.','bad'); });
+    };
+  }
+
+  /* ---------- render ---------- */
+  function billCard(x,withActions){
+    var flag=x.status==='paid'?'<span class="flag paid">Lunas</span>':x.status==='debt'?'<span class="flag wait">Hutang</span>':x.status==='expired'?'<span class="flag gray">Kedaluwarsa</span>':(x.late?'<span class="flag late">Terlambat</span>':'<span class="flag wait">Belum dibayar</span>');
+    var meta=flag+' · '+esc(x.type||'')+' · '+esc(per(x.period))+(x.dueDate?' · jatuh tempo '+esc(dmy(x.dueDate)):'')+(x.status==='paid'?' · dibayar '+esc(dmy(x.paidAt))+(x.method?' ('+esc(x.method)+')':''):'');
+    return '<div class="inv"><div class="head"><button type="button" class="icon-link" data-inv="'+esc(x.id)+'"><span class="code">'+esc(x.code)+'</span></button><span class="amt">'+rp(x.total)+'</span></div>'+
+      '<div class="meta">'+meta+'</div>'+
+      (withActions&&x.status!=='paid'?'<div class="actions">'+invoiceActions(x)+'<button type="button" class="btn ghost sm" data-inv="'+esc(x.id)+'">'+ic('file')+'Detail</button></div>':'<div class="actions"><button type="button" class="btn ghost sm" data-inv="'+esc(x.id)+'">'+ic('file')+'Lihat</button></div>')+
+    '</div>';
+  }
+
+  function homeView(){
+    var c=D.customer,s=D.service,co=D.company||{};
+    var st=statusLabel[s.status]||'Tidak diketahui';
+    var statusChip='<span class="chip hollow"><span class="dot" style="background:'+(s.status==='active'?'#4ade80':'#fca5a5')+';box-shadow:none"></span>'+esc(st)+'</span>';
+    var netChip=s.status==='active'?'<span class="chip '+(s.online?'':'off')+'"><span class="dot"></span>'+(s.online?'Online':'Offline')+'</span>':'';
+    var ban='';
+    if(s.status==='isolir') ban='<div class="banner bad">'+ic('warn')+'<div><b>Internet sedang diisolir.</b> Selesaikan tagihan di bawah. Setelah pembayaran dikonfirmasi, internet aktif kembali otomatis.</div></div>';
+    else if(s.status==='stopped') ban='<div class="banner warn">'+ic('warn')+'<div><b>Layanan dihentikan.</b> Hubungi admin untuk mengaktifkan kembali layanan Anda.</div></div>';
+    else if(s.daysLeft!=null&&s.daysLeft<0) ban='<div class="banner warn">'+ic('warn')+'<div><b>Jatuh tempo sudah lewat '+(-s.daysLeft)+' hari.</b> Segera lakukan pembayaran agar internet tidak terisolir.</div></div>';
+    else if(s.daysLeft!=null&&s.daysLeft<=3) ban='<div class="banner warn">'+ic('warn')+'<div><b>Jatuh tempo '+(s.daysLeft===0?'hari ini':s.daysLeft+' hari lagi')+'.</b> Bayar tepat waktu agar layanan tidak terganggu.</div></div>';
+
+    var cycle=30,left=s.daysLeft,pct=left==null?100:Math.max(0,Math.min(100,Math.round((left/cycle)*100)));
+    var pcls=left==null?'':left<0?'bad':left<=7?'warn':'ok';
+    var prog='';
+    if(left!=null){
+      prog='<div class="progress '+pcls+'"><i style="width:'+pct+'%"></i></div><div class="progress-cap"><span>'+(left<0?'Lewat '+(-left)+' hari':'Sisa '+left+' hari')+'</span><span>siklus 30 hari</span></div>';
+    }
+
+    var opens=openInvoices();
+    var openHtml=opens.length?opens.map(function(x){return billCard(x,true)}).join(''):
+      '<div class="empty">'+ic('check')+'<div>Tidak ada tagihan tertunggak.<br>Terima kasih sudah membayar tepat waktu.</div></div>';
+
+    var bankHtml=D.bank?'<div class="card"><h2>'+ic('card')+'Cara membayar manual</h2><div class="bank" id="bankText">'+esc(D.bank)+'</div>'+
+      '<div class="copy-row"><span class="hint">Sudah transfer? Upload bukti di menu Tagihan agar cepat diverifikasi.</span><button type="button" class="btn ghost sm" data-copy="'+esc(D.bank)+'" data-copy-label="Info pembayaran">'+ic('copy')+'Salin</button></div>'+
+      '<div class="actions">'+(opens.length?'<button type="button" class="btn primary sm" data-proof="'+esc(opens[0].id)+'">'+ic('upload')+'Upload Bukti Transfer</button>':'')+(wa('Halo admin, saya '+c.username+' ingin konfirmasi pembayaran.')?waBtn('Halo admin, saya '+c.username+' ingin konfirmasi pembayaran.','wa sm','Chat Admin'):'')+'</div></div>':'';
+
+    return '<div class="hero">'+
+        '<div class="hi">Selamat datang,</div>'+
+        '<h1>'+esc(c.name||c.username)+'</h1>'+
+        '<div class="sub">@'+esc(c.username)+(c.region?' · '+esc(c.region):'')+'</div>'+
+        '<div class="chips">'+statusChip+netChip+'<span class="chip hollow">'+esc(s.packageName||s.package||'Paket belum diatur')+'</span></div>'+
+        '<div class="due"><div><div class="lbl">Jatuh tempo berikutnya</div><div class="val">'+(s.due?esc(dmy(s.due)):'—')+'</div></div>'+
+        '<div class="right"><div class="lbl">Tarif bulanan</div><div class="val">'+(s.price?rp(s.price):'—')+'</div></div></div>'+
+      '</div>'+
+      ban+
+      '<div class="grid two" style="margin-top:14px">'+
+        '<div>'+
+          '<div class="card"><h2>'+ic('wifi')+'Layanan internet</h2>'+
+            '<div class="kv">'+
+              '<div><div class="k">Paket</div><div class="v">'+esc(s.packageName||s.package||'—')+'</div></div>'+
+              '<div><div class="k">Status</div><div class="v">'+esc(st)+'</div></div>'+
+              '<div><div class="k">IP saat ini</div><div class="v mono">'+esc(s.ip||'—')+'</div></div>'+
+              '<div><div class="k">Terhubung</div><div class="v">'+esc(s.uptime||'—')+'</div></div>'+
+              (s.speed?'<div><div class="k">Kecepatan</div><div class="v">'+esc(s.speed)+'</div></div>':'')+
+              '<div><div class="k">Pemakaian sesi</div><div class="v">'+esc(fmtBytes(s.bytesIn))+' ↓ / '+esc(fmtBytes(s.bytesOut))+' ↑</div></div>'+
+            '</div>'+prog+
+          '</div>'+
+          bankHtml+
+        '</div>'+
+        '<div>'+
+          '<div class="card"><h2>'+ic('bill')+'Tagihan belum dibayar</h2>'+(opens.length?'<div class="total-bar"><div><small>Total belum dibayar</small><b>'+rp(opens.reduce(function(a,x){return a+Number(x.total||0)},0))+'</b></div><button type="button" class="btn primary sm" data-tab="bills">Lihat semua</button></div>':'')+openHtml+'</div>'+
+          '<div class="card"><h2>'+ic('help')+'Butuh bantuan?</h2>'+
+            '<div style="font-size:14px;font-weight:650">'+esc(co.name||'')+'</div>'+
+            (co.address?'<div class="hint" style="margin-top:4px">'+esc(co.address)+'</div>':'')+
+            (co.phone?'<div class="hint">Telepon: '+esc(co.phone)+'</div>':'')+
+            (co.email?'<div class="hint">Email: '+esc(co.email)+'</div>':'')+
+            '<div class="actions">'+(wa('Halo admin, saya '+c.username+' butuh bantuan terkait layanan internet.')?waBtn('Halo admin, saya '+c.username+' butuh bantuan terkait layanan internet.','wa','Hubungi WhatsApp'):'')+(co.email?'<a class="btn ghost" href="mailto:'+esc(co.email)+'">Email admin</a>':'')+'</div>'+
+          '</div>'+
+        '</div>'+
+      '</div>'+
+      '<div class="foot">Diperbarui '+new Date().toLocaleTimeString('id-ID',{hour:'2-digit',minute:'2-digit'})+' · otomatis tiap 60 detik<br>© '+new Date().getFullYear()+' '+esc(co.name||'')+'</div>';
+  }
+
+  function billsView(){
+    var opens=openInvoices();
+    var openHtml=opens.length?'<div class="total-bar"><div><small>'+opens.length+' tagihan belum dibayar</small><b>'+rp(opens.reduce(function(a,x){return a+Number(x.total||0)},0))+'</b></div><button type="button" class="btn primary sm" data-proof="'+esc(opens[0].id)+'">'+ic('upload')+'Upload Bukti</button></div>'+opens.map(function(x){return billCard(x,true)}).join(''):
+      '<div class="empty">'+ic('check')+'<div>Tidak ada tagihan belum dibayar.<br>Terima kasih sudah membayar tepat waktu.</div></div>';
+
+    var orders=D.orders||[];
+    var orderHtml=orders.length?orders.map(function(o){
+      var pending=o.status!=='paid';
+      return '<div class="order"><div class="row"><div><b>'+esc(o.invoiceCode||'')+' · '+rp(o.amount)+'</b><div class="sub">'+esc(o.providerLabel||o.provider||'')+' · '+esc(dt(o.createdAt))+'</div></div>'+orderStatus(o.status)+'</div>'+
+        '<div class="actions">'+(pending?'<button type="button" class="btn primary sm" data-order="'+esc(o.orderId)+'">'+ic('card')+'Selesaikan Pembayaran</button>':'')+'</div></div>';
+    }).join(''):'<div class="empty">'+ic('card')+'<div>Belum ada transaksi pembayaran online.</div></div>';
+
+    var proofs=D.proofs||[];
+    var proofHtml=proofs.length?proofs.map(function(p){
+      return '<div class="proof"><div class="row"><div><b>'+esc(p.invoiceCode||'')+' · '+rp(p.amount)+'</b><div class="sub">'+esc(dmy(p.date))+(p.sender?' · '+esc(p.sender):'')+' · '+esc(p.fileName||'')+'</div>'+(p.status==='ditolak'&&p.reason?'<div class="sub" style="color:#b91c1c">Alasan: '+esc(p.reason)+'</div>':'')+'</div>'+proofStatus(p.status)+'</div>'+
+        '<div class="actions"><a class="btn ghost sm" target="_blank" rel="noopener" href="/api/payment-proofs/'+encodeURIComponent(p.id)+'/file">'+ic('file')+'Lihat file</a>'+(p.status==='menunggu'?'<button type="button" class="btn danger sm" data-delproof="'+esc(p.id)+'">'+ic('trash')+'Hapus</button>':'')+'</div></div>';
+    }).join(''):'<div class="empty">'+ic('upload')+'<div>Belum ada bukti transfer yang diunggah.</div></div>';
+
+    var hist=(D.invoices||[]).filter(function(x){return x.status==='paid'||x.status==='expired'}).map(function(x){return billCard(x,false)}).join('');
+    var histHtml=hist||'<div class="empty">'+ic('clock')+'<div>Belum ada riwayat tagihan.</div></div>';
+
+    var pays=(D.payments||[]);
+    var payHtml=pays.length?pays.map(function(p){
+      return '<div class="order"><div class="row"><div><b>'+rp(p.amount)+'</b><div class="sub">'+esc(dmy(p.date))+' · '+esc(per(p.period))+(p.method?' · '+esc(p.method):'')+(p.invoiceCode?' · '+esc(p.invoiceCode):'')+'</div>'+(p.note?'<div class="sub">'+esc(p.note)+'</div>':'')+'</div><span class="flag paid">Tercatat</span></div></div>';
+    }).join(''):'<div class="empty">'+ic('clock')+'<div>Belum ada riwayat pembayaran.</div></div>';
+
+    return '<div class="card"><h2>'+ic('bill')+'Tagihan belum dibayar</h2>'+openHtml+'</div>'+
+      '<div class="card section-gap"><h2>'+ic('card')+'Pembayaran online</h2>'+orderHtml+'</div>'+
+      '<div class="card"><h2>'+ic('upload')+'Bukti transfer manual</h2>'+proofHtml+
+        (opens.length?'<div class="actions"><button type="button" class="btn primary" data-proof="'+esc(opens[0].id)+'">'+ic('upload')+'Upload Bukti Transfer</button></div>':'')+
+      '</div>'+
+      '<div class="card"><h2>'+ic('file')+'Riwayat tagihan</h2>'+histHtml+'</div>'+
+      '<div class="card"><h2>'+ic('clock')+'Riwayat pembayaran</h2>'+payHtml+'</div>'+
+      '<div class="foot">Data tagihan & pembayaran tersimpan aman di server '+esc((D.company&&D.company.name)||'')+'.</div>';
+  }
+
+  function helpView(){
+    var tickets=D.tickets||[];
+    var ticketHtml=tickets.length?tickets.map(function(t){
+      return '<div class="ticket" data-ticket="'+esc(t.id)+'"><div class="t-top"><span class="t-code">'+esc(t.code)+'</span><span class="flag '+(ticketTone[t.status]||'gray')+'">'+esc(ticketStatus[t.status]||t.status)+'</span></div>'+
+        '<div class="t-title">'+esc(t.title)+'</div>'+
+        '<div class="t-meta">'+esc(t.category||'Internet')+' · Prioritas '+esc(prioLabel[t.priority]||t.priority)+' · '+esc(dt(t.updatedAt))+' · '+((t.comments||[]).length)+' catatan</div></div>';
+    }).join(''):'<div class="empty">'+ic('ticket')+'<div>Belum ada tiket bantuan.<br>Buat tiket bila mengalami gangguan layanan.</div></div>';
+    var co=D.company||{},c=D.customer;
+    return '<div class="card"><div class="sec-head"><div><h3>Pusat Bantuan</h3><span class="hint">Kendala internet, tagihan, atau pemasangan</span></div><button type="button" class="btn primary sm" id="newTicket">'+ic('ticket')+'Buat Tiket</button></div>'+
+        ticketHtml+'</div>'+
+      '<div class="card"><h2>'+ic('help')+'Kontak admin</h2>'+
+        '<div style="font-size:14px;font-weight:650">'+esc(co.name||'')+'</div>'+
+        (co.address?'<div class="hint" style="margin-top:4px">'+esc(co.address)+'</div>':'')+
+        (co.phone?'<div class="hint">Telepon: '+esc(co.phone)+'</div>':'')+
+        (co.email?'<div class="hint">Email: '+esc(co.email)+'</div>':'')+
+        '<div class="actions">'+(wa('Halo admin, saya '+c.username+' butuh bantuan terkait layanan internet.')?waBtn('Halo admin, saya '+c.username+' butuh bantuan terkait layanan internet.','wa','Chat WhatsApp'):'')+(co.email?'<a class="btn ghost" href="mailto:'+esc(co.email)+'">Email admin</a>':'')+'</div>'+
+      '</div>';
+  }
+
+  function accountView(){
+    var c=D.customer,s=D.service,co=D.company||{};
+    return '<div class="card"><h2>'+ic('user')+'Data pelanggan</h2><div class="kv">'+
+        '<div><div class="k">Nama</div><div class="v">'+esc(c.name||'—')+'</div></div>'+
+        '<div><div class="k">Username PPPoE</div><div class="v mono">'+esc(c.username)+'</div></div>'+
+        '<div><div class="k">Wilayah</div><div class="v">'+esc(c.region||'—')+'</div></div>'+
+        '<div><div class="k">Nomor HP</div><div class="v">'+esc(c.phone||'—')+'</div></div>'+
+      '</div></div>'+
+      '<div class="card"><h2>'+ic('wifi')+'Paket & layanan</h2><div class="kv">'+
+        '<div><div class="k">Paket</div><div class="v">'+esc(s.packageName||s.package||'—')+'</div></div>'+
+        '<div><div class="k">Tarif bulanan</div><div class="v">'+(s.price?rp(s.price):'—')+'</div></div>'+
+        '<div><div class="k">Kecepatan</div><div class="v">'+esc(s.speed||'—')+'</div></div>'+
+        '<div><div class="k">Profil PPPoE</div><div class="v mono">'+esc(s.package||'—')+'</div></div>'+
+        '<div><div class="k">Status layanan</div><div class="v">'+esc(statusLabel[s.status]||s.status)+'</div></div>'+
+        '<div><div class="k">Jatuh tempo</div><div class="v">'+(s.due?esc(dmy(s.due)):'—')+'</div></div>'+
+      '</div></div>'+
+      '<div class="card"><h2>'+ic('lock')+'Ganti kata sandi PPPoE</h2>'+
+        '<form class="form" id="pwForm" autocomplete="off">'+
+          '<label class="field"><span>Kata sandi saat ini</span><input class="input" id="pwCur" type="password" autocomplete="current-password" required></label>'+
+          '<div class="form-row">'+
+            '<label class="field"><span>Kata sandi baru</span><input class="input" id="pwNew" type="password" autocomplete="new-password" minlength="6" maxlength="64" required></label>'+
+            '<label class="field"><span>Ulangi kata sandi baru</span><input class="input" id="pwConf" type="password" autocomplete="new-password" minlength="6" maxlength="64" required></label>'+
+          '</div>'+
+          '<p class="hint">Gunakan 6–64 karakter tanpa spasi. Kata sandi baru langsung berlaku untuk koneksi PPPoE Anda.</p>'+
+          '<div class="actions"><button type="submit" class="btn primary" id="pwBtn">'+ic('lock')+'Simpan Kata Sandi</button></div>'+
+        '</form>'+
+      '</div>'+
+      '<div class="card"><h2>'+ic('info')+'Informasi perusahaan</h2>'+
+        '<div style="font-size:14px;font-weight:650">'+esc(co.name||'')+'</div>'+
+        (co.address?'<div class="hint" style="margin-top:4px">'+esc(co.address)+'</div>':'')+
+        (co.phone?'<div class="hint">Telepon: '+esc(co.phone)+'</div>':'')+
+        (co.email?'<div class="hint">Email: '+esc(co.email)+'</div>':'')+
+        (co.website?'<div class="hint">Website: '+esc(co.website)+'</div>':'')+
+        '<div class="actions"><button type="button" class="btn danger" id="logoutBtn">Keluar dari akun</button></div>'+
+      '</div>';
+  }
+
+  function bindView(){
+    var root=$('#root');
+    $$('[data-inv]',root).forEach(function(b){ b.onclick=function(){ openInvoiceDetail(b.getAttribute('data-inv')); }; });
+    $$('[data-pay]',root).forEach(function(b){ b.onclick=function(){ var x=findInv(b.getAttribute('data-pay')); if(x) openPay(x); }; });
+    $$('[data-proof]',root).forEach(function(b){ b.onclick=function(){ openProof(b.getAttribute('data-proof')); }; });
+    $$('[data-tab]',root).forEach(function(b){ b.onclick=function(){ setTab(b.getAttribute('data-tab')); }; });
+    $$('[data-order]',root).forEach(function(b){ b.onclick=function(){
+      var id=b.getAttribute('data-order'); var o=(D.orders||[]).filter(function(x){return x.orderId===id})[0];
+      if(o) openOrder(o); else api('/api/payment-orders/'+encodeURIComponent(id)).then(function(r){ openOrder(r.data); }).catch(function(e){ toast(e.message||'Transaksi tidak ditemukan.','bad'); });
+    }; });
+    $$('[data-ticket]',root).forEach(function(b){ b.onclick=function(){ var t=findTicket(b.getAttribute('data-ticket')); if(t) openTicket(t); }; });
+    $$('[data-delproof]',root).forEach(function(b){ b.onclick=function(){
+      var id=b.getAttribute('data-delproof');
+      confirmAsk('Hapus bukti transfer?','Bukti transfer yang dihapus tidak bisa dikembalikan. Anda dapat mengunggah ulang bukti yang benar.','Hapus',function(){
+        var yes=$('#cfYes'); btnBusy(yes,true);
+        api('/api/payment-proofs/'+encodeURIComponent(id),{method:'DELETE'}).then(function(){ toast('Bukti transfer dihapus.','ok'); closeOv(); load(true); })
+          .catch(function(e){ btnBusy(yes,false); toast(e.message||'Gagal menghapus bukti.','bad'); });
+      },true);
+    }; });
+    $('#newTicket')&&($('#newTicket').onclick=openTicketForm);
+    bindAccount();
+    $('#logoutBtn')&&($('#logoutBtn').onclick=askLogout);
+  }
+
+  function draw(){
+    if(!D) return;
+    var v=tab==='bills'?billsView():tab==='help'?helpView():tab==='account'?accountView():homeView();
+    var r=$('#root'); r.innerHTML='<div class="view">'+v+'</div>';
+    $$('#tabs [data-tab],#bnav [data-tab]').forEach(function(b){ b.classList.toggle('on',b.getAttribute('data-tab')===tab); });
+    bindView();
+  }
+  function setTab(t){
+    if(['home','bills','help','account'].indexOf(t)<0) return;
+    tab=t; draw(); try{ window.scrollTo({top:0,behavior:'smooth'}); }catch(e){ window.scrollTo(0,0); }
+  }
+  function askLogout(){
+    confirmAsk('Keluar dari client area?','Anda akan diarahkan kembali ke halaman masuk.','Keluar',async function(){
+      try{ await api('/logout',{method:'POST'}); }catch(e){}
+      location.href='/login';
+    },true);
+  }
+
+  /* ---------- load ---------- */
+  function showError(err){
+    $('#skeleton').hidden=true; $('#root').hidden=true; $('#tabs').hidden=true; $('#bnav').hidden=true;
+    $('#error').hidden=false; $('#errorText').textContent=(err&&err.message)||'Server tidak terjangkau. Periksa koneksi Anda lalu coba lagi.';
+  }
   async function load(silent){
     if(busy) return; busy=true;
     var rb=$('#refresh'); rb.classList.add('spinning');
     try{
-      var r=await fetch('/api/me',{headers:{'Accept':'application/json'},cache:'no-store'});
-      if(r.status===401){ location.href='/login'; return; }
-      var d=await r.json().catch(function(){return {}});
-      if(!r.ok||!d.ok){
-        if(D&&silent){ toast(d.error||'Gagal memperbarui data.'); }
-        else { $('#skeleton').hidden=true; $('#error').hidden=false; $('#errorText').textContent=d.error||('Gagal memuat data ('+r.status+').'); }
-        return;
+      var d=await api('/api/me');
+      D=d;
+      if(!silent){
+        $('#skeleton').hidden=true; $('#error').hidden=true; $('#root').hidden=false; $('#tabs').hidden=false; $('#bnav').hidden=false;
+        draw();
+      } else {
+        draw(); toast('Data diperbarui','ok');
       }
-      D=d; draw();
-      if(silent) toast('Data diperbarui');
     }catch(e){
-      if(D&&silent){ toast('Tidak bisa menghubungi server.'); }
-      else { $('#skeleton').hidden=true; $('#error').hidden=false; $('#errorText').textContent='Server tidak terjangkau. Periksa koneksi Anda lalu coba lagi.'; }
+      if(D&&silent) toast(e.message||'Gagal memperbarui data.','bad');
+      else showError(e);
     }finally{ busy=false; rb.classList.remove('spinning'); }
   }
 
+  /* ---------- events ---------- */
   $('#refresh').onclick=function(){ load(true); };
+  $('#outTop').onclick=askLogout;
   $('#retry').onclick=function(){ $('#error').hidden=true; $('#skeleton').hidden=false; load(false); };
-  $('#out').onclick=function(){
-    openOv('Keluar dari client area?','<p>Anda akan diarahkan kembali ke halaman masuk.</p>',
-      '<button class="btn ghost" id="oCancel">Batal</button><button class="btn primary" id="oYes">Keluar</button>','logout');
-    $('#oCancel').onclick=closeOv;
-    $('#oYes').onclick=async function(){ try{ await fetch('/logout',{method:'POST'}); }catch(e){} location.href='/login'; };
-  };
+  $$('#tabs [data-tab],#bnav [data-tab]').forEach(function(b){ b.onclick=function(){ setTab(b.getAttribute('data-tab')); }; });
   $('#ovX').onclick=closeOv;
   $('#ov').addEventListener('mousedown',function(e){ if(e.target===$('#ov')) closeOv(); });
   document.addEventListener('keydown',function(e){ if(e.key==='Escape'&&$('#ov').classList.contains('on')) closeOv(); });
-
-  document.addEventListener('visibilitychange',function(){
-    if(document.hidden){ clearInterval(timer); timer=null; }
-    else if(!timer){ load(true); timer=setInterval(function(){ load(true); },60000); }
+  document.addEventListener('click',function(e){
+    var b=e.target&&e.target.closest?e.target.closest('[data-copy]'):null;
+    if(b&&!$('#ov').contains(b)){ copy(b.getAttribute('data-copy'),b.getAttribute('data-copy-label')||'Teks'); }
   });
-  timer=setInterval(function(){ if(!document.hidden) load(true); },60000);
+  document.addEventListener('visibilitychange',function(){
+    if(!document.hidden && D && !pollTimer) load(true);
+  });
+  setInterval(function(){ if(!document.hidden && D && !pollTimer && !busy) load(true); },60000);
 
   load(false);
+  bindOpen();
 })();
 </script></body></html>

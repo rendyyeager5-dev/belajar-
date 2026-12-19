@@ -46,7 +46,7 @@
     return { ov, close };
   }
 
-  const I = { q: '', status: '', month: '', year: '', region: '', agent: '', page: 1, size: 20, d: null, regions: [], areas: [], loading: false };
+  const I = { q: '', status: '', month: '', year: '', region: '', agent: '', page: 1, size: 20, d: null, regions: [], areas: [], loading: false, gateways: [], orders: [] };
 
   function addTab(id, label, html, onShow) {
     const nav = $('nav.tabs');
@@ -73,9 +73,10 @@
     if (I.loading) return; I.loading = true;
     const qs = new URLSearchParams({ page: I.page, size: I.size });
     ['q', 'status', 'month', 'year', 'region', 'agent'].forEach((k) => { if (I[k]) qs.set(k, I[k]); });
-    const [d, rg] = await Promise.all([j('/api/invoices?' + qs), I.regions.length ? null : j('/api/regions')]);
+    const [d, rg, og] = await Promise.all([j('/api/invoices?' + qs), I.regions.length ? null : j('/api/regions'), j('/api/payment-orders').catch(() => null)]);
     I.loading = false;
     if (rg && rg.ok) I.regions = rg.data || [];
+    if (og && og.ok) { I.gateways = Array.isArray(og.gateways) ? og.gateways : []; I.orders = Array.isArray(og.data) ? og.data : []; }
     if (!d.ok) { setMsg($('#ivMsg'), false, d.error || 'Gagal memuat invoice.'); return; }
     I.d = d; I.page = d.page;
     if (keepMsg !== true) setMsg($('#ivMsg'), true, '');
@@ -111,7 +112,7 @@
         <td data-label="Metode"><div class="iv-c">${esc(x.method) || '-'}</div></td>
         <td data-label="Status"><div class="iv-c"><span class="mod-pill ${st[1]}">${st[0]}</span>${late ? ' <span class="mod-pill bad">Terlambat</span>' : ''}${x.status === 'paid' && x.newDue ? `<div class="mod-note">Jatuh Tempo Selanjutnya</div><b>${esc(fmtDate(x.newDue))}</b>` : ''}</div></td>
         <td data-label="Jatuh tempo / Paid / Acc By"><div class="iv-c">${x.status === 'paid' ? `<div class="iv-due ok"><i></i><span>${esc(fmtDate(x.paidAt))}${x.paidAtIso ? '<br>' + esc(timeOf(x.paidAtIso)) : ''}</span></div>${x.paidBy ? `<div class="mod-note iv-up">${esc(x.paidBy)}</div>` : ''}` : `<div class="iv-due ${dot}"><i></i><span>${esc(fmtDate(x.dueDate))}</span></div>`}</div></td>
-        <td data-label=""><div class="iv-c"><div class="iv-acts2">${open ? btn('pay', IC.card, 'Bayar / Hutang') + btn('expire', IC.warn, 'Expired') + btn('remind', IC.send, 'Reminder') : ''}${btn('detail', IC.open, 'Detail')}</div></div></td></tr>`;
+        <td data-label=""><div class="iv-c"><div class="iv-acts2">${open ? (I.gateways.length ? btn('online', IC.card, 'Bayar Online') : '') + btn('pay', IC.card, 'Bayar / Hutang') + btn('expire', IC.warn, 'Expired') + btn('remind', IC.send, 'Reminder') : ''}${btn('detail', IC.open, 'Detail')}</div></div></td></tr>`;
     }).join('') : `<tr><td colspan="8" class="muted">${d.summary.total ? 'Tidak ada invoice yang cocok dengan filter.' : 'Belum ada tagihan. Tekan Generate Tagihan untuk membuat yang pertama.'}</td></tr>`;
     $('#ivPager').innerHTML = d.pages > 1 ? `<button class="btn-mini" data-pg="${d.page - 1}" ${d.page <= 1 ? 'disabled' : ''}>‹ Sebelumnya</button><span class="mod-note">Halaman ${d.page} dari ${d.pages} · ${d.total} invoice</span><button class="btn-mini" data-pg="${d.page + 1}" ${d.page >= d.pages ? 'disabled' : ''}>Berikutnya ›</button>` : `<span class="mod-note">${d.total} invoice · kode berikutnya <b>${esc(d.next)}</b></span>`;
   }
@@ -162,16 +163,79 @@
     setMsg($('#ivMsg'), !!d.ok, d.ok ? `Pengingat ${inv.code} terkirim ke ${inv.phone}.` : (d.error || 'Gagal mengirim pengingat.'));
   }
 
+  // ---------- Pembayaran online (payment gateway) ----------
+  const onlineOrderOf = (inv) => (I.orders || []).filter((o) => o && (o.invoiceId === inv.id || o.invoiceCode === inv.code))
+    .sort((a, b) => String(b.createdAt || '').localeCompare(String(a.createdAt || '')))[0] || null;
+
+  function onlinePayModal(inv) {
+    const gws = I.gateways || [];
+    if (!gws.length) { setMsg($('#ivMsg'), false, 'Belum ada payment gateway aktif. Atur Duitku/Midtrans/Xendit di menu Integrasi.'); return; }
+    const hasDuitku = gws.some((g) => g.key === 'duitku');
+    const m = modal('Bayar Online — ' + inv.code, `<div class="mod-grid">
+      <div class="mod-lbl full iv-sum"><b>${esc(inv.name)}</b> (${esc(inv.username)})<br>${esc(inv.type)} · ${esc(perLabel(inv.period))} · <b>${rp(inv.total)}</b><br><span class="mod-note">Jatuh tempo ${esc(fmtDate(inv.dueDate))}</span></div>
+      <label class="mod-lbl">Gateway<select id="ivOgw">${gws.map((g) => `<option value="${esc(g.key)}">${esc(g.label || g.key)}</option>`).join('')}</select></label>
+      ${hasDuitku ? '<label class="mod-lbl">Channel Duitku (opsional)<input type="text" id="ivOch" maxlength="20" placeholder="BC / VA / QRIS" autocomplete="off"/></label>' : '<div class="mod-lbl"><span class="mod-note">Link / VA / QR dibuat oleh gateway. Tagihan otomatis lunas setelah callback diterima.</span></div>'}
+      </div><p class="mod-msg" id="ivOMsg"></p>`, [
+      { text: 'Batal', onClick: (c) => c.close() },
+      { text: 'Buat Pembayaran', primary: true, onClick: async (c) => {
+        c.btn.disabled = true; setMsg($('#ivOMsg', c.ov), true, 'Menghubungi gateway…');
+        const provider = $('#ivOgw', c.ov).value; const ch = $('#ivOch', c.ov) ? $('#ivOch', c.ov).value.trim() : '';
+        const d = await j('/api/invoices/' + encodeURIComponent(inv.id) + '/pay-online', 'POST', { provider, channel: ch });
+        c.btn.disabled = false;
+        if (!d.ok) { setMsg($('#ivOMsg', c.ov), false, d.error || 'Gagal membuat pembayaran online.'); return; }
+        c.close(); onlineOrderModal(inv, d.data);
+      } },
+    ]);
+    return m;
+  }
+
+  function onlineOrderModal(inv, o) {
+    if (!o) return;
+    const pill = (s) => s === 'paid' ? '<span class="mod-pill on">Lunas</span>' : (s === 'expired' ? '<span class="mod-pill bad">Kedaluwarsa</span>' : '<span class="mod-pill warn">Menunggu pembayaran</span>');
+    const body = `<div class="iv-online">
+      <div class="iv-online-head"><div><b>${esc(o.invoiceCode || inv.code)}</b><div class="mod-note">${esc(o.providerLabel || o.provider || '')} · ${esc(o.orderId || '')}</div></div><b>${rp(o.amount)}</b></div>
+      ${o.vaNumber ? `<div class="iv-online-box"><small>Nomor Virtual Account</small><b>${esc(o.vaNumber)}</b></div>` : ''}
+      ${o.qrString ? `<div class="iv-online-box"><small>Kode QRIS</small><b class="iv-online-qr">${esc(o.qrString)}</b></div>` : ''}
+      ${o.payUrl ? `<a class="btn-collapse iv-online-link" href="${esc(o.payUrl)}" target="_blank" rel="noopener noreferrer">${ic('card', 16)}Buka Halaman Pembayaran</a>` : ''}
+      <div class="mod-note" id="ivOStat">${pill(o.status)} ${o.expiresAt ? '· kedaluwarsa ' + esc(String(o.expiresAt)) : ''}</div>
+    </div><p class="mod-msg" id="ivOMsg2"></p>`;
+    const m = modal('Pembayaran Online — ' + (o.invoiceCode || inv.code), body, [
+      { text: 'Tutup', onClick: (c) => c.close() },
+      ...(o.status === 'paid' ? [] : [{ text: 'Cek Status', primary: true, onClick: async (c) => {
+        c.btn.disabled = true;
+        const d = await j('/api/payment-orders/' + encodeURIComponent(o.orderId));
+        c.btn.disabled = false;
+        if (!d.ok) { setMsg($('#ivOMsg2', c.ov), false, d.error || 'Gagal mengecek status.'); return; }
+        const cur = d.data || {};
+        const st = $('#ivOStat', c.ov); if (st) st.innerHTML = pill(cur.status) + (cur.paidAt ? ' · dibayar ' + esc(String(cur.paidAt).slice(0, 19).replace('T', ' ')) : '');
+        if (cur.status === 'paid') { setMsg($('#ivOMsg2', c.ov), true, 'Pembayaran diterima. Invoice otomatis lunas.'); load(true); }
+        else setMsg($('#ivOMsg2', c.ov), true, 'Pembayaran belum diterima.');
+      } }]),
+    ]);
+    if (o.status === 'paid') return m;
+    const tm = setInterval(async () => {
+      if (!document.body.contains(m.ov)) { clearInterval(tm); return; }
+      const d = await j('/api/payment-orders/' + encodeURIComponent(o.orderId));
+      if (!d.ok || !d.data) return;
+      const cur = d.data; const st = $('#ivOStat', m.ov);
+      if (st) st.innerHTML = pill(cur.status) + (cur.paidAt ? ' · dibayar ' + esc(String(cur.paidAt).slice(0, 19).replace('T', ' ')) : '');
+      if (cur.status === 'paid') { clearInterval(tm); setMsg($('#ivOMsg2', m.ov), true, 'Pembayaran diterima. Invoice otomatis lunas.'); load(true); }
+    }, 5000);
+    return m;
+  }
+
   // ---------- Detail & cetak ----------
   function detailModal(inv) {
     const st = STATUS[inv.status] || [inv.status, ''];
     const row = (a, b) => (b ? `<div class="pc-r"><dt>${a}</dt><dd>${b}</dd></div>` : '');
+    const oo = onlineOrderOf(inv);
+    const ooHtml = oo ? `${esc(oo.providerLabel || oo.provider || '')} · ${esc(oo.orderId || '')} · ${rp(oo.amount)} · ${oo.status === 'paid' ? '<span class="mod-pill on">Lunas</span>' : oo.status === 'expired' ? '<span class="mod-pill bad">Kedaluwarsa</span>' : '<span class="mod-pill warn">Menunggu</span>'}` : '';
     const m = modal('Detail ' + inv.code, `<dl class="iv-dl">
       ${row('ID Invoice', `<b>${esc(inv.code)}</b>`)}${row('Status', `<span class="mod-pill ${st[1]}">${st[0]}</span>`)}${row('Jenis', esc(inv.type))}${row('Periode', esc(perLabel(inv.period)))}
       ${row('Deskripsi', esc(inv.description))}${row('Pelanggan', `${esc(inv.name)} (${esc(inv.username)})`)}${row('Telepon', esc(inv.phone))}${row('Wilayah', esc(inv.region))}${row('Daerah', esc(inv.area))}${row('Paket', esc(inv.profile))}
       ${row('Tagihan', rp(inv.amount))}${row('Kode unik', inv.uniqueCode ? rp(inv.uniqueCode) : '')}${row('Total', `<b>${rp(inv.total)}</b>`)}
       ${row('Jatuh tempo', esc(fmtDate(inv.dueDate)))}${row('Dibuat', esc(fmtDate((inv.createdAt || '').slice(0, 10))) + (inv.by ? ' oleh ' + esc(inv.by) : ''))}
-      ${row('Dibayar', inv.paidAt ? esc(fmtDate(inv.paidAt)) + ' · ' + esc(inv.method || '') : '')}${row('Catatan', esc(inv.note))}
+      ${row('Dibayar', inv.paidAt ? esc(fmtDate(inv.paidAt)) + ' · ' + esc(inv.method || '') : '')}${row('Pembayaran online', ooHtml)}${row('Catatan', esc(inv.note))}
       ${row('Pesan terkirim', inv.sentAt ? esc(new Date(inv.sentAt).toLocaleString('id-ID')) : '')}${row('Pengingat terakhir', inv.remindedAt ? esc(new Date(inv.remindedAt).toLocaleString('id-ID')) : '')}
       </dl><p class="mod-msg" id="ivDMsg"></p>`, [
       { text: 'Tutup', onClick: (c) => c.close() },
@@ -457,7 +521,7 @@
     $('#ivTable').addEventListener('click', (e) => {
       const b = e.target.closest('[data-iv]'); if (!b) return;
       const inv = byId(b.dataset.id); if (!inv) return;
-      if (b.dataset.iv === 'pay') payModal(inv); else if (b.dataset.iv === 'expire') expireInvoice(inv);
+      if (b.dataset.iv === 'pay') payModal(inv); else if (b.dataset.iv === 'online') onlinePayModal(inv); else if (b.dataset.iv === 'expire') expireInvoice(inv);
       else if (b.dataset.iv === 'remind') remind(inv, b); else if (b.dataset.iv === 'detail') detailModal(inv);
     });
   }

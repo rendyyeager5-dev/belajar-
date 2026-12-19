@@ -799,6 +799,39 @@ tbody tr { transition: background-color .18s var(--ease-soft); }
 [aria-busy="true"] { cursor: progress; }
 [aria-busy="true"] .ui-i, .is-loading .ui-i { animation: pa-spin .9s linear infinite; }
 
+/* ---------- Top loading bar global (terhubung ke wrapper fetch di core/app.js) ---------- */
+#pulseLoadBar {
+  position: fixed; left: 0; top: 0; height: 3px; width: 100%; z-index: 10001;
+  pointer-events: none; opacity: 0; overflow: hidden;
+  background: rgba(99, 102, 241, .08);
+  transition: opacity .22s ease;
+}
+#pulseLoadBar.on { opacity: 1; }
+#pulseLoadBar::before {
+  content: ''; position: absolute; inset: 0;
+  background: linear-gradient(90deg, #6366f1, #a855f7, #22d3ee);
+  opacity: .85;
+}
+#pulseLoadBar::after {
+  content: ''; position: absolute; top: 0; bottom: 0; width: 42%; border-radius: 999px;
+  background: linear-gradient(90deg, transparent, #fff 35%, #c7d2fe 65%, transparent);
+  box-shadow: 0 0 12px rgba(99, 102, 241, .85);
+  animation: pa-loadbar-slide 1.05s cubic-bezier(.4, 0, .2, 1) infinite;
+}
+@keyframes pa-loadbar-slide {
+  0% { left: -45%; }
+  100% { left: 105%; }
+}
+.btn-login.is-loading, .btn-collapse.is-loading, .btn-mini.is-loading, .pk-add.is-loading {
+  position: relative; color: transparent !important; pointer-events: none;
+}
+.btn-login.is-loading::before, .btn-collapse.is-loading::before, .btn-mini.is-loading::before, .pk-add.is-loading::before {
+  content: ''; position: absolute; left: 50%; top: 50%; width: 15px; height: 15px; margin: -7.5px 0 0 -7.5px;
+  border-radius: 50%; border: 2px solid rgba(79, 70, 229, .25); border-top-color: #4f46e5;
+  animation: pa-spin .7s linear infinite;
+}
+.btn-login.is-loading::before { border-color: rgba(255, 255, 255, .35); border-top-color: #fff; }
+
 /* ============================================================================
    12. AKSESIBILITAS - KURANGI GERAK
    ========================================================================== */

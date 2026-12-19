@@ -54,7 +54,7 @@
   }
   const setMsg = (el, ok, t) => { if (el) { el.className = 'mod-msg ' + (ok ? 'ok' : 'err'); el.textContent = t || ''; } };
 
-  const F = { period: todayIso().slice(0, 7), sub: 'ringkasan', d: null, customers: [], profiles: [], due: {}, custOk: false, q: '', onlyUnpaid: true };
+  const F = { period: todayIso().slice(0, 7), sub: 'ringkasan', d: null, customers: [], profiles: [], due: {}, custOk: false, q: '', onlyUnpaid: true, proofs: null, proofSummary: {}, recon: null, reconSummary: {} };
 
   function addTab(id, label, html, onShow) {
     const nav = $('nav.tabs');
@@ -104,7 +104,7 @@
     $$('#fnSub button').forEach((b) => b.classList.toggle('on', b.dataset.s === F.sub));
     $('#fnExpTab').hidden = !!d.scoped;
     const body = $('#fnBody');
-    ({ ringkasan: rRingkasan, pembayaran: rPembayaran, tagihan: rTagihan, pengeluaran: rPengeluaran, agen: rAgen }[F.sub] || rRingkasan)(body);
+    ({ ringkasan: rRingkasan, pembayaran: rPembayaran, tagihan: rTagihan, pengeluaran: rPengeluaran, agen: rAgen, bukti: rBukti, rekonsiliasi: rRekon }[F.sub] || rRingkasan)(body);
   }
 
   function bars(trend) {
@@ -190,6 +190,157 @@
           <td data-label="Harus disetor"><b class="${a.owed > 0 ? 'fn-late' : ''}">${rp(a.owed)}</b></td>
           <td data-label=""><div class="mod-actions"><button class="btn-mini" data-fn-settle="${esc(a.id)}">Setor</button><button class="btn-mini" data-fn-histo="${esc(a.id)}">Riwayat</button><button class="btn-mini" data-fn-agent="${esc(a.id)}">Edit</button><button class="btn-mini" data-fn-delagent="${esc(a.id)}">Hapus</button></div></td></tr>`).join('')
           : '<tr><td colspan="7" class="muted">Belum ada Reseller/Biller. Tekan "Tambah Reseller/Biller".</td></tr>'}</tbody></table></div>`;
+  }
+
+  // ---------- Bukti transfer portal ----------
+  async function loadProofs() {
+    const d = await j('/api/payment-proofs');
+    if (!d.ok) { F.proofs = []; F.proofSummary = {}; F.proofErr = d.error || 'Gagal memuat bukti transfer.'; }
+    else { F.proofs = d.data || []; F.proofSummary = d.summary || {}; F.proofErr = ''; }
+    if (F.sub === 'bukti') render();
+  }
+  async function loadRecon() {
+    const d = await j('/api/reconciliation');
+    if (!d.ok) { F.recon = []; F.reconSummary = {}; F.reconErr = d.error || 'Gagal memuat rekonsiliasi bank.'; }
+    else { F.recon = d.data || []; F.reconSummary = d.summary || {}; F.reconErr = ''; }
+    if (F.sub === 'rekonsiliasi') render();
+  }
+  const proofPill = (s) => s === 'disetujui' ? '<span class="mod-pill on">Disetujui</span>' : (s === 'ditolak' ? '<span class="mod-pill bad">Ditolak</span>' : '<span class="mod-pill warn">Menunggu verifikasi</span>');
+
+  function rBukti(el) {
+    if (F.proofs == null) {
+      el.innerHTML = `<div class="mod-card"><div class="fn-loading"><i></i><i></i><i></i><span>Memuat bukti transfer…</span></div></div>`;
+      return;
+    }
+    if (F.proofErr) {
+      el.innerHTML = `<p class="mod-msg err">${esc(F.proofErr)}</p><button class="btn-collapse" data-fn-proofreload>${ic('refresh', 16)}Muat Ulang</button>`;
+      return;
+    }
+    const s = F.proofSummary || {}; const rows = F.proofs || [];
+    el.innerHTML = `<div class="fn-proof-top">
+        <div class="fn-proof-chips"><span class="fn-chip warn"><b>${s.menunggu || 0}</b> menunggu</span><span class="fn-chip ok"><b>${s.disetujui || 0}</b> disetujui</span><span class="fn-chip bad"><b>${s.ditolak || 0}</b> ditolak</span></div>
+        <button class="btn-collapse" data-fn-proofreload>${ic('refresh', 16)}Muat Ulang</button>
+      </div>
+      <p class="mod-note">Bukti transfer yang diunggah pelanggan lewat Client Area. <b>Setujui</b> = invoice otomatis lunas, lalu auto un-isolir &amp; kuitansi WA berjalan sesuai kebijakan wilayah. <b>Tolak</b> bila nominal/tanggal/bukti tidak valid.</p>
+      ${rows.length ? `<div class="fn-proofs">${rows.map((p) => `<div class="fn-proof">
+        <div class="fn-proof-head">
+          <div><b>${esc(p.invoiceCode || '')}</b> <span class="mod-note">${esc(p.username || '')}${p.name ? ' · ' + esc(p.name) : ''}</span>
+            <div class="mod-note">${esc(p.provider || 'Bank')}${p.date ? ' · ' + fmtDate(p.date) : ''}${p.sender ? ' · pengirim ' + esc(p.sender) : ''}${p.region ? ' · ' + esc(p.region) : ''}</div>
+          </div>
+          <div class="fn-proof-amt"><b>${rp(p.amount)}</b>${proofPill(p.status)}</div>
+        </div>
+        ${p.note ? `<div class="mod-note">Catatan pelanggan: ${esc(p.note)}</div>` : ''}
+        ${p.status === 'ditolak' && p.reason ? `<div class="fn-proof-reason">Alasan penolakan: ${esc(p.reason)}</div>` : ''}
+        ${p.status === 'disetujui' ? `<div class="mod-note">Disetujui ${esc(String(p.approvedAt || '').slice(0, 16).replace('T', ' '))}${p.method ? ' · ' + esc(p.method) : ''}</div>` : ''}
+        <div class="fn-proof-foot">
+          <a class="btn-mini" href="/api/payment-proofs/${encodeURIComponent(p.id)}/file" target="_blank" rel="noopener">${ic('eye', 14)}Lihat File</a>
+          <span class="mod-note fn-proof-file">${esc(p.fileName || '')}${p.uploadedAt ? ' · ' + esc(String(p.uploadedAt).slice(0, 16).replace('T', ' ')) : ''}</span>
+          ${p.status === 'menunggu' ? `<span class="fn-proof-acts"><button class="btn-mini" data-fn-approveproof="${esc(p.id)}">${ic('check', 14)}Setujui</button><button class="btn-mini" data-fn-rejectproof="${esc(p.id)}">${ic('x', 14)}Tolak</button></span>` : ''}
+        </div>
+      </div>`).join('')}</div>` : '<div class="mod-card"><p class="mod-note">Belum ada bukti transfer yang diunggah pelanggan.</p></div>'}`;
+  }
+
+  function approveProofModal(p) {
+    const m = modal('Setujui Bukti Transfer', `<div class="mod-grid">
+      <div class="full iv-sum"><b>${esc(p.invoiceCode || '')}</b> · ${esc(p.username || '')}<br>Nominal <b>${rp(p.amount)}</b> · tanggal transfer ${esc(fmtDate(p.date))}${p.sender ? ' · pengirim ' + esc(p.sender) : ''}</div>
+      <label class="mod-lbl">Metode pembayaran<select id="fpvMethod">${METHODS.map((x) => `<option ${x === 'Transfer Bank' ? 'selected' : ''}>${x}</option>`).join('')}</select></label>
+      <label class="mod-lbl">Tanggal lunas<input type="date" id="fpvDate" value="${esc(p.date || todayIso())}"/></label>
+      <label class="mod-lbl full">Catatan (opsional)<input type="text" id="fpvNote" maxlength="150" placeholder="mis. transfer BCA a.n. Budi" autocomplete="off"/></label>
+    </div><p class="mod-note">Invoice akan ditandai <b>LUNAS</b> dan pembayaran tercatat di menu Keuangan. Auto un-isolir dan kuitansi WA otomatis mengikuti kebijakan wilayah.</p><p class="mod-msg" id="fpvMsg"></p>`, [
+      { text: 'Batal', onClick: (c) => c.close() },
+      { text: 'Setujui & Lunasi', primary: true, onClick: async (c) => {
+        c.btn.disabled = true;
+        const d = await j('/api/payment-proofs/' + encodeURIComponent(p.id) + '/approve', 'POST', { method: $('#fpvMethod', c.ov).value, date: $('#fpvDate', c.ov).value, note: $('#fpvNote', c.ov).value });
+        c.btn.disabled = false;
+        if (!d.ok) { setMsg($('#fpvMsg', c.ov), false, d.error || 'Gagal menyetujui bukti transfer.'); return; }
+        c.close(); setMsg($('#fnMsg'), true, `Bukti ${p.invoiceCode || ''} disetujui. Invoice ditandai lunas.`);
+        await load(true); loadProofs();
+      } },
+    ]);
+    return m;
+  }
+
+  async function rejectProof(p) {
+    const reason = await pulsePrompt('Tulis alasan penolakan bukti transfer (boleh dikosongkan).', '', { title: 'Tolak bukti ' + (p.invoiceCode || ''), okLabel: 'Tolak Bukti', danger: true, required: false });
+    if (reason === null || reason === undefined) return;
+    const d = await j('/api/payment-proofs/' + encodeURIComponent(p.id) + '/reject', 'POST', { reason: String(reason || '').trim() });
+    if (!d.ok) { setMsg($('#fnMsg'), false, d.error || 'Gagal menolak bukti transfer.'); return; }
+    setMsg($('#fnMsg'), true, `Bukti ${p.invoiceCode || ''} ditolak.`);
+    loadProofs();
+  }
+
+  // ---------- Rekonsiliasi mutasi bank ----------
+  function rRekon(el) {
+    if (F.recon == null) {
+      el.innerHTML = `<div class="mod-card"><div class="fn-loading"><i></i><i></i><i></i><span>Memuat rekonsiliasi bank…</span></div></div>`;
+      return;
+    }
+    const s = F.reconSummary || {}; const rows = F.recon || [];
+    el.innerHTML = `${F.reconErr ? `<p class="mod-msg err">${esc(F.reconErr)}</p>` : ''}
+      <div class="mod-card">
+        <h3>Impor Mutasi Bank / QRIS</h3>
+        <div class="fn-recon-form">
+          <label class="mod-lbl">Sumber / Bank<select id="fnReconProv"><option value="bank">Bank (umum)</option><option value="bni">BNI</option><option value="bri">BRI</option><option value="bca">BCA</option><option value="mandiri">Mandiri</option><option value="bsi">BSI</option></select></label>
+          <label class="mod-lbl">File CSV/TSV<input type="file" id="fnReconFile" accept=".csv,.txt,.tsv,text/csv,text/plain,text/tab-separated-values"/></label>
+        </div>
+        <label class="mod-lbl">Atau tempel isi mutasi di sini
+          <textarea id="fnReconCsv" rows="4" placeholder="Tanggal;Keterangan;Jumlah&#10;2026-12-01;TRANSFER INV-0001 BUDI;150000"></textarea>
+        </label>
+        <div class="fn-recon-actions">
+          <button class="pk-add" id="fnReconImport" data-fn-reconimport>${ic('database', 16)}Impor &amp; Cocokkan Otomatis</button>
+          <button class="btn-collapse" data-fn-reconreload>${ic('refresh', 16)}Muat Ulang</button>
+        </div>
+        <p class="mod-note">Impor membaca mutasi masuk (kredit/positif), mencocokkan nominal/kode invoice dengan tagihan terbuka, lalu menandai lunas + auto un-isolir + kuitansi WA. Baris yang belum cocok bisa dicocokkan manual.</p>
+        <p class="mod-msg" id="fnReconMsg"></p>
+      </div>
+      <div class="fn-proof-top">
+        <div class="fn-proof-chips"><span class="fn-chip"><b>${s.total || 0}</b> baris</span><span class="fn-chip ok"><b>${s.matched || 0}</b> cocok</span><span class="fn-chip bad"><b>${s.unmatched || 0}</b> belum cocok</span></div>
+      </div>
+      <div class="table-wrap"><table class="table-stack"><thead><tr><th>Tanggal</th><th>Sumber</th><th>Keterangan</th><th>Jumlah</th><th>Status</th><th>Aksi</th></tr></thead><tbody>${
+        rows.length ? rows.slice(0, 400).map((r) => `<tr>
+          <td data-label="Tanggal">${fmtDate(r.date)}</td>
+          <td data-label="Sumber"><span class="mod-pill">${esc(String(r.provider || 'bank').toUpperCase())}</span></td>
+          <td data-label="Keterangan"><div>${esc(r.description || '')}</div>${r.ref ? `<div class="mod-note">Ref: ${esc(r.ref)}</div>` : ''}${r.note ? `<div class="mod-note">${esc(r.note)}</div>` : ''}</td>
+          <td data-label="Jumlah"><b>${rp(r.amount)}</b></td>
+          <td data-label="Status">${r.status === 'matched' ? `<span class="mod-pill on">Cocok</span>${r.invoiceCode ? `<div class="mod-note">${esc(r.invoiceCode)}${r.matchType ? ' · ' + esc(r.matchType) : ''}</div>` : ''}` : '<span class="mod-pill bad">Belum cocok</span>'}</td>
+          <td data-label="Aksi">${r.status === 'matched' ? '—' : `<button class="btn-mini" data-fn-reconmatch="${esc(r.id)}">${ic('check', 14)}Cocokkan</button>`}</td>
+        </tr>`).join('') : '<tr><td colspan="6" class="muted">Belum ada mutasi bank yang diimpor.</td></tr>'
+      }</tbody></table></div>`;
+    const fi = $('#fnReconFile', el);
+    if (fi) fi.addEventListener('change', async () => {
+      const f = fi.files && fi.files[0]; if (!f) return;
+      if (f.size > 2 * 1024 * 1024) { setMsg($('#fnReconMsg', el), false, 'Ukuran file mutasi maksimal 2 MB.'); fi.value = ''; return; }
+      try {
+        const text = await f.text();
+        $('#fnReconCsv', el).value = text;
+        setMsg($('#fnReconMsg', el), true, `File ${f.name} dimuat. Tekan Impor & Cocokkan Otomatis.`);
+      } catch (e) { setMsg($('#fnReconMsg', el), false, 'Gagal membaca file mutasi.'); }
+    });
+  }
+
+  async function reconMatchModal(entry) {
+    const d = await j('/api/invoices?size=100&status=');
+    if (!d.ok) { setMsg($('#fnReconMsg'), false, d.error || 'Gagal memuat invoice.'); return; }
+    const open = (d.data || []).filter((x) => x.status !== 'paid');
+    const m = modal('Cocokkan Mutasi Manual', `<div class="mod-grid">
+      <div class="full iv-sum"><b>${rp(entry.amount)}</b> · ${esc(fmtDate(entry.date))} · ${esc(String(entry.provider || 'bank').toUpperCase())}<br><span class="mod-note">${esc(entry.description || '')}${entry.ref ? ' · Ref ' + esc(entry.ref) : ''}</span></div>
+      <label class="mod-lbl full">Pilih invoice terbuka
+        <select id="frmInv">${open.length ? open.map((x) => `<option value="${esc(x.id)}">${esc(x.code)} · ${esc(x.username)} · ${esc(x.name || '')} · ${rp(x.total)} (${esc(x.status)})</option>`).join('') : '<option value="">Tidak ada invoice terbuka</option>'}</select>
+      </label>
+      <p class="mod-note full">Nominal mutasi harus sama dengan total invoice. Setelah dicocokkan, invoice ditandai lunas dan tercatat di Keuangan (auto un-isolir &amp; kuitansi WA sesuai kebijakan).</p>
+    </div><p class="mod-msg" id="frmMsg"></p>`, [
+      { text: 'Batal', onClick: (c) => c.close() },
+      { text: 'Cocokkan', primary: true, onClick: async (c) => {
+        const id = $('#frmInv', c.ov).value; if (!id) { setMsg($('#frmMsg', c.ov), false, 'Pilih invoice terbuka terlebih dahulu.'); return; }
+        c.btn.disabled = true;
+        const r = await j('/api/reconciliation/' + encodeURIComponent(entry.id) + '/match', 'POST', { invoiceId: id });
+        c.btn.disabled = false;
+        if (!r.ok) { setMsg($('#frmMsg', c.ov), false, r.error || 'Gagal mencocokkan mutasi.'); return; }
+        c.close(); setMsg($('#fnReconMsg'), true, 'Mutasi berhasil dicocokkan dengan invoice dan ditandai lunas.');
+        await load(true); loadRecon();
+      } },
+    ]);
+    return m;
   }
 
   // ---------- form ----------
@@ -317,11 +468,17 @@
       </div>
       <p class="mod-msg" id="fnMsg"></p>
       <div class="pk-stats" id="fnStats"></div>
-      <div class="ui-seg fn-sub" id="fnSub"><button type="button" data-s="ringkasan">Ringkasan</button><button type="button" data-s="pembayaran">Pembayaran</button><button type="button" data-s="tagihan">Tagihan</button><button type="button" id="fnExpTab" data-s="pengeluaran">Pengeluaran</button><button type="button" data-s="agen">Reseller &amp; Biller</button></div>
+      <div class="ui-seg fn-sub" id="fnSub"><button type="button" data-s="ringkasan">Ringkasan</button><button type="button" data-s="pembayaran">Pembayaran</button><button type="button" data-s="tagihan">Tagihan</button><button type="button" id="fnExpTab" data-s="pengeluaran">Pengeluaran</button><button type="button" data-s="agen">Reseller &amp; Biller</button><button type="button" data-s="bukti">Bukti Transfer</button><button type="button" data-s="rekonsiliasi">Rekonsiliasi Bank</button></div>
       <div id="fnBody"></div>`, () => load());
 
     $('#fnPeriod').addEventListener('change', (e) => { if (/^\d{4}-\d{2}$/.test(e.target.value)) { F.period = e.target.value; load(true); } });
-    $('#fnSub').addEventListener('click', (e) => { const b = e.target.closest('button'); if (b) { F.sub = b.dataset.s; render(); } });
+    $('#fnSub').addEventListener('click', (e) => {
+      const b = e.target.closest('button'); if (!b) return;
+      F.sub = b.dataset.s;
+      if (F.sub === 'bukti') { F.proofs = null; render(); loadProofs(); }
+      else if (F.sub === 'rekonsiliasi') { F.recon = null; render(); loadRecon(); }
+      else render();
+    });
     $('#fnAddPay').onclick = () => F.d && payModal('');
     $('#fnAddExp').onclick = () => F.d && expModal();
     $('#fnAddAgent').onclick = () => F.d && agentModal(null);
@@ -336,6 +493,23 @@
       if ((b = t('data-fn-settle'))) return settleModal(agentById(b.dataset.fnSettle));
       if ((b = t('data-fn-histo'))) return histModal(agentById(b.dataset.fnHisto));
       if ((b = t('data-fn-delagent'))) { if (!(await pulseConfirm('Reseller/Biller ini akan dihapus. Riwayat pembayaran yang sudah tercatat tetap ada.', { title: 'Hapus data reseller/biller?', danger: true, okLabel: 'Hapus' }))) return; const d = await j('/api/finance/agents/' + encodeURIComponent(b.dataset.fnDelagent), 'DELETE'); return d.ok ? load(true) : alert(d.error); }
+      if ((b = t('data-fn-proofreload'))) return loadProofs();
+      if ((b = t('data-fn-approveproof'))) { const p = (F.proofs || []).find((x) => x.id === b.dataset.fnApproveproof); return p && approveProofModal(p); }
+      if ((b = t('data-fn-rejectproof'))) { const p = (F.proofs || []).find((x) => x.id === b.dataset.fnRejectproof); return p && rejectProof(p); }
+      if ((b = t('data-fn-reconreload'))) return loadRecon();
+      if ((b = t('data-fn-reconmatch'))) { const r = (F.recon || []).find((x) => x.id === b.dataset.fnReconmatch); return r && reconMatchModal(r); }
+      if ((b = t('data-fn-reconimport'))) {
+        const el = $('#panel-keuangan'); const csv = ($('#fnReconCsv', el) || {}).value || '';
+        if (!csv.trim()) { setMsg($('#fnReconMsg', el), false, 'Tempel isi mutasi atau pilih file CSV terlebih dahulu.'); return; }
+        b.disabled = true; setMsg($('#fnReconMsg', el), true, 'Mengimpor dan mencocokkan mutasi…');
+        const d = await j('/api/reconciliation/import', 'POST', { provider: ($('#fnReconProv', el) || {}).value || 'bank', csv });
+        b.disabled = false;
+        if (!d.ok) { setMsg($('#fnReconMsg', el), false, d.error || 'Gagal mengimpor mutasi.'); return; }
+        const s = d.summary || {};
+        setMsg($('#fnReconMsg', el), true, `Selesai: ${s.matched || 0} cocok, ${s.unmatched || 0} belum cocok, ${s.duplicate || 0} duplikat dari ${s.rows || 0} baris.`);
+        await load(true); await loadRecon();
+        return;
+      }
     });
   }
   if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', init); else init();
