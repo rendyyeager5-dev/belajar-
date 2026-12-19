@@ -18,7 +18,6 @@ for c in $(docker ps -a --format '{{.Names}}' | grep '^pulse-'); do
   for f in "${FILES[@]}"; do
     docker cp "$SRC/$f" "$c:/app/$f" >/dev/null
   done
-  docker exec -u 0 "$c" sh -c 'find /app -maxdepth 4 -not -path "/app/data*" -not -path "/app/node_modules*" -type f \( -name "*.js" -o -name "*.css" -o -name "*.html" -o -name "*.json" -o -name "*.png" -o -name "*.svg" -o -name "*.ico" -o -name "*.webmanifest" \) -not -name "package.json" -not -name "package-lock.json" -exec chmod 644 {} +; chown node:node /app/*.js; chown -R node:node /app/public; chmod 640 /app/.env 2>/dev/null || true; chown root:root /app/.env 2>/dev/null || true'
   docker restart "$c" >/dev/null
   printf '%s tersinkron (%d file)\n' "$c" "${#FILES[@]}"
 done

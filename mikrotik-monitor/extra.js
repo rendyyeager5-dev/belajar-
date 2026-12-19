@@ -934,13 +934,19 @@ module.exports = function setup(ctx) {
   }
   const pickBy = (obj, allow) => (allow ? Object.fromEntries(Object.entries(obj).filter(([k]) => allow.has(k))) : obj);
   app.get('/api/ppp/due', requireAuth, async (req, res) => {
+    // Profil isolir/expired mengikuti profil router aktif (mis. prof-expire / EXPIRE_PULSE / EXPIRE),
+    // bukan hanya env ISOLIR_PROFILE. Pelanggan berprofil isolir (termasuk yang sedang offline)
+    // dikenali sebagai expired.
+    const active = (visibleRouters(req, { includeDisabled: true }) || []).find((r) => r.id === req.session.activeRouterId) || null;
+    const isoName = String((active && active.isolirProfile) || ISOLIR).trim();
+    const isIso = (p) => { const s = String(p || '').trim(); return !!s && (s === isoName || /(expire|isolir)/i.test(s)); };
     // dua pencarian ini boleh gagal/lambat; dijalankan paralel dengan batas 10 detik agar halaman pelanggan tidak ikut tertahan
     const [expired, stopped] = await Promise.all([
-      api(req, '/ppp/secret/print', ['?profile=' + ISOLIR, '=.proplist=name'], 10000).then((r) => r.map((x) => x.name)).catch(() => []),
+      api(req, '/ppp/secret/print', ['=.proplist=name,profile,disabled'], 10000).then((r) => r.filter((x) => x.disabled !== 'true' && isIso(x.profile)).map((x) => x.name)).catch(() => []),
       api(req, '/ppp/secret/print', ['?disabled=yes', '=.proplist=name'], 10000).then((r) => r.map((x) => x.name)).catch(() => []),
     ]);
     const allow = await visibleUsernames(req).catch(() => new Set());
-    res.json({ ok: true, data: pickBy(rd('due.json', {}), allow), expired, stopped, isolir: ISOLIR });
+    res.json({ ok: true, data: pickBy(rd('due.json', {}), allow), expired, stopped, isolir: isoName });
   });
   app.post('/api/ppp/bulk', requireAuth, async (req, res) => {
     const b = req.body || {}; const action = b.action;

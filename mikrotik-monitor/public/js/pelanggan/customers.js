@@ -28,7 +28,7 @@
   let fetchedAt = Date.now();
   let modalOpen = false;
   let activeView = 'list';
-  const state = { q: '', region: '', area: '' };
+  const state = { q: '', region: '', area: '', expired: false };
   let allAreas = []; // semua daerah terdaftar: [{name, region}] (dari /api/areas)
   const NOAREA = 'Tanpa daerah';
   const areaOf = (c) => c.area || NOAREA;
@@ -69,6 +69,14 @@
     const text = encodeURIComponent(`Halo ${name}, kami melihat koneksi internet Anda sedang terputus. Apakah ada kendala yang bisa kami bantu?`);
     return `https://wa.me/${p}?text=${text}`;
   }
+
+  // Profil isolir/expired: pakai flag server bila ada, kalau tidak cocokkan nama profil
+  // (mis. prof-expire, EXPIRE_PULSE, EXPIRE, isolir).
+  const ISOLIR_RE = /(expire|expired|isolir)/i;
+  const isIsolir = (c) => !!(c && (c.isolir === true || ISOLIR_RE.test(String(c.profile || ''))));
+  const allOffline = () => customers.filter((c) => !c.online);
+  const expiredOffline = () => allOffline().filter(isIsolir);
+  const offlineList = () => (state.expired ? expiredOffline() : allOffline().filter((c) => !isIsolir(c)));
 
   // ---------- ringkasan di Overview ----------
   function updateSummary() {
@@ -167,7 +175,8 @@
             <div class="co-sticky" id="coSticky">
             <div class="co-search"><input id="coSearch" type="search" placeholder="Cari username, nama, atau telepon..." autocomplete="off" />${ICON.search}</div>
             <div class="co-filter">
-              <span class="co-count">${ICON.wifiOff.replace('<svg', '<svg width="16" height="16"')}<b id="coCount">0</b>&nbsp;Pelanggan Offline</span>
+              <span class="co-count">${ICON.wifiOff.replace('<svg', '<svg width="16" height="16"')}<b id="coCount">0</b>&nbsp;<span id="coCountLabel">Pelanggan Offline</span></span>
+              <button type="button" class="co-chip" id="coExpired" aria-pressed="false" title="Tampilkan pelanggan yang sudah expired/isolir">${ICON.clock}<span>Expired</span><b id="coExpiredCount">0</b></button>
               <select class="co-select" id="coRegion"><option value="">Semua Wilayah</option></select>
               <select class="co-select" id="coArea"><option value="">Semua Daerah</option></select>
             </div>
@@ -205,6 +214,15 @@
     });
     el('coRegion').addEventListener('change', (e) => { state.region = e.target.value; renderAreas(); renderList(true); });
     el('coArea').addEventListener('change', (e) => { state.area = e.target.value; renderList(true); });
+    el('coExpired').addEventListener('click', () => {
+      state.expired = !state.expired;
+      const b = el('coExpired');
+      b.classList.toggle('active', state.expired);
+      b.setAttribute('aria-pressed', String(state.expired));
+      renderRegions(); renderAreas(); renderList(true);
+      if (activeView === 'stats') renderStats();
+      if (activeView === 'astats') renderAreaStats();
+    });
 
     el('coRows').addEventListener('click', (e) => {
       const btn = e.target.closest('[data-detail]'); if (!btn) return;
@@ -242,8 +260,6 @@
     if (v === 'astats') renderAreaStats();
   }
 
-  const offlineList = () => customers.filter((c) => !c.online);
-
   function renderRegions() {
     const sel = el('coRegion'), cur = state.region;
     const regs = [...new Set(offlineList().map((c) => c.region))].sort((a, b) => a.localeCompare(b, 'id'));
@@ -279,10 +295,19 @@
   function renderList(animate) {
     const list = filtered();
     const tbody = el('coRows');
+    const expCount = expiredOffline().length;
     countUp(el('coCount'), list.length);
-    el('coFootTxt').textContent = `${fmtNum(offlineList().length)} pelanggan sedang offline`;
+    const lbl = el('coCountLabel'); if (lbl) lbl.textContent = state.expired ? 'Pelanggan Expired' : 'Pelanggan Offline';
+    const eb = el('coExpiredCount'); if (eb) eb.textContent = fmtNum(expCount);
+    const expBtn = el('coExpired'); if (expBtn) { expBtn.classList.toggle('active', state.expired); expBtn.setAttribute('aria-pressed', String(state.expired)); }
+    el('coFootTxt').textContent = state.expired
+      ? `${fmtNum(list.length)} pelanggan isolir/expired sedang offline`
+      : `${fmtNum(offlineList().length)} pelanggan offline` + (expCount ? ` · ${fmtNum(expCount)} isolir (klik Expired)` : '');
     if (!list.length) {
-      tbody.innerHTML = `<tr><td colspan="8"><div class="co-empty">${ICON.ok}<div><b>${state.q || state.region || state.area ? 'Tidak ada hasil' : 'Semua pelanggan online'}</b></div><div>${state.q || state.region || state.area ? 'Coba kata kunci, wilayah, atau daerah lain.' : 'Tidak ada pelanggan yang terputus saat ini.'}</div></div></td></tr>`;
+      const empty = state.expired
+        ? { t: 'Tidak ada pelanggan expired', d: 'Semua pelanggan dengan profil isolir sedang online atau belum ada yang expired.' }
+        : { t: state.q || state.region || state.area ? 'Tidak ada hasil' : 'Semua pelanggan online', d: state.q || state.region || state.area ? 'Coba kata kunci, wilayah, atau daerah lain.' : 'Tidak ada pelanggan yang terputus saat ini.' };
+      tbody.innerHTML = `<tr><td colspan="8"><div class="co-empty">${ICON.ok}<div><b>${empty.t}</b></div><div>${empty.d}</div></div></td></tr>`;
       return;
     }
     const openSet = new Set([...tbody.querySelectorAll('tr.co-detail.open')].map((r) => r.dataset.u));
@@ -316,6 +341,7 @@
 
   function renderStats() {
     const off = offlineList();
+    const mode = state.expired ? 'expired' : 'offline';
     const totalBy = {};
     customers.forEach((c) => { totalBy[c.region] = (totalBy[c.region] || 0) + 1; });
     const offBy = {};
@@ -327,13 +353,14 @@
       <button class="co-stat" style="--i:${Math.min(i, 14)}" data-region="${esc(x.r)}">
         <span class="co-stat-name">${esc(x.r)}</span>
         <span class="co-bar"><i style="--i:${Math.min(i, 14)}" data-w="${(x.off / max) * 100}"></i></span>
-        <span class="co-stat-n"><b>${fmtNum(x.off)}</b> offline dari ${fmtNum(x.total)} (${Math.round((x.off / x.total) * 100)}%)</span>
-      </button>`).join('') || `<div class="co-empty">${ICON.ok}<div><b>Semua pelanggan online</b></div></div>`;
+        <span class="co-stat-n"><b>${fmtNum(x.off)}</b> ${mode} dari ${fmtNum(x.total)} (${Math.round((x.off / x.total) * 100)}%)</span>
+      </button>`).join('') || `<div class="co-empty">${ICON.ok}<div><b>${state.expired ? 'Tidak ada pelanggan expired' : 'Semua pelanggan online'}</b></div></div>`;
     requestAnimationFrame(() => requestAnimationFrame(() => box.querySelectorAll('.co-bar i').forEach((b) => { b.style.width = b.dataset.w + '%'; })));
   }
 
   function renderAreaStats() {
     const off = offlineList();
+    const mode = state.expired ? 'expired' : 'offline';
     const totalBy = {}, offBy = {};
     customers.forEach((c) => { const a = areaOf(c); totalBy[a] = (totalBy[a] || 0) + 1; });
     off.forEach((c) => { const a = areaOf(c); offBy[a] = (offBy[a] || 0) + 1; });
@@ -346,8 +373,8 @@
       <button class="co-stat" style="--i:${Math.min(i, 14)}" data-area="${esc(x.r)}">
         <span class="co-stat-name">${esc(x.r)}</span>
         <span class="co-bar"><i style="--i:${Math.min(i, 14)}" data-w="${(x.off / max) * 100}"></i></span>
-        <span class="co-stat-n"><b>${fmtNum(x.off)}</b> offline dari ${fmtNum(x.total)} (${x.total ? Math.round((x.off / x.total) * 100) : 0}%)</span>
-      </button>`).join('') || `<div class="co-empty">${ICON.ok}<div><b>Belum ada data daerah</b></div></div>`;
+        <span class="co-stat-n"><b>${fmtNum(x.off)}</b> ${mode} dari ${fmtNum(x.total)} (${x.total ? Math.round((x.off / x.total) * 100) : 0}%)</span>
+      </button>`).join('') || `<div class="co-empty">${ICON.ok}<div><b>${state.expired ? 'Tidak ada pelanggan expired' : 'Belum ada data daerah'}</b></div></div>`;
     requestAnimationFrame(() => requestAnimationFrame(() => box.querySelectorAll('.co-bar i').forEach((b) => { b.style.width = b.dataset.w + '%'; })));
   }
 
@@ -356,7 +383,8 @@
     modalOpen = true;
     const ov = el('coOverlay');
     ov.classList.remove('closing');
-    el('coSearch').value = ''; state.q = ''; state.region = ''; state.area = '';
+    el('coSearch').value = ''; state.q = ''; state.region = ''; state.area = ''; state.expired = false;
+    const eb = el('coExpired'); if (eb) { eb.classList.remove('active'); eb.setAttribute('aria-pressed', 'false'); }
     el('coRows').innerHTML = Array.from({ length: 6 }, () => `<tr class="co-skel">${'<td><i></i></td>'.repeat(8)}</tr>`).join('');
     requestAnimationFrame(() => { ov.classList.add('open'); switchView('list'); });
     Promise.all([load(), loadAreas()]).then(([r]) => {

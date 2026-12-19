@@ -594,7 +594,7 @@ module.exports = function setup(ctx) {
       const price = Math.max(0, num(b.price, 0));
       const d = hsData();
       const used = new Set(d.vouchers.map((x) => x.code));
-      const batch = text(b.batch, 60) || `BATCH-${new Date().toISOString().slice(0, 10)}`;
+      const batch = text(b.batch, 60) || `BATCH-${new Date(Date.now() + 7 * 3600e3).toISOString().slice(0, 10)}`; // tanggal WIB
       const added = [];
       for (let i = 0; i < count; i++) {
         const code = makeCode(len, prefix, used);

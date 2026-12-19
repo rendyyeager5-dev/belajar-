@@ -76,9 +76,14 @@
 .co-search input:focus { border-color: #2563eb; box-shadow: 0 0 0 4px rgba(37,99,235,.14); }
 .co-search input:focus + svg, .co-search:focus-within svg { color: #2563eb; transform: translateY(-50%) scale(1.15); }
 
-.co-filter { display: flex; align-items: center; gap: 10px; margin-bottom: 14px; }
+.co-filter { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; margin-bottom: 14px; }
 .co-count { display: inline-flex; align-items: center; gap: 8px; padding: 6px 12px; border-radius: 99px; background: #fff1c2; font-weight: 600; font-size: 13px; }
 .co-count b { font-variant-numeric: tabular-nums; }
+.co-chip { display: inline-flex; align-items: center; gap: 7px; padding: 6px 12px; border-radius: 99px; border: 1px solid #f5c27a; background: #fff7ed; color: #9a3412; font: 600 13px var(--sans); cursor: pointer; transition: background .2s, color .2s, border-color .2s, transform .2s; }
+.co-chip svg { width: 14px; height: 14px; flex: none; }
+.co-chip b { font-variant-numeric: tabular-nums; min-width: 12px; text-align: center; }
+.co-chip:hover { background: #ffedd5; transform: translateY(-1px); }
+.co-chip.active, .co-chip[aria-pressed="true"] { background: #9a3412; border-color: #9a3412; color: #fff; box-shadow: 0 6px 14px -8px rgba(154, 52, 18, .8); }
 .co-select { padding: 7px 12px; font: 14px var(--sans); background: #fff; color: #0f172a; border: 1px solid #cbd5e1; border-radius: 8px; cursor: pointer; transition: border-color .2s, box-shadow .2s; }
 .co-select:focus { outline: none; border-color: #2563eb; box-shadow: 0 0 0 3px rgba(37,99,235,.14); }
 

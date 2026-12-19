@@ -1221,6 +1221,8 @@
       if (PC.status === 'online' && !c.online) return false;
       if (PC.status === 'offline' && c.online) return false;
       if (PC.flag === 'expired' && !PC.expired.includes(c.username)) return false;
+      // Pelanggan isolir/expired (termasuk yang offline) baru tampil di daftar setelah klik EXPIRED.
+      if (!PC.flag && PC.expired.includes(c.username)) return false;
       if (PC.flag === 'stopped' && !PC.stopped.includes(c.username)) return false;
       if (PC.region && c.region !== PC.region) return false;
       if (PC.area === '__none') { if (c.area) return false; } else if (PC.area && c.area !== PC.area) return false;
@@ -1259,8 +1261,11 @@
   }
   function pcRender() {
     const list = pcFiltered();
-    const on = PC.all.filter((c) => c.online).length;
-    $('#pcStats').innerHTML = `<span>Total: <b>${PC.all.length}</b></span><span class="pc-on">Online: <b>${on}</b></span><span class="pc-off">Offline: <b>${PC.all.length - on}</b></span><span class="pc-off">Expired: <b>${PC.expired.length}</b></span><span class="pc-off">Berhenti: <b>${PC.stopped.length}</b></span><span>IP statik: <b>${PC.all.filter((c) => c.staticIp).length}</b></span><span>Tampil: <b>${list.length}</b></span>`;
+    const live = PC.all.filter((c) => !PC.expired.includes(c.username));
+    const on = live.filter((c) => c.online).length;
+    const off = live.filter((c) => !c.online).length;
+    const fe = $('#pcFExp'); if (fe) fe.textContent = `EXPIRED (${PC.expired.length})`;
+    $('#pcStats').innerHTML = `<span>Total: <b>${PC.all.length}</b></span><span class="pc-on">Online: <b>${on}</b></span><span class="pc-off">Offline: <b>${off}</b></span><span class="pc-off">Expired: <b>${PC.expired.length}</b></span><span class="pc-off">Berhenti: <b>${PC.stopped.length}</b></span><span>IP statik: <b>${PC.all.filter((c) => c.staticIp).length}</b></span><span>Tampil: <b>${list.length}</b></span>`;
     const pages = Math.max(1, Math.ceil(list.length / PC.size));
     if (PC.page > pages) PC.page = pages;
     const a = (PC.page - 1) * PC.size;
@@ -1278,7 +1283,12 @@
     const [d, n, du] = await Promise.all([j('/api/ppp/customers'), j('/api/notes'), j('/api/ppp/due'), loadAreas()]);
     if (!d.ok) { msg($('#pcMsg'), false, d.error || 'Gagal memuat pelanggan.'); return; }
     msg($('#pcMsg'), true, '');
-    PC.all = d.data || []; PC.notes = n.data || {}; PC.due = (du && du.data) || {}; PC.expired = (du && du.expired) || []; PC.stopped = (du && du.stopped) || [];
+    PC.all = d.data || []; PC.notes = n.data || {}; PC.due = (du && du.data) || {}; PC.stopped = (du && du.stopped) || [];
+    // Expired = daftar dari router + pelanggan yang profilnya isolir/expired (mis. prof-expire, EXPIRE_PULSE, EXPIRE).
+    const isoName = String((du && du.isolir) || '').trim();
+    const isoRe = /(expire|isolir)/i;
+    const fromProfile = PC.all.filter((c) => { const p = String(c.profile || '').trim(); return !!p && ((isoName && p === isoName) || isoRe.test(p)); }).map((c) => c.username);
+    PC.expired = [...new Set([...((du && du.expired) || []), ...fromProfile])];
     PC.sel = new Set([...PC.sel].filter((u) => PC.all.some((c) => c.username === u))); PC.loaded = true;
     const regs = [...new Set(PC.all.map((c) => c.region).filter(Boolean))].sort();
     const sel = $('#pcRegion'); const cur = PC.region;

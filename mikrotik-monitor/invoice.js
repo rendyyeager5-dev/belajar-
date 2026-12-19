@@ -25,7 +25,14 @@ module.exports = function setup(ctx) {
     st.companyByRegion = hooks && hooks.companiesByRegion ? hooks.companiesByRegion() : {}; // kop invoice khusus wilayah (kunci = nama wilayah huruf kecil)
     return { settings: st, items: Array.isArray(d.items) ? d.items : [] };
   };
-  const save = (d) => wr('invoices.json', d);
+  // company/companyByRegion hanya pelengkap tampilan dari appsettings (bisa berubah tiap saat);
+  // jangan ikut ditulis ke invoices.json supaya berkas tidak membengkak / menyimpan data basi.
+  const save = (d) => {
+    const st = { ...(d.settings || {}) };
+    delete st.company; delete st.companyByRegion;
+    wr('invoices.json', { ...d, settings: st });
+  };
+  const invKey = (username, type, period, region) => `${norm(region)}|${username}|${type}|${period}`;
   // Kode unik mengikuti kebijakan efektif wilayah invoice (override wilayah, atau global)
   const uniqOn = (d, region) => { const pol = hooks && hooks.policy ? hooks.policy(region) : null; return pol ? !!pol.uniqueCode : !!d.settings.uniqueCode; };
   const cleanRegion = (r) => (r && r !== 'Tanpa wilayah' ? r : '');
@@ -210,10 +217,10 @@ module.exports = function setup(ctx) {
 
     const d = load();
     const dueMap = rd('due.json', {});
-    const existing = new Set(d.items.filter((x) => x.status !== 'cancelled').map((x) => `${x.username}|${x.type}|${x.period}`));
+    const existing = new Set(d.items.filter((x) => x.status !== 'cancelled').map((x) => invKey(x.username, x.type, x.period, x.region)));
     const created = []; const skipped = { duplicate: 0, noPrice: [] };
     for (const c of targets) {
-      const key = `${c.username}|${type}|${period}`;
+      const key = invKey(c.username, type, period, c.region);
       if (type === 'Perpanjangan' && existing.has(key)) { skipped.duplicate++; continue; }
       const amount = type === 'Perpanjangan' ? priceOf(c.profile, cleanRegion(c.region)) : manualAmount;
       if (!(amount > 0)) { skipped.noPrice.push(c.username); continue; }
@@ -307,11 +314,11 @@ module.exports = function setup(ctx) {
       targets.push({ ...c, area: areas[c.username] || '', due, sendWa: !!pol.autoInvoiceWa });
     }
     const d = load();
-    const existing = new Set(d.items.filter((x) => x.status !== 'cancelled').map((x) => `${x.username}|${x.type}|${x.period}`));
+    const existing = new Set(d.items.filter((x) => x.status !== 'cancelled').map((x) => invKey(x.username, x.type, x.period, x.region)));
     const created = []; const forWa = []; let noPrice = 0;
     for (const c of targets) {
       const period = c.due.slice(0, 7);
-      const key = `${c.username}|Perpanjangan|${period}`;
+      const key = invKey(c.username, 'Perpanjangan', period, c.region);
       if (existing.has(key)) continue;
       const amount = priceOf(c.profile, cleanRegion(c.region));
       if (!(amount > 0)) { noPrice++; continue; }
