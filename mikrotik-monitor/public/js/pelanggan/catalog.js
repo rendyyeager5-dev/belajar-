@@ -292,15 +292,20 @@
         <label class="ui-f"><span class="ui-fl">Wilayah <b class="req">*</b></span>
           <select id="pkcReg" ${edit ? 'disabled' : ''}><option value="">— pilih wilayah —</option>${rawRegions.map((r) => `<option value="${esc(r.name)}" data-icon="pin" data-sub="${r.routers} router" ${norm(r.name) === norm(cur.region || S.region || (rawRegions.length === 1 ? rawRegions[0].name : '')) ? 'selected' : ''}>${esc(r.name)}</option>`).join('')}</select>
           <span class="ui-hint">${edit ? 'Wilayah paket tidak bisa dipindah.' : 'Pilih wilayah untuk paket ini (wajib).'}</span></label>
-        <details class="pkc-adv" ${cur.local || cur.pool || cur.ranges || cur.queueType || cur.insertQueue ? 'open' : ''}><summary>Pengaturan lanjutan MikroTik (opsional)</summary>
+        <div class="pkc-two">
+          <label class="ui-f"><span class="ui-fl">Local Address</span><span class="ui-in"><input id="pkcLocal" type="text" value="${esc(cur.local || '')}" placeholder="10.10.0.1" autocomplete="off"/></span></label>
+          <label class="ui-f"><span class="ui-fl">Queue Type <em>dari MikroTik</em></span><span class="ui-in"><select id="pkcQT" data-native class="pkc-sel"><option value="">— default —</option></select></span><span class="ui-hint" id="pkcQTHint">Pilih dari daftar Queue Type di router.</span></label>
+        </div>
+        <details class="pkc-adv" id="pkcAdv" ${cur.local || cur.pool || cur.ranges || cur.parentQueue || cur.queueType || cur.insertQueue ? 'open' : ''}><summary>Pengaturan lanjutan MikroTik (opsional)</summary>
           <p class="ui-hint">Dipakai saat PPP profile baru dibuat di router. Profile yang sudah ada tidak diubah.</p>
           <div class="pkc-two">
-            <label class="ui-f"><span class="ui-fl">Local address</span><span class="ui-in"><input id="pkcLocal" type="text" value="${esc(cur.local || '')}" placeholder="10.10.0.1" autocomplete="off"/></span></label>
-            <label class="ui-f"><span class="ui-fl">IP Pool</span><span class="ui-in"><input id="pkcPool" type="text" value="${esc(cur.pool || '')}" placeholder="nama pool" autocomplete="off"/></span></label>
+            <label class="ui-f"><span class="ui-fl">IP Pool <em>dari MikroTik</em></span><span class="ui-in"><select id="pkcPool" data-native class="pkc-sel"><option value="">— tanpa pool —</option></select></span><span class="ui-hint" id="pkcPoolHint">Pilih IP Pool yang ada di router.</span></label>
+            <label class="ui-f"><span class="ui-fl">Parent Queue <em>dari MikroTik</em></span><span class="ui-in"><select id="pkcParent" data-native class="pkc-sel"><option value="">— tanpa parent queue —</option></select></span><span class="ui-hint" id="pkcParentHint">Antrean induk tempat queue dinamis pelanggan paket ini ditempatkan.</span></label>
           </div>
-          <label class="ui-f" style="margin-top:10px"><span class="ui-fl">Range IP <em>opsional, bila tidak memakai pool</em></span><span class="ui-in"><input id="pkcRanges" type="text" value="${esc(cur.ranges || '')}" placeholder="10.20.0.10-10.20.0.200" autocomplete="off"/></span></label>
-          <label class="ui-f" style="margin-top:10px"><span class="ui-fl">Queue Type</span><span class="ui-in"><input id="pkcQT" type="text" value="${esc(cur.queueType || '')}" placeholder="default / SFQ" autocomplete="off"/></span><span class="ui-hint">Parent queue mengikuti pengaturan PPP profile yang sudah ada di router.</span></label>
-          <label class="ui-f" style="margin-top:10px"><span class="ui-fl">Insert Queue Before</span><span class="ui-in"><input id="pkcIQ" type="text" value="${esc(cur.insertQueue || '')}" placeholder="bottom / nama queue" autocomplete="off"/></span><span class="ui-hint">Disimpan untuk konfigurasi queue; tidak mengubah profile yang sudah ada.</span></label>
+          <label class="ui-f" style="margin-top:10px"><span class="ui-fl">Range IP <em>opsional, terisi otomatis dari pool</em></span><span class="ui-in"><input id="pkcRanges" type="text" value="${esc(cur.ranges || '')}" placeholder="10.20.0.10-10.20.0.200" autocomplete="off"/></span></label>
+          <label class="ui-f" style="margin-top:10px"><span class="ui-fl">Insert Queue Before</span><span class="ui-in"><select id="pkcIQ" data-native class="pkc-sel"><option value="">— bottom —</option><option value="bottom">bottom</option><option value="first">first</option></select></span><span class="ui-hint">Disimpan untuk konfigurasi queue; tidak mengubah profile yang sudah ada.</span></label>
+          <div style="margin-top:10px"><button type="button" class="ui-link" id="pkcOptReload">Muat ulang daftar pool &amp; parent queue dari router</button></div>
+          <p class="ui-hint" id="pkcOptMsg"></p>
         </details>
       </div>
       <p class="ui-msg" id="pkcErr"></p>`,
@@ -359,6 +364,57 @@
     m.ov.addEventListener('input', refresh);
     m.ov.addEventListener('change', refresh);
     refresh();
+
+    // ---- Pilihan IP Pool, Parent Queue, Queue Type langsung dari router wilayah ----
+    const OPT = { pools: [], queues: [], queueTypes: [], errors: [], seq: 0 };
+    const setSel = (id, html, value) => {
+      const el = q('#' + id); if (!el) return;
+      el.innerHTML = html;
+      el.value = value && [...el.options].some((o) => o.value === value) ? value : '';
+    };
+    function paintOpts() {
+      const poolNames = OPT.pools.map((x) => x.name);
+      const queueNames = OPT.queues.map((x) => x.name);
+      const wantPool = q('#pkcPool').value || (edit ? (cur.pool || '') : '');
+      const wantParent = q('#pkcParent').value || (edit ? (cur.parentQueue || '') : '');
+      const wantQT = q('#pkcQT').value || (edit ? (cur.queueType || '') : '');
+      const wantIQ = q('#pkcIQ').value || (edit ? (cur.insertQueue || '') : '');
+      setSel('pkcPool', '<option value="">— tanpa pool —</option>' + OPT.pools.map((x) => `<option value="${esc(x.name)}">${esc(x.name)}${x.ranges ? ' — ' + esc(x.ranges) : ''}</option>`).join('') + (wantPool && !poolNames.includes(wantPool) ? `<option value="${esc(wantPool)}">${esc(wantPool)}</option>` : ''), wantPool);
+      setSel('pkcParent', '<option value="">— tanpa parent queue —</option>' + OPT.queues.map((x) => `<option value="${esc(x.name)}">${esc(x.name)}${x.type ? ' (' + esc(x.type) + ')' : ''}</option>`).join('') + (wantParent && !queueNames.includes(wantParent) ? `<option value="${esc(wantParent)}">${esc(wantParent)}</option>` : ''), wantParent);
+      setSel('pkcQT', '<option value="">— default router —</option>' + OPT.queueTypes.map((x) => `<option value="${esc(x)}">${esc(x)}</option>`).join('') + (wantQT && !OPT.queueTypes.includes(wantQT) ? `<option value="${esc(wantQT)}">${esc(wantQT)}</option>` : ''), wantQT);
+      setSel('pkcIQ', '<option value="">— bottom —</option><option value="bottom">bottom</option><option value="first">first</option>' + OPT.queues.map((x) => `<option value="${esc(x.name)}">${esc(x.name)}</option>`).join('') + (wantIQ && wantIQ !== 'bottom' && wantIQ !== 'first' && !queueNames.includes(wantIQ) ? `<option value="${esc(wantIQ)}">${esc(wantIQ)}</option>` : ''), wantIQ);
+      const err = (re) => OPT.errors.find((x) => re.test(x)) || '';
+      const pErr = err(/^IP pool/i), qErr = err(/^(Queue Tree|Simple Queue)/i), tErr = err(/^Queue Type/i);
+      const pHint = q('#pkcPoolHint'), qHint = q('#pkcParentHint'), tHint = q('#pkcQTHint');
+      if (pHint) pHint.textContent = pErr ? 'Gagal memuat IP pool: ' + pErr.replace(/^[^:]+:\s*/, '') : (OPT.pools.length ? OPT.pools.length + ' IP pool tersedia di router.' : 'Router belum punya IP pool (buat dulu di IP > Pool).');
+      if (qHint) qHint.textContent = qErr ? 'Gagal memuat parent queue: ' + qErr.replace(/^[^:]+:\s*/, '') : (OPT.queues.length ? OPT.queues.length + ' queue tersedia di router.' : 'Router belum punya Queue Tree / Simple Queue untuk dijadikan parent.');
+      if (tHint) tHint.textContent = tErr ? 'Gagal memuat Queue Type: ' + tErr.replace(/^[^:]+:\s*/, '') : (OPT.queueTypes.length ? OPT.queueTypes.length + ' Queue Type tersedia di router.' : 'Daftar Queue Type router kosong.');
+    }
+    async function loadOpts() {
+      const reg = q('#pkcReg').value, msgEl = q('#pkcOptMsg');
+      if (!reg) { OPT.pools = []; OPT.queues = []; OPT.queueTypes = []; OPT.errors = []; paintOpts(); if (msgEl) msgEl.textContent = 'Pilih wilayah dulu untuk memuat pilihan dari router.'; return; }
+      const seq = ++OPT.seq;
+      if (msgEl) msgEl.textContent = 'Memuat pool & parent queue dari router…';
+      const d = await M.j('/api/catalog/options?region=' + encodeURIComponent(reg));
+      if (seq !== OPT.seq || !m.ov.isConnected) return;
+      if (!d || !d.ok) {
+        OPT.pools = []; OPT.queues = []; OPT.queueTypes = []; OPT.errors = [(d && d.error) || 'Gagal memuat pilihan dari router.'];
+        paintOpts(); if (msgEl) msgEl.textContent = 'Gagal: ' + OPT.errors[0]; return;
+      }
+      OPT.pools = d.pools || []; OPT.queues = d.queues || []; OPT.queueTypes = d.queueTypes || []; OPT.errors = d.errors || [];
+      paintOpts();
+      if (msgEl) msgEl.textContent = OPT.errors.length ? 'Sebagian pilihan gagal dimuat: ' + OPT.errors[0] : (d.router ? 'Pilihan dimuat dari router ' + d.router.label + '.' : 'Tidak ada router aktif di wilayah ini.');
+    }
+    paintOpts();
+    loadOpts();
+    q('#pkcReg').addEventListener('change', () => setTimeout(loadOpts, 30));
+    q('#pkcOptReload').addEventListener('click', () => loadOpts());
+    q('#pkcPool').addEventListener('change', () => {
+      const p = OPT.pools.find((x) => x.name === q('#pkcPool').value);
+      const rEl = q('#pkcRanges');
+      if (rEl && p && p.ranges && (!rEl.value.trim() || /^\d+\.\d+\.\d+\.\d+-/.test(rEl.value.trim()))) rEl.value = p.ranges;
+    });
+
     if (!edit && !(window.matchMedia && matchMedia('(pointer:coarse)').matches)) setTimeout(() => { const f = q('#pkcName'); if (f) f.focus({ preventScroll: true }); }, 60);
 
     async function save(c) {
@@ -377,7 +433,7 @@
         description: val('pkcDesc'), public: q('#pkcPublic').checked, selfChange: q('#pkcSelf').checked,
         tax: num('pkcTax'), picFee: val('pkcPic'), bhp: q('#pkcBhp').checked,
         providerPrice: val('pkcProv'), price: val('pkcPrice'), local: val('pkcLocal'), pool: val('pkcPool'),
-        ranges: val('pkcRanges'), queueType: val('pkcQT'), insertQueue: val('pkcIQ'),
+        ranges: val('pkcRanges'), parentQueue: val('pkcParent'), queueType: val('pkcQT'), insertQueue: val('pkcIQ'),
       };
       if (body.speedType === 'burst') body.burst = { down: rateOf('pkcBDown'), up: rateOf('pkcBUp'), thrDown: rateOf('pkcTDown'), thrUp: rateOf('pkcTUp'), time: num('pkcBTime') };
       c.btn.disabled = true;

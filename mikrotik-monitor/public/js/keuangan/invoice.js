@@ -305,12 +305,53 @@
     w.document.close();
   }
 
+  // Data bukti pembayaran non-editable (dirender ke gambar PNG oleh PulseProof).
+  function proofData(inv, fmt) {
+    const co = companyOf(inv);
+    const logo = co.logo ? (/^https?:|^data:/.test(co.logo) ? co.logo : location.origin + co.logo) : '';
+    const created = (inv.createdAt || '').slice(0, 10);
+    const place = [inv.area, inv.region].filter(Boolean).join(' / ');
+    const disc = inv.discount != null ? inv.discount : Math.max(0, (inv.amount || 0) + (inv.uniqueCode || 0) - (inv.total || 0));
+    const tx = inv.tax || null;
+    const totals = [['Harga', rp(inv.amount)]];
+    if (inv.uniqueCode) totals.push(['Kode Unik', rp(inv.uniqueCode)]);
+    if (disc) totals.push(['Diskon', '- ' + rp(disc)]);
+    if (tx) {
+      if (tx.dpp) totals.push(['DPP', rp(tx.dpp)]);
+      if (tx.ppn) totals.push(['PPN (' + tx.rates.ppn + '%)', rp(tx.ppn)]);
+      if (tx.bhp) totals.push(['BHP (' + tx.rates.bhp + '%)', rp(tx.bhp)]);
+      if (tx.uso) totals.push(['USO (' + tx.rates.uso + '%)', rp(tx.uso)]);
+    }
+    totals.push(['Total', rp(inv.total), 'strong']);
+    const contact = [co.phone, co.email].filter(Boolean).join(' | ');
+    return {
+      format: fmt, company: Object.assign({}, co, { logo: logo }),
+      title: 'BUKTI PEMBAYARAN', subtitle: 'No. ' + (inv.code || '-'),
+      watermark: 'LUNAS', watermarkColor: '22,163,74',
+      badge: { text: 'LUNAS', color: '#15803d', bg: '#dcfce7' },
+      metaRight: [inv.paidAt ? 'Tanggal Bayar: ' + fmtDate(inv.paidAt) : '', inv.method ? 'Metode: ' + inv.method : ''].filter(Boolean),
+      sections: [
+        { title: 'Informasi Pelanggan', rows: [['ID Pelanggan', inv.customerId || ''], ['Username', inv.username || ''], ['Nama', inv.name || ''], ['Alamat', inv.address || place], ['Telepon', inv.phone || ''], ['Paket', inv.profile || '']] },
+        { title: 'Informasi Tagihan', rows: [['ID Invoice', inv.code || ''], ['Periode', perLabel(inv.period)], ['Terbit', fmtDate(created)], ['Jatuh Tempo', fmtDate(inv.dueDate)], ['Tanggal Bayar', inv.paidAt ? fmtDate(inv.paidAt) : ''], ['Diterima oleh', inv.paidBy || '']] },
+      ],
+      table: { head: ['DESKRIPSI', 'JUMLAH'], rows: [[inv.description || 'Tagihan internet', rp(inv.amount)]] },
+      totals: totals,
+      notes: inv.note ? [{ title: 'Catatan', text: inv.note, tone: 'warn' }] : [],
+      pay: [['Metode Pembayaran', inv.method || '-'], inv.paidBy ? ['Acc by', inv.paidBy] : null].filter(Boolean),
+      footer: 'Terima kasih atas kepercayaan Anda menggunakan layanan ' + (co.name || 'kami') + '.' + (contact ? '\nUntuk pertanyaan: ' + contact : ''),
+    };
+  }
+
   function printInvoice(inv, fmt) {
     fmt = PRINT_FMT[fmt] ? fmt : 'a4';
+    const paid = inv.status === 'paid';
+    if (paid && window.PulseProof) {
+      window.PulseProof.show(proofData(inv, fmt), (paid ? 'Bukti_Bayar_' : 'Invoice_') + (inv.username || inv.code || 'pelanggan')).catch(() => alert('Gagal membuat gambar bukti pembayaran.'));
+      return;
+    }
     const w = window.open('', '_blank'); if (!w) return alert('Pop-up diblokir browser. Izinkan pop-up untuk mencetak.');
     if (fmt === '80' || fmt === '58') return printReceipt(inv, fmt, w);
     const co = companyOf(inv);
-    const paid = inv.status === 'paid';
     const WM = { paid: ['LUNAS', '22,163,74'], pending: ['BELUM LUNAS', '217,119,6'], debt: ['HUTANG', '220,38,38'], expired: ['EXPIRED', '100,116,139'] };
     const wm = WM[inv.status] || WM.pending;
     const row = (a, v) => (v ? `<div class="r"><span>${a}</span><b>${v}</b></div>` : '');
@@ -459,7 +500,7 @@
       const miss = {};
       if (skip) chosen.forEach((c) => { if (!(priceOfC(c) > 0)) { const k = `${c.profile || '-'}${c.region ? ' · ' + c.region : ''}`; miss[k] = (miss[k] || 0) + 1; } });
       const missTop = Object.entries(miss).sort((a, b) => b[1] - a[1]).slice(0, 6);
-      const missTxt = skip ? `<div class="mod-note">${skip} pelanggan dilewati karena paket belum diberi harga: ${missTop.map(([k, v]) => `${esc(k)} (${v})`).join(', ')}${Object.keys(miss).length > missTop.length ? ', …' : ''}. Isi di <b>Paket Internet &gt; Profile Router &gt; Muat paket semua wilayah</b>.</div>` : '';
+      const missTxt = skip ? `<div class="mod-note">${skip} pelanggan dilewati karena paket belum diberi harga: ${missTop.map(([k, v]) => `${esc(k)} (${v})`).join(', ')}${Object.keys(miss).length > missTop.length ? ', …' : ''}. Isi di <b>Paket Internet &gt; Katalog Paket &gt; edit paket &gt; isi harga wilayah</b>.</div>` : '';
       q('#ivGPrev').innerHTML = `<div>Jenis: <b>${esc(type)}</b> · Periode: <b>${esc(perLabel(periodStr()))}</b></div><div>Jumlah invoice: <b>${n}</b> · Perkiraan total: <b>${rp(total)}</b></div>${missTxt}<div class="mod-note">Kode invoice dibuat otomatis berurutan (berikutnya ${esc(I.d ? I.d.next : 'INV-0001')}).</div>`;
     }
     function filtered() {

@@ -40,6 +40,11 @@
     refresh: '<path d="M21 12a9 9 0 1 1-3-6.7L21 8"/><path d="M21 3v5h-5"/>',
     wifi: '<path d="M5 12.55a11 11 0 0 1 14.08 0"/><path d="M1.42 9a16 16 0 0 1 21.16 0"/><path d="M8.53 16.11a6 6 0 0 1 6.95 0"/><path d="M12 20h.01"/>',
     userCog: '<circle cx="9" cy="7" r="4"/><path d="M3 21v-2a4 4 0 0 1 4-4h4M19 15v1.5M19 21.5V23M22.1 16.75l-1.3.75M17.2 20.5l-1.3.75M22.1 21.25l-1.3-.75M17.2 17.5l-1.3-.75"/><circle cx="19" cy="19" r="2.5"/>',
+    clock: '<circle cx="12" cy="12" r="10"/><path d="M12 6v6l4 2"/>',
+    copy: '<rect width="14" height="14" x="8" y="8" rx="2"/><path d="M4 16c-1.1 0-2-.9-2-2V4c0-1.1.9-2 2-2h10c1.1 0 2 .9 2 2"/>',
+    history: '<path d="M3 12a9 9 0 1 0 3-6.7L3 8"/><path d="M3 3v5h5M12 7v5l3 2"/>',
+    stop: '<rect x="6" y="6" width="12" height="12" rx="2"/>',
+    activity: '<path d="M22 12h-4l-3 9L9 3l-3 9H2"/>',
   };
   const icon = (n, size, cls) => `<svg class="ui-i${cls ? ' ' + cls : ''}" width="${size || 18}" height="${size || 18}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${P[n] || ''}</svg>`;
   const esc = (s) => String(s == null ? '' : s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -164,6 +169,88 @@
   if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', start); else start();
 
   window.PulseUI = { icon, esc, enhance, closeMenu };
+})();
+
+/* Tombol Informasi oranye + modal: teks/box informasi panjang di halaman diringkas menjadi tombol. */
+(function () {
+  if (window.PulseInfo) return;
+  const icon = (n, s) => (window.PulseUI ? window.PulseUI.icon(n, s) : '');
+  let seq = 0;
+  function openInfo(title, html) {
+    document.querySelectorAll('.mod-overlay.pnc-info-ov').forEach((o) => o.remove());
+    const ov = document.createElement('div');
+    ov.className = 'mod-overlay pnc-info-ov';
+    const hid = 'pncInfoTitle' + (++seq);
+    ov.innerHTML = `<div class="mod-dialog" role="dialog" aria-modal="true" aria-labelledby="${hid}">
+      <header><span class="ui-hico">${icon('info', 20)}</span><h3 id="${hid}">${title || 'Informasi'}</h3><button type="button" class="mod-x" aria-label="Tutup">${icon('x', 18)}</button></header>
+      <div class="mod-body"><div class="pnc-info-body"><div class="pkc-note blue"><span class="pkc-ni">${icon('info', 18)}</span><div>${html || ''}</div></div></div></div>
+      <footer><button type="button" class="btn-login" style="flex:0 0 auto;width:auto;padding:10px 18px">Mengerti</button></footer></div>`;
+    const close = () => {
+      if (ov.classList.contains('closing')) return;
+      ov.classList.add('closing');
+      setTimeout(() => ov.remove(), 150);
+    };
+    ov.querySelector('.mod-x').onclick = close;
+    ov.querySelector('footer .btn-login').onclick = close;
+    ov.addEventListener('mousedown', (e) => { if (e.target === ov) close(); });
+    document.body.appendChild(ov);
+    const ok = ov.querySelector('footer .btn-login');
+    if (ok) { try { ok.focus({ preventScroll: true }); } catch (_) { /* abaikan */ } }
+  }
+  window.PulseInfo = { open: openInfo };
+
+  const INFO_SEL = 'p.mod-note, p.muted';
+  const SKIP_SEL = 'table, label, .mod-overlay, .card-head, .mod-msg, .ui-msg, .pkc-form, .pkc-note, .pc-card, .olt-onu, .ac-row, .co-modal, .mod-actions, .mod-toolbar, .as-head, .as-tabs, .as-nav, .as-actions, .pg-bar, #ivPager, #pcPager, #pcStats, #oltStats, #pkStats, #nasList, #vpnStatus, .dt-sec, .dt-chips, .dt-conn, .login-overlay, [id$="Msg"], [id$="Hint"]';
+  const BAD_RE = /^(memuat|belum ada|tidak ada|kosong\.?$|pilih |klik |tekan |halaman |menampilkan|total |tampil|saat ini|contoh|—|-)/i;
+
+  function eligible(el) {
+    if (!el || el.nodeType !== 1 || !el.matches(INFO_SEL)) return false;
+    if (el.dataset.pnc === '1' || el.id || el.querySelector('[id]')) return false;
+    if (el.querySelector('a[href], button, input, select, textarea')) return false;
+    if (el.closest(SKIP_SEL)) return false;
+    const panel = el.closest('section.panel');
+    if (!panel || panel.id === 'panel-pppoe') return false;
+    const text = (el.textContent || '').replace(/\s+/g, ' ').trim();
+    if (text.length < 30 || BAD_RE.test(text)) return false;
+    return true;
+  }
+  function titleFor(el) {
+    const card = el.closest('.card, .as-card');
+    const h = card && card.querySelector('.card-head h2, .card-head h3, h3, h4');
+    if (h) {
+      const t = (h.textContent || '').replace(/\s+/g, ' ').trim();
+      if (t) return 'Informasi — ' + t.slice(0, 80);
+    }
+    return 'Informasi';
+  }
+  function convert(el) {
+    const html = el.innerHTML;
+    const text = (el.textContent || '').replace(/\s+/g, ' ').trim();
+    const row = document.createElement('div');
+    row.className = 'pnc-info-row';
+    const btn = document.createElement('button');
+    btn.type = 'button';
+    btn.className = 'pkc-btn warn pnc-info-btn';
+    btn.innerHTML = icon('info', 16) + '<span>Informasi</span>';
+    btn.title = text.slice(0, 180);
+    btn.setAttribute('aria-label', 'Informasi: ' + text.slice(0, 90));
+    const title = titleFor(el);
+    btn.addEventListener('click', () => openInfo(title, html));
+    row.appendChild(btn);
+    el.replaceWith(row);
+  }
+  function scan(root) {
+    if (!root || root.nodeType !== 1) return;
+    if (eligible(root)) { convert(root); return; }
+    root.querySelectorAll(INFO_SEL).forEach((el) => { if (eligible(el)) convert(el); });
+  }
+  function boot() {
+    scan(document.body);
+    new MutationObserver((ms) => {
+      for (const m of ms) for (const n of m.addedNodes) { if (n.nodeType === 1) scan(n); }
+    }).observe(document.body, { childList: true, subtree: true });
+  }
+  if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', boot); else boot();
 })();
 
 /* Animasi ikon saat tombol diklik: ikon di dalam tombol/tab/menu melenting singkat */

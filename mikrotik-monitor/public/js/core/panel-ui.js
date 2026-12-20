@@ -7,7 +7,8 @@
 
   function go(tab) {
     const b = document.querySelector(`.tab[data-tab="${tab}"]`);
-    if (b) b.click();
+    // Tab bisa dibuat belakangan oleh modul lain (mis. cust-add/invoice setelah data wilayah termuat).
+    if (b && !b.hidden && getComputedStyle(b).display !== 'none') b.click();
     window.scrollTo({ top: 0, behavior: 'smooth' });
   }
 
@@ -83,8 +84,7 @@
 
     $$('[data-pn-go]', hero).forEach((b) => {
       const tab = b.dataset.pnGo;
-      const target = document.querySelector(`.tab[data-tab="${tab}"]`);
-      if (!target || target.hidden) { b.hidden = true; return; }
+      // Jangan sembunyikan tombol saat tab belum dibuat; resolve tab saat diklik.
       b.addEventListener('click', () => go(tab));
     });
 

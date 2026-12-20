@@ -314,15 +314,11 @@ textarea.input{min-height:92px;resize:vertical;line-height:1.5}
 /* ---------- print ---------- */
 #printArea{display:none}
 @media print{
-  body{background:#fff}
+  @page{size:A4;margin:0}
+  body{background:#fff;margin:0}
   body>*{display:none!important}
-  #printArea{display:block!important;padding:24px;color:#000;font:13.5px/1.6 system-ui,sans-serif}
-  #printArea h2{font-size:19px;margin-bottom:2px}
-  #printArea .muted{color:#555}
-  #printArea table{width:100%;border-collapse:collapse;margin-top:14px}
-  #printArea td{padding:6px 10px 6px 0;border-bottom:1px solid #ddd}
-  #printArea td:last-child{text-align:right;font-weight:600}
-  #printArea .tot td{font-size:15px;border-bottom:0;padding-top:12px}
+  #printArea{display:block!important;padding:0;margin:0}
+  #printArea img{display:block;width:100%;max-width:100%;height:auto}
 }
 </style></head><body>
 <div id="loadbar" aria-hidden="true"></div>
@@ -684,19 +680,91 @@ textarea.input{min-height:92px;resize:vertical;line-height:1.5}
     $('#ivPrint')&&($('#ivPrint').onclick=function(){ printInvoice(x); });
   }
   function printInvoice(x){
-    var co=D.company||{},c=D.customer;
-    $('#printArea').innerHTML='<h2>'+esc(co.name||'')+'</h2><div class="muted">'+esc(co.address||'')+' '+esc(co.phone||'')+'</div>'+
-      '<h2 style="margin-top:18px;font-size:16px">'+(x.status==='paid'?'Bukti Pembayaran':'Tagihan')+'</h2>'+
-      '<table>'+
-        '<tr><td>No. invoice</td><td>'+esc(x.code)+'</td></tr>'+
-        '<tr><td>Pelanggan</td><td>'+esc(c.name)+' (@'+esc(c.username)+')</td></tr>'+
-        '<tr><td>Periode</td><td>'+esc(per(x.period))+'</td></tr>'+
-        '<tr><td>Keterangan</td><td>'+esc(x.type)+(x.description?' — '+esc(x.description):'')+'</td></tr>'+
-        '<tr><td>Jatuh tempo</td><td>'+esc(dmy(x.dueDate))+'</td></tr>'+
-        (x.status==='paid'?'<tr><td>Tanggal bayar</td><td>'+esc(dmy(x.paidAt))+'</td></tr><tr><td>Metode</td><td>'+esc(x.method||'—')+'</td></tr>':'')+
-        '<tr class="tot"><td>Total</td><td>'+rp(x.total)+'</td></tr>'+
-      '</table><div class="muted" style="margin-top:14px">Status: '+(x.status==='paid'?'LUNAS':'BELUM DIBAYAR')+'</div>';
-    window.print();
+    var co=D.company||{},c=D.customer||{},paid=x.status==='paid';
+    // Bukti pembayaran dirender menjadi GAMBAR (PNG) agar tidak bisa diedit.
+    var W=794,SCALE=2,pad=52,fullW=W-pad*2,body=13.5,small=11.5,tiny=9.8;
+    var cv=document.createElement('canvas');cv.width=W*SCALE;cv.height=1123*SCALE;
+    var ctx=cv.getContext('2d');ctx.scale(SCALE,SCALE);
+    ctx.fillStyle='#fff';ctx.fillRect(0,0,W,1123);
+    ctx.textBaseline='alphabetic';ctx.textAlign='left';
+    var F="'Segoe UI',Arial,Helvetica,sans-serif";
+    function f(sz,w){ctx.font=(w||400)+' '+sz+'px '+F}
+    function wr(t,mw){var out=[];String(t==null?'':t).split(/\r?\n/).forEach(function(p){var ws=p.split(/\s+/).filter(Boolean),ln='';if(!ws.length){out.push('');return}ws.forEach(function(w){var s=ln?ln+' '+w:w;if(ctx.measureText(s).width<=mw)ln=s;else{if(ln)out.push(ln);ln=w;if(ctx.measureText(w).width>mw){var cur='';for(var i=0;i<w.length;i++){var q=cur+w[i];if(ctx.measureText(q).width>mw&&cur){out.push(cur);cur=w[i]}else cur=q}ln=cur}}});if(ln)out.push(ln)});return out.length?out:['']}
+    // watermark
+    var wmText=paid?'LUNAS':(x.status==='expired'?'KEDALUWARSA':'BELUM DIBAYAR');
+    var wmRgb=paid?'22,163,74':(x.status==='expired'?'100,116,139':'217,119,6');
+    ctx.save();ctx.translate(W/2,1123*0.5);ctx.rotate(-0.56);ctx.font='800 '+Math.round(W*0.2)+'px '+F;ctx.textAlign='center';ctx.textBaseline='middle';
+    ctx.fillStyle='rgba('+wmRgb+',0.12)';ctx.fillText(wmText,0,0);ctx.strokeStyle='rgba('+wmRgb+',0.26)';ctx.lineWidth=3;ctx.strokeText(wmText,0,0);ctx.restore();ctx.textAlign='left';ctx.textBaseline='alphabetic';
+    var y=pad;
+    function logoDraw(im){if(!im)return 0;var sc=Math.min(56/im.naturalHeight,200/im.naturalWidth,2.4),lw=im.naturalWidth*sc,lh=im.naturalHeight*sc;ctx.drawImage(im,pad,y,lw,lh);return lw}
+    function content(logo){
+      var lw=logoDraw(logo),coX=pad+(lw?lw+14:0),titleW=fullW*0.34,coMax=pad+fullW-titleW-coX-10,cy=y;
+      f(17,700);ctx.fillStyle='#0f172a';wr(co.name||'Pulse',coMax).forEach(function(l){ctx.fillText(l,coX,cy+17);cy+=25});
+      f(small,400);ctx.fillStyle='#475569';
+      if(co.address)wr(co.address,coMax).forEach(function(l){ctx.fillText(l,coX,cy+small);cy+=small*1.5});
+      var ct=[co.phone?'Telp: '+co.phone:'',co.email||'',co.website||''].filter(Boolean).join('  ·  ');if(ct)wr(ct,coMax).forEach(function(l){ctx.fillText(l,coX,cy+small);cy+=small*1.5});
+      var ry=y;
+      f(21,800);ctx.fillStyle='#0f172a';ctx.textAlign='right';
+      ctx.fillText(paid?'BUKTI PEMBAYARAN':(x.status==='expired'?'TAGIHAN':'INVOICE'),pad+fullW,ry+18);ry+=27;
+      f(small+1,700);ctx.fillStyle='#334155';ctx.fillText('No. '+esc(x.code),pad+fullW,ry+small);ry+=small*1.6;
+      f(small,500);ctx.fillStyle='#475569';[dmy(x.dueDate)?(paid?'Jatuh Tempo: ':'Jatuh tempo: ')+dmy(x.dueDate):'',paid&&x.paidAt?'Tanggal Bayar: '+dmy(x.paidAt):''].filter(Boolean).forEach(function(m){ctx.fillText(m,pad+fullW,ry+small);ry+=small*1.5});ctx.textAlign='left';
+      y=Math.max(cy,ry,y+(lw?56:0))+10;
+      ctx.strokeStyle='#0f172a';ctx.lineWidth=2;ctx.beginPath();ctx.moveTo(pad,y);ctx.lineTo(pad+fullW,y);ctx.stroke();y+=4;
+      ctx.strokeStyle='#cbd5e1';ctx.lineWidth=1;ctx.beginPath();ctx.moveTo(pad,y);ctx.lineTo(pad+fullW,y);ctx.stroke();y+=18;
+      // sections 2 kolom
+      var secs=[
+        {t:'INFORMASI PELANGGAN',r:[['Nama',c.name||''],['Username','@'+(c.username||'')],['Wilayah',c.region||'']]},
+        {t:'INFORMASI TAGIHAN',r:[['No. Invoice',x.code||''],['Jenis',x.type||''],['Periode',per(x.period)],['Jatuh Tempo',dmy(x.dueDate)],['Tanggal Bayar',paid&&x.paidAt?dmy(x.paidAt):''],['Metode',paid?(x.method||'—'):'']]}
+      ];
+      var gap=14,cw=(fullW-gap)/2;
+      function secRows(s){return s.r.filter(function(r){return r[1]&&String(r[1]).trim()})}
+      function secH(s){f(body,600);var h=10+13*1.1+4;secRows(s).forEach(function(r){h+=tiny*1.3+1+wr(String(r[1]),cw-24).length*body*1.5+7});return h+10}
+      var maxH=Math.max.apply(null,secs.map(secH));
+      secs.forEach(function(s,i){
+        var sx=pad+i*(cw+gap),sy=y,ix=sx+12,iw=cw-24,cyy=sy+10;
+        ctx.beginPath();var rr=8;ctx.moveTo(sx+rr,sy);ctx.arcTo(sx+cw,sy,sx+cw,sy+maxH,rr);ctx.arcTo(sx+cw,sy+maxH,sx,sy+maxH,rr);ctx.arcTo(sx,sy+maxH,sx,sy,rr);ctx.arcTo(sx,sy,sx+cw,sy,rr);ctx.closePath();ctx.fillStyle='#fff';ctx.fill();ctx.strokeStyle='#dbe1ea';ctx.lineWidth=1.2;ctx.stroke();
+        f(13,700);ctx.fillStyle='#64748b';ctx.fillText(s.t,ix,cyy+13);cyy+=13*1.1+4;
+        secRows(s).forEach(function(r){f(tiny,700);ctx.fillStyle='#94a3b8';ctx.fillText(String(r[0]).toUpperCase(),ix,cyy+tiny);cyy+=tiny*1.3+1;f(body,600);ctx.fillStyle='#0f172a';wr(String(r[1]),iw).forEach(function(l){ctx.fillText(l,ix,cyy+body);cyy+=body*1.5});cyy+=7});
+      });
+      y+=maxH+14;
+      // tabel deskripsi
+      var bh=body*1.9,amtX=pad+fullW-4;
+      ctx.fillStyle='#f8fafc';ctx.fillRect(pad,y,fullW,bh);
+      f(small,700);ctx.fillStyle='#64748b';ctx.fillText('DESKRIPSI',pad+8,y+bh*0.68);ctx.textAlign='right';ctx.fillText('JUMLAH',amtX,y+bh*0.68);ctx.textAlign='left';
+      ctx.strokeStyle='#dbe1ea';ctx.lineWidth=1.2;ctx.beginPath();ctx.moveTo(pad,y);ctx.lineTo(pad+fullW,y);ctx.moveTo(pad,y+bh);ctx.lineTo(pad+fullW,y+bh);ctx.stroke();y+=bh+6;
+      var desc=(x.type||'Tagihan')+(x.description?' — '+x.description:'');f(body,500);ctx.fillStyle='#0f172a';
+      var amt=rp(x.total),aw=ctx.measureText(amt).width,dl=wr(desc,fullW-aw-28);
+      dl.forEach(function(l,i){ctx.fillText(l,pad+2,y+body*0.84+i*body*1.5)});ctx.textAlign='right';f(body,700);ctx.fillText(amt,amtX,y+body*0.84);ctx.textAlign='left';
+      y+=dl.length*body*1.5+12;ctx.strokeStyle='#e2e8f0';ctx.lineWidth=1;ctx.beginPath();ctx.moveTo(pad,y);ctx.lineTo(pad+fullW,y);ctx.stroke();y+=16;
+      // total + badge
+      var totW=fullW*0.46,totX=pad+fullW-totW,rowH=body*2.05;
+      ctx.strokeStyle='#0f172a';ctx.lineWidth=1.6;ctx.beginPath();ctx.moveTo(totX,y);ctx.lineTo(pad+fullW,y);ctx.stroke();
+      f(body+0.5,800);ctx.fillStyle='#0f172a';ctx.fillText('Total',totX,y+rowH*0.66);f(body+3.6,800);ctx.textAlign='right';ctx.fillText(amt,pad+fullW,y+rowH*0.66);ctx.textAlign='left';
+      var bcol=paid?['#15803d','#dcfce7']:(x.status==='expired'?['#475569','#e2e8f0']:['#b45309','#fef3c7']);
+      f(17.8,800);var btw=ctx.measureText(wmText).width,bw=btw+38,bh2=31,bx=pad+2,by=y+rowH*0.5-bh2/2+8;
+      ctx.beginPath();ctx.moveTo(bx+8,by);ctx.arcTo(bx+bw,by,bx+bw,by+bh2,8);ctx.arcTo(bx+bw,by+bh2,bx,by+bh2,8);ctx.arcTo(bx,by+bh2,bx,by,8);ctx.arcTo(bx,by,bx+bw,by,8);ctx.closePath();ctx.fillStyle=bcol[1];ctx.fill();ctx.strokeStyle=bcol[0];ctx.lineWidth=2.2;ctx.stroke();
+      ctx.fillStyle=bcol[0];ctx.fillText(wmText,bx+19,by+bh2*0.68);
+      y+=rowH+34;
+      // catatan
+      if(paid&&x.method){var py=y;f(small+1,600);ctx.fillStyle='#334155';ctx.fillText('Metode Pembayaran: '+(x.method||'-'),pad+2,py+small);y+=small*2}
+      // footer
+      y+=6;ctx.strokeStyle='#e2e8f0';ctx.lineWidth=1.5;ctx.beginPath();ctx.moveTo(pad,y);ctx.lineTo(pad+fullW,y);ctx.stroke();y+=14;
+      f(small,500);ctx.fillStyle='#64748b';ctx.textAlign='center';
+      var ft='Terima kasih telah menggunakan layanan '+(co.name||'kami')+'.'+((co.phone||co.email)?'\nUntuk pertanyaan: '+[co.phone,co.email].filter(Boolean).join(' | '):'');
+      ft.split('\n').forEach(function(p){wr(p,fullW).forEach(function(l){ctx.fillText(l,W/2,y+small);y+=small*1.5})});
+      ctx.textAlign='left';
+      var url=cv.toDataURL('image/png');
+      $('#printArea').innerHTML='<img alt="Bukti Pembayaran" src="'+url+'"/>';
+      var w=window.open('','_blank');
+      if(w){
+        w.document.write('<!doctype html><html lang="id"><head><meta charset="utf-8"><title>'+(paid?'Bukti_Bayar_':'Invoice_')+esc(c.username||'pelanggan')+'</title><style>@page{size:A4;margin:0}*{box-sizing:border-box}html,body{margin:0;padding:0}body{background:#e2e8f0}.bar{position:fixed;top:10px;right:12px;display:flex;gap:8px;z-index:9}.bar button{padding:8px 15px;font:600 13px system-ui,Arial;border:1px solid #cbd5e1;border-radius:8px;background:#fff;cursor:pointer}.wrap{width:210mm;max-width:100%;margin:16px auto;background:#fff;box-shadow:0 4px 24px rgba(15,23,42,.18)}.wrap img{display:block;width:100%;height:auto;pointer-events:none;user-select:none}.note{max-width:210mm;margin:8px auto 24px;text-align:center;font:12px system-ui,Arial;color:#64748b}@media print{body{background:#fff}.bar,.note{display:none}.wrap{margin:0;box-shadow:none;width:210mm;max-width:none}}</style></head><body><div class="bar"><button type="button" id="pp">Cetak / Simpan PDF</button><button type="button" id="pd">Unduh PNG</button></div><div class="wrap"><img alt="Bukti Pembayaran" src="'+url+'"/></div><p class="note">Bukti pembayaran berupa gambar (PNG) sehingga tidak dapat diedit.</p><script>(function(){var im=document.querySelector(".wrap img");document.getElementById("pp").onclick=function(){window.print()};document.getElementById("pd").onclick=function(){var a=document.createElement("a");a.href=im.src;a.download="'+esc((paid?'Bukti_Bayar_':'Invoice_')+(c.username||'pelanggan'))+'.png";document.body.appendChild(a);a.click();a.remove()};if(im.complete)setTimeout(function(){window.print()},300);else im.onload=function(){setTimeout(function(){window.print()},300)}})()<\/script></body></html>');
+        w.document.close();
+      } else { window.print(); }
+    }
+    var im=new Image();
+    im.onload=function(){content(im)};
+    im.onerror=function(){content(null)};
+    if(co.logo)im.src=co.logo;else content(null);
   }
 
   /* ---------- tiket ---------- */

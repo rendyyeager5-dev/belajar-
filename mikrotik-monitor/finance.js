@@ -155,7 +155,9 @@ module.exports = function setup(ctx) {
     const rg = s.regions && Object.entries(s.regions).find(([k]) => k.toLowerCase() === String(region || '').toLowerCase());
     const over = (rg && rg[1] && rg[1].company) || {};
     const pick = (k) => (over[k] != null && over[k] !== '' ? over[k] : base[k]) || '';
-    return { name: pick('name') || (s.app && s.app.name) || 'Pulse', address: pick('address'), phone: pick('phone'), email: pick('email'), website: pick('website') };
+    let logo = '';
+    try { const eff = hooks && hooks.company ? hooks.company(region) : null; if (eff && eff.logo) logo = eff.logo; } catch (e) { /* abaikan */ }
+    return { name: pick('name') || (s.app && s.app.name) || 'Pulse', address: pick('address'), phone: pick('phone'), email: pick('email'), website: pick('website'), logo };
   }
   function receiptText(p, grp, no) {
     const co = companyOf(p.region);
@@ -178,22 +180,37 @@ module.exports = function setup(ctx) {
     const co = companyOf(p.region);
     const refd = refunds.reduce((a, r) => a + r.amount, 0);
     const status = grp && grp.status === 'refunded' ? 'DIREFUND' : grp && grp.remaining > 0 ? 'CICILAN' : 'LUNAS';
-    const row = (k, v) => `<tr><td class="k">${esc(k)}</td><td>${esc(v)}</td></tr>`;
+    const tone = status === 'LUNAS' ? { color: '#15803d', bg: '#dcfce7', rgb: '22,163,74' } : status === 'CICILAN' ? { color: '#b45309', bg: '#fef3c7', rgb: '217,119,6' } : { color: '#475569', bg: '#e2e8f0', rgb: '100,116,139' };
+    const totals = [];
+    if (grp) totals.push(['Total tagihan periode', rp(grp.billed)], ['Terbayar (setelah refund)', rp(grp.net)], ['Sisa tagihan', rp(grp.remaining)]);
+    if (refd > 0) totals.push(['Refund atas pembayaran ini', rp(refd)]);
+    totals.push(['Jumlah Dibayar', rp(p.amount), 'strong']);
+    const contact = [co.phone, co.email, co.website].filter(Boolean).join(' | ');
+    const data = {
+      format: 'a4', company: co, title: 'KUITANSI PEMBAYARAN', subtitle: 'No. ' + no,
+      watermark: status, watermarkColor: tone.rgb, badge: { text: status, color: tone.color, bg: tone.bg },
+      metaRight: ['Tanggal: ' + p.date].concat(p.newDue ? ['Jatuh tempo berikutnya: ' + p.newDue] : []),
+      sections: [
+        { title: 'Informasi Kuitansi', rows: [['No. Kuitansi', no], ['Tanggal', p.date], ['Metode', p.method || '-']] },
+        { title: 'Informasi Pelanggan', rows: [['Diterima dari', `${p.name || p.username} (${p.username})`], ['Paket', p.profile || ''], ['Periode', p.period || ''], ['Wilayah', p.region || ''], ['Catatan', p.note || '']] },
+      ],
+      table: { head: ['DESKRIPSI', 'JUMLAH'], rows: [[`Pembayaran ${p.period || ''}`.trim(), rp(p.amount)]] },
+      totals: totals,
+      notes: [{ title: 'Terbilang', text: terbilangRp(p.amount), tone: 'gray' }],
+      footer: 'Terima kasih atas pembayaran Anda.' + (contact ? '\n' + contact : ''),
+    };
+    const json = JSON.stringify(data).replace(/</g, '\\u003c');
+    const fname = ('Kuitansi_' + no).replace(/[^\w.-]+/g, '_');
     return `<!doctype html><html lang="id"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Kuitansi ${esc(no)}</title>
-<style>body{font-family:system-ui,Arial,sans-serif;margin:0;background:#f3f4f6;color:#111}.sheet{max-width:640px;margin:16px auto;background:#fff;padding:28px;border:1px solid #d1d5db}
-h1{font-size:20px;margin:0}h2{font-size:15px;margin:18px 0 6px;letter-spacing:.08em}.co{border-bottom:2px solid #111;padding-bottom:10px;margin-bottom:14px}.co small{display:block;color:#444}
-table{width:100%;border-collapse:collapse}td{padding:5px 4px;vertical-align:top;font-size:14px}td.k{width:34%;color:#555}.amt{font-size:22px;font-weight:700;margin:14px 0 2px}.terb{font-style:italic;color:#333;margin-bottom:10px}
-.badge{display:inline-block;padding:2px 10px;border:2px solid #111;font-weight:700;letter-spacing:.1em}.foot{display:flex;justify-content:space-between;margin-top:34px;font-size:13px}.sign{text-align:center;width:40%}.sign div{height:56px}
-.bar{max-width:640px;margin:12px auto 0;text-align:right}button{padding:8px 16px;font-size:14px;cursor:pointer}@media print{body{background:#fff}.sheet{border:0;margin:0;max-width:none}.bar{display:none}}</style></head><body>
-<div class="bar"><button onclick="window.print()">Cetak / Simpan PDF</button></div>
-<div class="sheet"><div class="co"><h1>${esc(co.name)}</h1><small>${esc(co.address)}</small><small>${[co.phone, co.email, co.website].filter(Boolean).map(esc).join(' · ')}</small></div>
-<h2>KUITANSI PEMBAYARAN <span class="badge">${status}</span></h2>
-<table>${row('No. Kuitansi', no)}${row('Tanggal', p.date)}${row('Diterima dari', `${p.name || p.username} (${p.username})`)}${p.profile ? row('Paket', p.profile) : ''}${row('Periode', p.period)}${p.region ? row('Wilayah', p.region) : ''}${row('Metode', p.method || '-')}${p.note ? row('Catatan', p.note) : ''}</table>
-<div class="amt">${esc(rp(p.amount))}</div><div class="terb">Terbilang: ${esc(terbilangRp(p.amount))}</div>
-${grp ? `<table>${row('Total tagihan periode', rp(grp.billed))}${row('Terbayar (setelah refund)', rp(grp.net))}${row('Sisa tagihan', rp(grp.remaining))}</table>` : ''}
-${refd > 0 ? `<table>${row('Refund atas pembayaran ini', rp(refd))}</table>` : ''}
-${p.newDue ? `<table>${row('Jatuh tempo berikutnya', p.newDue)}</table>` : ''}
-<div class="foot"><div class="sign">Pelanggan<div></div>(&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;)</div><div class="sign">Penerima${p.by ? ' · ' + esc(p.by) : ''}<div></div>(&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;)</div></div></div></body></html>`;
+<style>*{box-sizing:border-box}html,body{margin:0;padding:0}body{background:#e2e8f0;font-family:'Segoe UI',Arial,sans-serif;color:#0f172a}
+.bar{position:fixed;top:10px;right:12px;display:flex;gap:8px;z-index:9}.bar button{padding:8px 15px;font:600 13px 'Segoe UI',Arial,sans-serif;border:1px solid #cbd5e1;border-radius:8px;background:#fff;cursor:pointer;box-shadow:0 2px 8px rgba(15,23,42,.12)}
+.wrap{margin:16px auto;width:210mm;max-width:100%;background:#fff;box-shadow:0 4px 24px rgba(15,23,42,.18)}.wrap canvas{display:block;width:100%;height:auto}
+@media print{@page{size:A4;margin:0}body{background:#fff}.bar{display:none}.wrap{margin:0;box-shadow:none;width:210mm;max-width:none}}</style></head><body>
+<div class="bar"><button type="button" id="pfPrint">Cetak / Simpan PDF</button><button type="button" id="pfDl">Unduh PNG</button></div>
+<div class="wrap"><canvas id="pf"></canvas></div>
+<p style="max-width:210mm;margin:10px auto 24px;padding:0 12px;font-size:12px;color:#64748b;text-align:center">Bukti pembayaran berupa gambar (PNG) sehingga tidak dapat diedit.</p>
+<script src="/js/keuangan/proof.js"><\/script>
+<script>(function(){var cv=document.getElementById('pf');PulseProof.paint(cv,${json}).then(function(r){document.getElementById('pfPrint').onclick=function(){window.print()};document.getElementById('pfDl').onclick=function(){var a=document.createElement('a');a.href=r.dataUrl;a.download=${JSON.stringify(fname + '.png')};document.body.appendChild(a);a.click();a.remove()};});})()<\/script></body></html>`;
   }
 
   async function findPhone(req, p) {

@@ -186,6 +186,49 @@ module.exports = function setup(ctx) {
     res.json({ ok: true, regions, data: list.map(pub) });
   });
 
+  // Pilihan IP Pool, Parent Queue, dan Queue Type dibaca langsung dari router wilayah (form katalog)
+  app.get('/api/catalog/options', async (req, res) => {
+    try {
+      const region = text(req.query.region, 80);
+      if (!region) return fail(res, 'Wilayah wajib dipilih.', 400);
+      if (!canSee(req, region)) return fail(res, 'Wilayah ini di luar akses akun Anda.', 403);
+      const reg = regionsAll().find((x) => norm(x.name) === norm(region));
+      if (!reg) return fail(res, 'Wilayah tidak ditemukan.', 404);
+      const routers = routersOf(reg.name);
+      if (!routers.length) return res.json({ ok: true, region: reg.name, router: null, pools: [], queues: [], queueTypes: [], errors: ['Belum ada router aktif di wilayah ini.'] });
+      const errors = [];
+      for (const r of routers) {
+        let conn;
+        try {
+          conn = await connectWithCreds({ host: r.host, user: r.user, password: r.password || '', port: r.port, ssl: !!r.ssl });
+          const run = async (label, cmd, params) => {
+            try { return await rosWrite(conn, cmd, params, 15000); }
+            catch (e) { try { return await rosWrite(conn, cmd, [], 15000); } catch (e2) { errors.push(`${label}: ${(e2 && e2.message) || e2}`); return []; } }
+          };
+          const poolsRaw = await run('IP pool', '/ip/pool/print', ['=.proplist=name,ranges']);
+          const tree = await run('Queue Tree', '/queue/tree/print', ['=.proplist=name']);
+          const simple = await run('Simple Queue', '/queue/simple/print', ['=.proplist=name,dynamic']);
+          const qTypes = await run('Queue Type', '/queue/type/print', ['=.proplist=name']);
+          const seen = new Set();
+          const queues = [];
+          tree.filter((x) => x.name).forEach((x) => { if (!seen.has(x.name)) { seen.add(x.name); queues.push({ name: x.name, type: 'Queue Tree' }); } });
+          simple.filter((x) => x.dynamic !== 'true' && x.name).forEach((x) => { if (!seen.has(x.name)) { seen.add(x.name); queues.push({ name: x.name, type: 'Simple Queue' }); } });
+          return res.json({
+            ok: true, region: reg.name,
+            router: { id: r.id, label: r.label },
+            pools: poolsRaw.filter((x) => x.name).map((x) => ({ name: x.name, ranges: x.ranges || '' })),
+            queues,
+            queueTypes: qTypes.map((x) => x.name).filter(Boolean),
+            errors,
+          });
+        } catch (e) {
+          errors.push(`${r.label}: ${(e && e.message) || e}`);
+        } finally { if (conn) { try { safeClose(conn); } catch (e) { /* abaikan */ } } }
+      }
+      res.json({ ok: true, region: reg.name, router: null, pools: [], queues: [], queueTypes: [], errors });
+    } catch (e) { fail(res, e); }
+  });
+
   app.post('/api/catalog', async (req, res) => {
     const n = normalizeBody(req.body || {});
     if (n.error) return fail(res, n.error, n.code || 400);

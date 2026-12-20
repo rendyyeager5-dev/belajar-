@@ -955,6 +955,13 @@ function pulsePeerFor(routerId) {
     const u = d && d.users && d.users[routerId];
     if (u && u.username) return { softether: true, username: u.username };
   } catch (e) { /* tidak ada */ }
+  // Akun OpenVPN (TCP 1194) dengan IP tunnel tetap dari CCD.
+  try {
+    const file = path.join(DATA_DIR, 'openvpn-users.json');
+    const d = JSON.parse(fs.readFileSync(file, 'utf8'));
+    const u = d && d.users && d.users[routerId];
+    if (u && u.username) return { openvpn: true, username: u.username, address: u.address || '' };
+  } catch (e) { /* tidak ada */ }
   return null;
 }
 
@@ -1033,19 +1040,71 @@ app.get('/api/routers/status', async (req, res) => {
   res.json({ ok: true, data: results });
 });
 
-app.post('/api/routers', (req, res) => {
-  const { label, host, user, password, port, ssl, acsUrl, acsUser, acsPassword, region, enabled, ttlPppoe, portalIsolir, isolirProfile } = req.body || {};
-  if (!label || !String(label).trim() || !host || !String(host).trim() || !user || !String(user).trim()) {
-    return res.status(400).json({ ok: false, error: 'Label, host, dan username wajib diisi.' });
+app.post('/api/routers', async (req, res) => {
+  const { label, host, user, password, port, ssl, acsUrl, acsUser, acsPassword, region, enabled, ttlPppoe, portalIsolir, isolirProfile, description, connectionMode, nasVpn, vpnType } = req.body || {};
+  if (!label || !String(label).trim() || !user || !String(user).trim()) {
+    return res.status(400).json({ ok: false, error: 'Nama perangkat dan username wajib diisi.' });
   }
-  const hostClean = String(host).trim();
-  if (/^https?:\/\//i.test(hostClean) || /[\/\s]/.test(hostClean)) {
+  const nasKind = String(nasVpn || vpnType || '').toLowerCase();
+  const mode = String(connectionMode || (nasKind ? 'vpn' : 'public')).toLowerCase() === 'vpn' ? 'vpn' : 'public';
+  if (mode === 'public' && (!host || !String(host).trim())) {
+    return res.status(400).json({ ok: false, error: 'IP Address / host wajib diisi untuk mode IP Public.' });
+  }
+  let hostClean = host ? String(host).trim() : '';
+  if (mode === 'public' && (/^https?:\/\//i.test(hostClean) || /[\/\s]/.test(hostClean))) {
     return res.status(400).json({ ok: false, error: 'Host diisi IP atau domain saja, tanpa http://, port, atau spasi.' });
   }
   // Admin Wilayah: router baru wajib berada di salah satu wilayahnya
   if (isScoped(req.user)) {
     if (!region || !String(region).trim()) return res.status(400).json({ ok: false, error: 'Pilih wilayah router.' });
     if (!regionAllowed(req.user, region)) return res.status(403).json({ ok: false, error: 'Wilayah di luar akses akun Anda.' });
+  }
+  if (mode === 'vpn') {
+    if (!region || !String(region).trim()) return res.status(400).json({ ok: false, error: 'Pilih wilayah router.' });
+    if (!nasKind) return res.status(400).json({ ok: false, error: 'Pilih NAS VPN untuk mode koneksi VPN.' });
+    const vpnApi = req.app.locals.pulseVpn;
+    if (!vpnApi || typeof vpnApi.provisionRouterVpn !== 'function') {
+      return res.status(500).json({ ok: false, error: 'Modul VPN server belum siap. Muat ulang server Pulse.' });
+    }
+    const routersNow = loadRouters();
+    const id = crypto.randomUUID();
+    const draft = {
+      id,
+      label: String(label).trim(),
+      region: String(region).trim(),
+      host: '',
+      user: String(user).trim(),
+      password: password || '',
+      port: parseInt(port, 10) || (ssl ? 8729 : 8728),
+      ssl: !!ssl,
+      enabled: enabled === undefined ? true : !!enabled,
+      vpnRequired: true,
+      vpnType: nasKind,
+      connectionMode: 'vpn',
+      description: description === undefined ? '' : String(description).trim().slice(0, 240),
+      isolirProfile: isolirProfile === undefined ? '' : String(isolirProfile).trim().slice(0, 80),
+    };
+    try {
+      const vpn = await vpnApi.provisionRouterVpn(draft, nasKind);
+      draft.host = vpn.host;
+      draft.vpnType = vpn.vpnType || nasKind;
+      draft.nasVpn = draft.vpnType;
+      const router = {
+        ...draft,
+        ttlPppoe: ttlPppoe === undefined ? '' : String(ttlPppoe).trim().slice(0, 40),
+        portalIsolir: portalIsolir === undefined ? '' : String(portalIsolir).trim().slice(0, 240),
+        acsUrl: acsUrl ? String(acsUrl).trim() : '',
+        acsUser: acsUser ? String(acsUser).trim() : '',
+        acsPassword: acsPassword || '',
+        createdAt: new Date().toISOString(),
+      };
+      routersNow.push(router);
+      saveRouters(routersNow);
+      audit(req, 'Tambah router', `${router.label} (VPN ${vpn.kindName || draft.vpnType} ${router.host})`);
+      return res.json({ ok: true, data: publicRouter(router), vpn });
+    } catch (e) {
+      return res.status(500).json({ ok: false, error: (e && e.message) || 'Gagal menyiapkan akun VPN router.' });
+    }
   }
   const routers = loadRouters();
   const router = {
@@ -1060,6 +1119,8 @@ app.post('/api/routers', (req, res) => {
     enabled: enabled === undefined ? true : !!enabled,
     // Router privat wajib memakai tunnel VPN Pulse sebelum bisa dihubungkan.
     vpnRequired: isPrivateHost(hostClean),
+    connectionMode: 'public',
+    description: description === undefined ? '' : String(description).trim().slice(0, 240),
     ttlPppoe: ttlPppoe === undefined ? '' : String(ttlPppoe).trim().slice(0, 40),
     portalIsolir: portalIsolir === undefined ? '' : String(portalIsolir).trim().slice(0, 240),
     isolirProfile: isolirProfile === undefined ? '' : String(isolirProfile).trim().slice(0, 80),
@@ -1088,6 +1149,23 @@ app.get('/api/routers/:id/credentials', (req, res) => {
     acsUser: target.acsUser || '',
     acsPassword: target.acsPassword || '',
   } });
+});
+
+// Ambil ulang skrip VPN (.rsc) untuk router yang sudah punya akun VPN, tanpa
+// perlu konek ke router (dipakai tombol "Lihat skrip" di dialog edit router).
+app.get('/api/routers/:id/vpn-script', async (req, res) => {
+  const target = loadRouters().find((r) => r.id === req.params.id);
+  if (!target) return res.status(404).json({ ok: false, error: 'Router tidak ditemukan.' });
+  if (!regionAllowed(req.user, target.region)) return res.status(403).json({ ok: false, error: 'Router ini di luar wilayah akun Anda.' });
+  const vpnApi = req.app.locals.pulseVpn;
+  if (!vpnApi || typeof vpnApi.scriptForRouter !== 'function') return res.status(500).json({ ok: false, error: 'Modul VPN server belum siap.' });
+  try {
+    const built = await vpnApi.scriptForRouter(target, String(req.query.kind || target.vpnType || '').toLowerCase(), String(req.query.version || ''));
+    if (!built) return res.status(404).json({ ok: false, error: 'Router ini belum punya akun VPN. Simpan mode VPN dulu.' });
+    res.json({ ok: true, data: built });
+  } catch (e) {
+    res.status(500).json({ ok: false, error: (e && e.message) || 'Gagal membuat skrip VPN.' });
+  }
 });
 
 app.delete('/api/routers/:id', (req, res) => {
@@ -1137,21 +1215,26 @@ app.post('/api/routers/:id/toggle', (req, res) => {
 
 // Edit router tersimpan. Password/ACS Password bersifat opsional saat edit -
 // kalau dikirim kosong, password lama TETAP dipakai (supaya user tidak wajib ketik ulang tiap edit).
-app.put('/api/routers/:id', (req, res) => {
+app.put('/api/routers/:id', async (req, res) => {
   const routers = loadRouters();
   const idx = routers.findIndex((r) => r.id === req.params.id);
   if (idx === -1) return res.status(404).json({ ok: false, error: 'Router tidak ditemukan.' });
 
-  const { label, host, user, password, port, ssl, acsUrl, acsUser, acsPassword, region, enabled, ttlPppoe, portalIsolir, isolirProfile } = req.body || {};
-  if (!label || !String(label).trim() || !host || !String(host).trim() || !user || !String(user).trim()) {
-    return res.status(400).json({ ok: false, error: 'Label, host, dan username wajib diisi.' });
+  const { label, host, user, password, port, ssl, acsUrl, acsUser, acsPassword, region, enabled, ttlPppoe, portalIsolir, isolirProfile, description, connectionMode, nasVpn, vpnType } = req.body || {};
+  const existing = routers[idx];
+  const nasKindIn = String(nasVpn || vpnType || existing.vpnType || existing.nasVpn || '').toLowerCase();
+  const mode = String(connectionMode || existing.connectionMode || (isPrivateHost(existing.host) ? 'vpn' : 'public')).toLowerCase() === 'vpn' ? 'vpn' : 'public';
+  if (!label || !String(label).trim() || !user || !String(user).trim()) {
+    return res.status(400).json({ ok: false, error: 'Nama perangkat dan username wajib diisi.' });
   }
-  const hostClean = String(host).trim();
-  if (/^https?:\/\//i.test(hostClean) || /[\/\s]/.test(hostClean)) {
-    return res.status(400).json({ ok: false, error: 'Host diisi IP atau domain saja, tanpa http://, port, atau spasi.' });
+  let hostClean = host ? String(host).trim() : '';
+  if (mode === 'public') {
+    if (!hostClean) return res.status(400).json({ ok: false, error: 'IP Address / host wajib diisi untuk mode IP Public.' });
+    if (/^https?:\/\//i.test(hostClean) || /[\/\s]/.test(hostClean)) {
+      return res.status(400).json({ ok: false, error: 'Host diisi IP atau domain saja, tanpa http://, port, atau spasi.' });
+    }
   }
 
-  const existing = routers[idx];
   if (!regionAllowed(req.user, existing.region)) {
     return res.status(403).json({ ok: false, error: 'Router ini di luar wilayah akun Anda.' });
   }
@@ -1159,16 +1242,43 @@ app.put('/api/routers/:id', (req, res) => {
     if (!region || !String(region).trim()) return res.status(400).json({ ok: false, error: 'Pilih wilayah router.' });
     if (!regionAllowed(req.user, region)) return res.status(403).json({ ok: false, error: 'Wilayah di luar akses akun Anda.' });
   }
+  // Field region tidak dikirim (mis. edit sebagian via API) -> pertahankan wilayah yang ada, jangan dikosongkan.
+  const regionClean = region && String(region).trim() ? String(region).trim() : (existing.region || '');
+  let vpnOut = null;
+  let vpnTypeClean = existing.vpnType || '';
+  let connectionModeClean = mode;
+  if (mode === 'vpn') {
+    if (!regionClean) return res.status(400).json({ ok: false, error: 'Pilih wilayah router.' });
+    if (!nasKindIn) return res.status(400).json({ ok: false, error: 'Pilih NAS VPN untuk mode koneksi VPN.' });
+    const vpnApi = req.app.locals.pulseVpn;
+    if (!vpnApi || typeof vpnApi.provisionRouterVpn !== 'function') {
+      return res.status(500).json({ ok: false, error: 'Modul VPN server belum siap. Muat ulang server Pulse.' });
+    }
+    try {
+      vpnOut = await vpnApi.provisionRouterVpn({
+        id: existing.id, label: String(label).trim(), region: regionClean,
+        isolirProfile: isolirProfile === undefined ? (existing.isolirProfile || '') : String(isolirProfile).trim().slice(0, 80),
+      }, nasKindIn);
+      hostClean = vpnOut.host;
+      vpnTypeClean = vpnOut.vpnType || nasKindIn;
+    } catch (e) {
+      return res.status(500).json({ ok: false, error: (e && e.message) || 'Gagal menyiapkan akun VPN router.' });
+    }
+  }
   const updated = {
     ...existing,
     label: String(label).trim(),
-    region: region ? String(region).trim() : '',
+    region: regionClean,
     host: hostClean,
     user: String(user).trim(),
     port: parseInt(port, 10) || (ssl ? 8729 : 8728),
     ssl: !!ssl,
     enabled: enabled === undefined ? existing.enabled !== false : !!enabled,
-    vpnRequired: isPrivateHost(hostClean),
+    vpnRequired: mode === 'vpn' ? true : isPrivateHost(hostClean),
+    connectionMode: connectionModeClean,
+    vpnType: vpnTypeClean,
+    nasVpn: mode === 'vpn' ? vpnTypeClean : '',
+    description: description === undefined ? (existing.description || '') : String(description).trim().slice(0, 240),
     ttlPppoe: ttlPppoe === undefined ? (existing.ttlPppoe || '') : String(ttlPppoe).trim().slice(0, 40),
     portalIsolir: portalIsolir === undefined ? (existing.portalIsolir || '') : String(portalIsolir).trim().slice(0, 240),
     isolirProfile: isolirProfile === undefined ? (existing.isolirProfile || '') : String(isolirProfile).trim().slice(0, 80),
@@ -1195,7 +1305,7 @@ app.put('/api/routers/:id', (req, res) => {
       if (old) { safeClose(old); connections.delete(req.sessionID); }
     }
   }
-  res.json({ ok: true, data: publicRouter(updated) });
+  res.json({ ok: true, data: publicRouter(updated), vpn: vpnOut });
 });
 
 // Pasang / perbarui aturan TTL PPPoE. TTL hanya diterapkan pada paket yang
@@ -1492,7 +1602,7 @@ async function fetchCustomers(conn, router) {
   const [secrets, active, clockRows] = await Promise.all([
     // .proplist = ambil hanya field yang dipakai -> jauh lebih cepat untuk ribuan pelanggan
     rosWrite(conn, '/ppp/secret/print', ['=.proplist=name,profile,comment,disabled,last-logged-out,last-caller-id,last-disconnect-reason,remote-address'], 40000),
-    rosWrite(conn, '/ppp/active/print', ['=.proplist=name,caller-id,service,address,uptime'], 40000),
+    rosWrite(conn, '/ppp/active/print', ['=.proplist=.id,name,caller-id,service,address,uptime'], 40000),
     rosWrite(conn, '/system/clock/print', ['=.proplist=date,time'], 8000).catch(() => []),
   ]);
   const activeNames = new Set(active.map((a) => a.name));
@@ -1519,6 +1629,7 @@ async function fetchCustomers(conn, router) {
         lastLoggedOut: '',
         reason: '',
         online: true,
+        activeId: a['.id'] || a.id || '',
         offlineSec: null,
         routerId: router ? router.id : '',
         router: router ? router.label : '',
@@ -1541,6 +1652,7 @@ async function fetchCustomers(conn, router) {
         lastLoggedOut: s['last-logged-out'] || '',
         reason: s['last-disconnect-reason'] || '',
         online: activeNames.has(s.name),
+        activeId: (activeMap.get(s.name) || {})['.id'] || (activeMap.get(s.name) || {}).id || '',
         ip: (activeMap.get(s.name) || {}).address || '',
         uptime: (activeMap.get(s.name) || {}).uptime || '',
         offlineSec: nowMs && outMs ? Math.max(0, Math.round((nowMs - outMs) / 1000)) : null,
@@ -1577,6 +1689,136 @@ async function fetchCustomersTemp(router) {
     }
   });
 }
+
+// ---- Log koneksi pelanggan (online/offline) ----
+// Disimpan di DATA_DIR/connection-log.json agar tabel Pelanggan & modal detail
+// bisa menampilkan riwayat koneksi singkat per pelanggan (mirip log PPPoE).
+const CONN_LOG_FILE = path.join(DATA_DIR, 'connection-log.json');
+const CONN_LOG_MAX = 80;
+let connLogCache = null;
+let connLogSaveTimer = null;
+function connLogLoad() {
+  if (connLogCache) return connLogCache;
+  let d = null;
+  try { d = JSON.parse(fs.readFileSync(CONN_LOG_FILE, 'utf8')); } catch (e) { d = null; }
+  if (!d || typeof d !== 'object') d = {};
+  if (!d.entries || typeof d.entries !== 'object') d.entries = {};
+  if (!d.states || typeof d.states !== 'object') d.states = {};
+  connLogCache = d;
+  return d;
+}
+function connLogSaveSoon() {
+  if (connLogSaveTimer) return;
+  connLogSaveTimer = setTimeout(() => {
+    connLogSaveTimer = null;
+    try {
+      const d = connLogLoad();
+      d.updatedAt = new Date().toISOString();
+      fs.mkdirSync(DATA_DIR, { recursive: true });
+      const tmp = CONN_LOG_FILE + '.tmp';
+      fs.writeFileSync(tmp, JSON.stringify(d, null, 2));
+      fs.renameSync(tmp, CONN_LOG_FILE);
+    } catch (e) { /* abaikan */ }
+  }, 1200);
+  if (connLogSaveTimer.unref) connLogSaveTimer.unref();
+}
+function rosUptimeSec(str) {
+  if (!str) return 0;
+  let total = 0, m;
+  const units = { w: 604800, d: 86400, h: 3600, m: 60, s: 1 };
+  const re = /(\d+)(w|d|h|m|s)/g;
+  while ((m = re.exec(String(str)))) total += Number(m[1]) * units[m[2]];
+  return total;
+}
+function recordConnectionLog(customers) {
+  if (!Array.isArray(customers) || !customers.length) return;
+  const log = connLogLoad();
+  const now = Date.now();
+  let dirty = false;
+  for (const c of customers) {
+    const username = String((c && c.username) || '').trim();
+    if (!username) continue;
+    const routerId = String(c.routerId || '');
+    const routerName = String(c.router || '');
+    const key = `${routerId}|${username}`;
+    const prev = log.states[key] || null;
+    const list = Array.isArray(log.entries[username]) ? log.entries[username] : [];
+    const pushEntry = (e) => {
+      const old = list.find((x) => x && x.type === e.type && x.routerId === e.routerId && (x.ref ? x.ref === e.ref : Math.abs((x.t || 0) - (e.t || 0)) < 120000));
+      if (old) return;
+      list.unshift(e);
+      if (list.length > CONN_LOG_MAX) list.length = CONN_LOG_MAX;
+      log.entries[username] = list;
+      dirty = true;
+    };
+    if (c.online) {
+      const upSec = rosUptimeSec(c.uptime);
+      const startT = Math.max(0, now - upSec * 1000);
+      const ip = String(c.ip || '');
+      const ref = `on:${routerId}:${Math.round(startT / 60000)}`;
+      if (!prev || !prev.online || prev.ip !== ip) {
+        pushEntry({ t: startT, ts: new Date(startT).toISOString(), type: 'online', ip, routerId, router: routerName, uptime: String(c.uptime || ''), reason: '', ref });
+        log.states[key] = { online: true, ip, routerId, uptime: String(c.uptime || ''), ref, at: new Date(now).toISOString() };
+        dirty = true;
+      } else if (prev.uptime !== String(c.uptime || '')) {
+        prev.uptime = String(c.uptime || '');
+        dirty = true;
+      }
+    } else {
+      const offT = c.offlineSec != null ? Math.max(0, now - Number(c.offlineSec) * 1000) : null;
+      const reason = String(c.reason || '');
+      if (prev && prev.online) {
+        if (offT != null) {
+          pushEntry({ t: offT, ts: new Date(offT).toISOString(), type: 'offline', ip: prev.ip || String(c.ip || ''), routerId, router: routerName, uptime: '', reason, ref: `off:${c.lastLoggedOut || offT}` });
+        }
+      } else if (!prev) {
+        // Baseline: pelanggan yang sudah offline sebelum Pulse mencatat log.
+        if (offT != null && c.lastLoggedOut) {
+          pushEntry({ t: offT, ts: new Date(offT).toISOString(), type: 'offline', ip: String(c.ip || c.staticIp || ''), routerId, router: routerName, uptime: '', reason, ref: `off:${c.lastLoggedOut}` });
+        }
+      }
+      const refOff = String(c.lastLoggedOut || '');
+      if (!prev || prev.online || prev.ref !== refOff) {
+        log.states[key] = { online: false, ip: '', routerId, ref: refOff, at: new Date(now).toISOString() };
+        dirty = true;
+      }
+    }
+  }
+  if (dirty) connLogSaveSoon();
+}
+let connLogSampling = false;
+async function sampleConnectionLog() {
+  if (connLogSampling) return;
+  if (global.__pulseLocked && global.__pulseLocked()) return;
+  connLogSampling = true;
+  try {
+    const list = loadRouters().filter((r) => r.enabled !== false);
+    if (!list.length) return;
+    const results = await mapWithConcurrency(list, 2, async (r) => {
+      try { return await fetchCustomersTemp(r); } catch (e) { return null; }
+    });
+    const all = [];
+    for (const arr of results) if (Array.isArray(arr)) all.push(...arr);
+    recordConnectionLog(all);
+  } catch (e) { /* abaikan */ } finally { connLogSampling = false; }
+}
+
+// Log koneksi pelanggan (untuk modal Detail pelanggan)
+app.get('/api/ppp/customers/:username/connection-log', requireAuth, (req, res) => {
+  const username = String(req.params.username || '').trim();
+  if (!username) return res.status(400).json({ ok: false, error: 'Username wajib diisi.' });
+  const routerId = String(req.query.routerId || '').trim();
+  const limit = Math.min(Math.max(parseInt(req.query.limit, 10) || 30, 1), 100);
+  const log = connLogLoad();
+  let list = Array.isArray(log.entries[username]) ? log.entries[username].slice() : [];
+  if (routerId) list = list.filter((e) => e && e.routerId === routerId);
+  if (isScoped(req.user)) {
+    const allowed = new Set(visibleRouters(req, { includeDisabled: true }).map((r) => r.id));
+    list = list.filter((e) => e && (!e.routerId || allowed.has(e.routerId)));
+  }
+  list.sort((a, b) => (b.t || 0) - (a.t || 0));
+  res.json({ ok: true, data: list.slice(0, limit), updatedAt: log.updatedAt || '' });
+});
 
 // ?scope=all -> gabungan semua router yang boleh dilihat user; default -> router yang sedang terhubung
 app.get('/api/ppp/customers', requireAuth, async (req, res) => {
@@ -1624,10 +1866,11 @@ app.get('/api/ppp/customers', requireAuth, async (req, res) => {
       }
     }
     if (isScoped(req.user)) customers = customers.filter((c) => regionAllowed(req.user, c.region));
-    try { // daerah pelanggan (disimpan di Pulse, bukan di router)
+    try {
       const am = JSON.parse(fs.readFileSync(path.join(DATA_DIR, 'customer-areas.json'), 'utf8'));
       customers = customers.map((c) => (am[c.username] ? { ...c, area: am[c.username] } : c));
     } catch (e) { /* belum ada data daerah */ }
+    try { recordConnectionLog(customers); } catch (e) { /* abaikan */ }
     res.json({ ok: true, data: customers, routers });
   } catch (err) {
     if (err && err.code === 'NOT_AUTH') {
@@ -1822,10 +2065,29 @@ app.get('/api/traffic/:iface', requireAuth, async (req, res) => {
   }
 });
 
-// ---- Disconnect a PPPoE user (optional admin action) ----
+// ---- Putuskan sesi PPPoE pelanggan (dari kartu/modal Pelanggan) ----
 app.post('/api/ppp/active/:id/disconnect', requireAuth, async (req, res) => {
+  const id = String(req.params.id || '').trim();
+  if (!id || /[\r\n]/.test(id)) return res.status(400).json({ ok: false, error: 'ID sesi tidak valid.' });
+  const routerId = String((req.body || {}).routerId || req.query.routerId || '').trim();
   try {
-    await api(req, '/ppp/active/remove', [`=.id=${req.params.id}`]);
+    let router = null;
+    if (routerId) {
+      router = visibleRouters(req).find((r) => r.id === routerId);
+      if (!router) return res.status(404).json({ ok: false, error: 'Router pelanggan tidak ditemukan atau di luar akses akun Anda.' });
+      if (router.enabled === false) return res.status(400).json({ ok: false, error: 'Router sedang nonaktif.' });
+    }
+    const useSession = !router || router.id === req.session.activeRouterId;
+    if (useSession) {
+      await api(req, '/ppp/active/remove', [`=.id=${id}`]);
+    } else {
+      const conn = await connectWithCreds({ host: router.host, user: router.user, password: router.password || '', port: router.port, ssl: !!router.ssl });
+      try {
+        await rosWrite(conn, '/ppp/active/remove', [`=.id=${id}`]);
+      } finally {
+        safeClose(conn);
+      }
+    }
     res.json({ ok: true });
   } catch (err) {
     res.status(500).json({ ok: false, error: err.message || String(err) });
@@ -3111,6 +3373,7 @@ async function runMonitorChecks() {
     checkPppoeClientPing(),
     checkSfpInterfaces(),
     checkOntRedaman(),
+    sampleConnectionLog(),
   ];
   // Health check layanan inti cukup tiap 5 menit (systemctl/SSL tidak perlu tiap menit).
   if (Date.now() - healthLastRun > 5 * 60000) {

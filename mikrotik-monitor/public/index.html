@@ -38,7 +38,7 @@
 <link rel="stylesheet" href="css/history.css?v=1" />
 <link rel="stylesheet" href="css/olt.css?v=3" />
   <link rel="stylesheet" href="css/ops.css?v=4" />
-  <link rel="stylesheet" href="css/panel.css?v=7" />
+  <link rel="stylesheet" href="css/panel.css?v=10" />
 </head>
 <body>
 <div id="pulseLoadBar" aria-hidden="true"></div>
@@ -237,9 +237,10 @@
   <button class="tab" data-admin-only data-tab="traffic">04 · Traffic</button>
   <button class="tab" data-admin-only data-tab="acs">05 · ONT/ACS</button>
   <button class="tab" data-admin-only data-tab="notif">06 · Notifikasi</button>
-  <button class="tab" data-admin-only data-tab="routers">07 · MikroTik</button>
-  <button class="tab" data-admin-only data-tab="portforward">08 · Port Forwarding</button>
-  <button class="tab" data-tab="account">09 · Akun</button>
+  <button class="tab" data-admin-only data-tab="nas">07 · NAS</button>
+  <button class="tab" data-admin-only data-tab="routers">08 · MikroTik</button>
+  <button class="tab" data-admin-only data-tab="portforward">09 · Port Forwarding</button>
+  <button class="tab" data-tab="account">10 · Akun</button>
 </nav>
 
 <main>
@@ -341,34 +342,8 @@
     </div>
   </section>
 
-  <!-- PPPOE -->
-  <section class="panel" id="panel-pppoe">
-    <div class="card-head loose page-head">
-      <h2>PPPoE Aktif</h2>
-      <button type="button" class="btn-collapse" id="pppPingTestBtn">Tes Ping Semua</button>
-      <input type="search" id="pppSearch" placeholder="cari user / IP…" class="search" />
-    </div>
-    <div class="table-wrap">
-      <table>
-        <thead>
-          <tr>
-            <th>User</th>
-            <th>Sumber</th>
-            <th>Alamat IP</th>
-            <th>Uptime</th>
-            <th>Caller-ID</th>
-            <th>Service</th>
-            <th>Encoding</th>
-            <th>Ping Loss</th>
-            <th></th>
-          </tr>
-        </thead>
-        <tbody id="pppTableBody">
-          <tr><td colspan="9" class="muted">Memuat data…</td></tr>
-        </tbody>
-      </table>
-    </div>
-  </section>
+  <!-- PELANGGAN (PPPoE) - konten diisi modules.js -->
+  <section class="panel" id="panel-pppoe"></section>
 
   <!-- INTERFACES -->
   <section class="panel" data-admin-only id="panel-interfaces">
@@ -623,10 +598,32 @@
     </div>
     <p class="muted" style="margin:10px 0 18px;">Kartu dikelompokkan per wilayah. Sandi hanya ditampilkan setelah ditekan. Kredensial MikroTik disimpan di server Pulse.</p>
 
+    <p class="muted">
+      Catatan keamanan: password router disimpan di <code>data/routers.json</code> di server (mirip
+      <code>data/settings.json</code>), bukan dienkripsi. Jangan expose folder <code>data/</code> ke publik,
+      dan batasi akses server ke orang yang terpercaya saja.
+    </p>
+  </section>
+
+  <!-- NAS VPN -->
+  <section class="panel" data-admin-only id="panel-nas">
+    <div class="card-head loose rt-top">
+      <div>
+        <h2>NAS VPN</h2>
+        <div class="rt-summary">Perangkat NAS router MikroTik — tunnel VPN (OpenVPN utama · WireGuard &amp; SoftEther cadangan)</div>
+      </div>
+      <div class="rt-head-actions">
+        <button type="button" class="btn-collapse" id="nasRefreshBtn" style="width:auto;padding:9px 14px;">Refresh</button>
+      </div>
+    </div>
+
+    <div id="nasList" class="nas-grid"><p class="muted">Memuat NAS VPN…</p></div>
+    <p class="muted" id="nasHint">Kartu NAS dibuat dari router yang sudah punya akun VPN. Tekan <b>Script Otomatis</b> untuk membuka panduan &amp; skrip konfigurasi (RouterOS v6/v7).</p>
+
     <div class="card" id="vpnCard">
       <div class="card-head"><h2>VPN Server &amp; Isolir</h2><span class="muted">OpenVPN (utama) · WireGuard/SoftEther (cadangan) · generator skrip MikroTik</span></div>
       <div id="vpnStatus" class="muted">Memuat status VPN…</div>
-      <div class="field-row" style="margin-top:10px;">
+      <div class="field-row vpn-actions" style="margin-top:10px;">
         <button type="button" class="btn-login" id="vpnSetupBtn" style="flex:0 0 auto;width:auto;padding:10px 16px;">Siapkan / Perbarui VPN Server</button>
         <button type="button" class="btn-collapse" id="vpnRefreshBtn">Muat ulang</button>
       </div>
@@ -639,12 +636,6 @@
       <p class="muted" style="margin-top:10px;">Tombol <b>OpenVPN</b> membuat akun + skrip <code>.rsc</code> untuk RouterOS 6/7 (TCP 1194). <b>Buat WireGuard</b> tetap tersedia untuk RouterOS 7, dan <b>SSTP</b>/<b>L2TP</b> untuk jalur SoftEther. Skrip berisi tunnel + profil isolir + redirect HTTP dan <b>tidak</b> diterapkan otomatis - tempel di WinBox &gt; New Terminal.</p>
       <p class="muted">Endpoint: <b id="vpnEndpoint">—</b> · Port isolir: <b id="vpnIsolirPort">—</b> · Public key server: <code id="vpnPubKey" style="word-break:break-all;">—</code></p>
     </div>
-
-    <p class="muted">
-      Catatan keamanan: password router disimpan di <code>data/routers.json</code> di server (mirip
-      <code>data/settings.json</code>), bukan dienkripsi. Jangan expose folder <code>data/</code> ke publik,
-      dan batasi akses server ke orang yang terpercaya saja.
-    </p>
   </section>
 
   <!-- PORT FORWARDING -->
@@ -758,21 +749,22 @@
 
 <script src="js/core/safe.js?v=1"></script>
 <script src="js/core/dialog.js?v=1"></script>
-<script src="js/core/app.js?v=28"></script>
-<script src="js/core/mobile.js?v=20"></script>
+<script src="js/core/app.js?v=31"></script>
+<script src="js/core/mobile.js?v=21"></script>
 <script src="js/pelanggan/customers.js?v=14"></script>
-<script src="js/core/ui.js?v=12"></script>
-<script src="js/pengaturan/modules.js?v=27"></script>
+<script src="js/core/ui.js?v=15"></script>
+<script src="js/pengaturan/modules.js?v=30"></script>
+<script src="js/keuangan/proof.js?v=1"></script>
 <script src="js/keuangan/finance.js?v=15"></script>
-<script src="js/keuangan/invoice.js?v=21"></script>
+<script src="js/keuangan/invoice.js?v=22"></script>
 <script src="js/core/license-banner.js?v=1"></script>
 <script src="js/pengaturan/appsettings.js?v=5"></script>
-<script src="js/pelanggan/catalog.js?v=7"></script>
+<script src="js/pelanggan/catalog.js?v=8"></script>
 <script src="js/jaringan/acs.js?v=3"></script>
 <script src="js/pengaturan/history.js?v=1"></script>
 <script src="js/jaringan/olt.js?v=2"></script>
   <script src="js/jaringan/ops.js?v=8"></script>
   <script src="js/jaringan/portforward.js?v=1"></script>
-  <script src="js/core/panel-ui.js?v=1"></script>
+  <script src="js/core/panel-ui.js?v=3"></script>
 </body>
 </html>

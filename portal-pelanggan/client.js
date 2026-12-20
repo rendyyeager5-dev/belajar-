@@ -202,6 +202,18 @@ module.exports = function setupClientArea(ctx) {
   const readList = (dir, file) => { const d = rdTenant(dir, file, []); return Array.isArray(d) ? d : []; };
   const appendEvent = (dir, entry) => { try { core.appendLog(dir, 'billing-events.json', { at: nowIso(), ...entry }, 300); } catch (e) { /* abaikan */ } };
 
+  function logoFor(dir, as, region) {
+    try {
+      const r = as.regions && as.regions[String(region || '').trim().toLowerCase()];
+      const file = (r && r.logoFile) || (as.app && as.app.logoFile) || '';
+      if (!file) return '';
+      const p = path.join(dir, 'branding', path.basename(String(file)));
+      if (!fs.existsSync(p)) return '';
+      const ext = String(file).split('.').pop().toLowerCase();
+      const mime = ext === 'jpg' || ext === 'jpeg' ? 'image/jpeg' : ext === 'webp' ? 'image/webp' : 'image/png';
+      return 'data:' + mime + ';base64,' + fs.readFileSync(p).toString('base64');
+    } catch (e) { return ''; }
+  }
   function companyFor(dir, region) {
     const as = rdTenant(dir, 'app-settings.json', {}) || {};
     const co = { ...(as.company || {}) };
@@ -210,7 +222,7 @@ module.exports = function setupClientArea(ctx) {
     const main = companyMain(region);
     ['name', 'address', 'phone', 'email', 'website'].forEach((k) => { if (!co[k] && main && main[k]) co[k] = main[k]; });
     if (!co.name) co.name = (as.app && as.app.name) || brand();
-    return { name: co.name || '', address: co.address || '', phone: co.phone || '', email: co.email || '', website: co.website || '' };
+    return { name: co.name || '', address: co.address || '', phone: co.phone || '', email: co.email || '', website: co.website || '', logo: logoFor(dir, as, region) };
   }
   function speedText(p) {
     if (!p) return '';
@@ -333,7 +345,7 @@ module.exports = function setupClientArea(ctx) {
       invoices: inv, open: inv.filter((x) => x.status === 'pending' || x.status === 'debt'),
       payments, orders, proofs, tickets,
       gateways, bank,
-      company: { name: co.name || brand(), address: co.address || '', phone: co.phone || '', email: co.email || '', website: co.website || '', wa: waOf(co) },
+      company: { name: co.name || brand(), address: co.address || '', phone: co.phone || '', email: co.email || '', website: co.website || '', logo: co.logo || '', wa: waOf(co) },
       today,
     };
   }

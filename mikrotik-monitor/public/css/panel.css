@@ -379,3 +379,279 @@ main{padding:20px 26px 48px !important;}
   .rt-filter{flex:1 1 100%;}
   .rt-grid{grid-template-columns:1fr;}
 }
+
+/* ===================================================================
+   v8: Dialog Tambah/Edit Perangkat MikroTik, tab NAS, detail pelanggan
+   =================================================================== */
+
+/* --- Dialog Tambah / Edit Perangkat MikroTik --- */
+.rt-modal{width:min(680px,100%)!important;}
+.rt-mhead{display:flex;align-items:center;gap:12px;}
+.rt-modal .rt-hico{background:linear-gradient(135deg,#10b981,#059669)!important;box-shadow:0 8px 18px -8px rgba(16,185,129,.75)!important;color:#fff!important;}
+.rt-mttl{flex:1;min-width:0;}
+.rt-mttl h3{margin:0;font-size:17px;font-weight:750;color:#0f172a;letter-spacing:-.01em;line-height:1.25;}
+.rt-mttl p{margin:2px 0 0;font-size:12px;color:#64748b;line-height:1.4;}
+.rt-fgrid{gap:13px 14px!important;}
+.rt-modal .ui-fl{font-size:12px;}
+.rt-modal .ui-in{min-height:40px;border-radius:10px;padding:0 11px;gap:8px;}
+.rt-modal .ui-in input{padding:8px 0!important;font-size:13.5px;}
+.rt-modal .ui-in input[readonly]{cursor:default;}
+.rt-modal .ui-hint{font-size:11.5px;line-height:1.45;}
+.rt-err{color:#b91c1c!important;}
+.rt-modes{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px;}
+.rt-mode{position:relative;display:flex;align-items:center;gap:10px;padding:10px 12px;border:1.5px solid #e2e8f0;border-radius:12px;background:#fff;cursor:pointer;min-width:0;transition:border-color .15s,box-shadow .15s,background .15s;}
+.rt-mode input{position:absolute;opacity:0;pointer-events:none;}
+.rt-mode-ic{width:34px;height:34px;flex:none;border-radius:10px;display:grid;place-items:center;background:#f1f5f9;color:#64748b;transition:background .15s,color .15s;}
+.rt-mode-tx{min-width:0;}
+.rt-mode-tx b{display:block;font-size:13.5px;font-weight:700;color:#0f172a;line-height:1.25;}
+.rt-mode-tx small{display:block;font-size:11px;color:#64748b;line-height:1.35;margin-top:1px;}
+.rt-mode:hover{border-color:#c7d2fe;}
+.rt-mode:has(input:checked){border-color:#4f46e5;background:#f5f6ff;box-shadow:0 0 0 3px rgba(79,70,229,.12);}
+.rt-mode:has(input:checked) .rt-mode-ic{background:#4f46e5;color:#fff;}
+.rt-mode:has(input:focus-visible){box-shadow:var(--ui-ring);}
+.rt-warn{display:flex;align-items:flex-start;gap:10px;margin-top:13px;padding:10px 12px;border-radius:11px;background:#fffbeb;border:1px solid #fde68a;color:#92400e;font-size:12px;line-height:1.5;}
+.rt-warn .ui-i{flex:none;margin-top:2px;color:#d97706;}
+.rt-warn p{margin:0;}
+.rt-adv{margin-top:13px!important;}
+.rt-adv summary{font-size:12.5px;}
+.rt-adv .rt-fgrid{margin-top:10px;gap:11px!important;}
+.rt-modal footer{display:flex;justify-content:flex-end;align-items:center;gap:8px;flex-wrap:wrap;}
+.rt-modal footer .rt-submit{background:linear-gradient(180deg,#10b981,#059669)!important;box-shadow:0 8px 18px -8px rgba(5,150,105,.85)!important;color:#fff!important;text-transform:none!important;letter-spacing:0!important;font-family:var(--sans)!important;margin-top:0!important;}
+.rt-modal footer .rt-submit:hover{filter:brightness(1.06);}
+.rt-modal footer .btn-collapse{background:#fff!important;border:1px solid #e2e8f0!important;color:#475569!important;border-radius:11px!important;text-transform:none!important;letter-spacing:0!important;font-family:var(--sans)!important;font-weight:600!important;font-size:13.5px!important;}
+.rt-modal footer .btn-collapse:hover{background:#f8fafc!important;color:#0f172a!important;}
+.rt-modal footer .rt-submit:disabled,.rt-modal footer .btn-collapse:disabled{opacity:.65;cursor:wait;}
+@media (max-width:640px){
+  .rt-mhead{align-items:flex-start;gap:10px;}
+  .rt-mttl h3{font-size:15.5px;}
+  .rt-mttl p{font-size:11.5px;}
+  .rt-modes{grid-template-columns:1fr;}
+  .rt-modal footer{flex-wrap:nowrap;}
+  .rt-modal footer button{flex:1 1 0!important;justify-content:center;}
+  .rt-modal .ui-in input{font-size:16px!important;}
+  .rt-adv .rt-fgrid{grid-template-columns:1fr;}
+}
+
+/* --- Tab NAS: kartu NAS VPN + modal Detail NAS --- */
+.nas-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(280px,1fr));gap:12px;margin:0 0 12px;}
+.nas-card{background:#fff;border:1px solid var(--pn-line);border-radius:13px;padding:13px 14px;box-shadow:0 1px 2px rgba(15,23,42,.03);min-width:0;display:flex;flex-direction:column;gap:10px;}
+.nas-card.off{background:#fbfcfe;}
+.nas-h{display:flex;align-items:center;gap:10px;}
+.nas-ic{width:36px;height:36px;flex:none;border-radius:10px;display:grid;place-items:center;background:#eef2ff;color:#4f46e5;}
+.nas-card.on .nas-ic{background:#ecfdf5;color:#059669;}
+.nas-t{min-width:0;flex:1;}
+.nas-t b{display:block;font-size:13.5px;font-weight:750;color:#0f172a;line-height:1.25;overflow-wrap:anywhere;}
+.nas-t small{display:block;font-size:11px;color:#64748b;margin-top:1px;overflow-wrap:anywhere;}
+.nas-st{flex:none;display:inline-flex;align-items:center;gap:5px;font-size:10.5px;font-weight:700;padding:3px 8px;border-radius:999px;white-space:nowrap;}
+.nas-st i{width:6px;height:6px;border-radius:50%;background:currentColor;display:block;}
+.nas-st.on{background:#dcfce7;color:#15803d;}
+.nas-st.off{background:#f1f5f9;color:#64748b;}
+.nas-meta{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:9px 12px;margin:0;}
+.nas-meta dt{font-size:9.5px;font-weight:700;letter-spacing:.06em;text-transform:uppercase;color:#94a3b8;margin:0 0 1px;}
+.nas-meta dd{margin:0;font-size:12.5px;font-weight:650;color:#1e293b;overflow-wrap:anywhere;line-height:1.35;}
+.nas-sec{display:flex;align-items:center;gap:6px;}
+.nas-eye{flex:none;display:inline-grid;place-items:center;width:24px;height:24px;border:1px solid #e2e8f0;border-radius:7px;background:#f8fafc;color:#475569;cursor:pointer;padding:0;}
+.nas-eye:hover{background:#eef2ff;color:#4338ca;}
+.nas-foot{display:flex;flex-wrap:wrap;gap:6px;padding-top:10px;border-top:1px solid #eef2f7;}
+.nas-btn{display:inline-flex;align-items:center;gap:5px;font:650 11.5px var(--sans);padding:6px 9px;border:1px solid #e2e8f0;border-radius:8px;background:#fff;color:#334155;cursor:pointer;white-space:nowrap;}
+.nas-btn:hover{background:#f8fafc;border-color:#cbd5e1;}
+.nas-btn:disabled{opacity:.5;cursor:not-allowed;}
+.nas-btn--acc{color:#4338ca;border-color:#c7d2fe;background:#eef2ff;}
+.nas-btn--acc:hover{background:#e0e7ff;}
+.nas-btn--bad{color:#b91c1c;border-color:#fecaca;background:#fef2f2;margin-left:auto;}
+.nas-btn--bad:hover{background:#fee2e2;}
+.nas-empty{grid-column:1/-1;display:flex;flex-direction:column;align-items:center;gap:6px;text-align:center;padding:24px 16px;border:1px dashed #cbd5e1;border-radius:13px;color:#64748b;background:#fbfcfe;}
+.nas-empty b{color:#0f172a;font-size:14px;}
+.nas-empty p{margin:0;font-size:12px;line-height:1.5;max-width:420px;}
+#nasHint{font-size:12px;line-height:1.5;margin:0 0 14px;}
+.nas-ov .nas-dialog{max-width:760px;width:94vw;}
+.nas-dialog .mod-body{padding:14px 16px;max-height:74vh;overflow:auto;}
+.nas-dhead{display:flex;align-items:center;justify-content:space-between;gap:10px;margin-bottom:12px;flex-wrap:wrap;}
+.nas-dhead b{display:block;font-size:15px;color:#0f172a;}
+.nas-dhead small{display:block;font-size:11.5px;color:#64748b;margin-top:2px;overflow-wrap:anywhere;}
+.nas-acc{border:1px solid #e2e8f0;border-radius:10px;background:#fff;margin-bottom:9px;overflow:hidden;}
+.nas-acc>summary{cursor:pointer;padding:11px 13px;font:700 13px var(--sans);color:#1e293b;list-style:none;display:flex;align-items:center;justify-content:space-between;background:#f8fafc;}
+.nas-acc>summary::-webkit-details-marker{display:none;}
+.nas-acc>summary::after{content:'+';font-size:16px;color:#64748b;line-height:1;}
+.nas-acc[open]>summary::after{content:'–';}
+.nas-acc-body{padding:11px 13px 13px;border-top:1px solid #eef2f7;}
+.nas-kv{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px 14px;margin:0;}
+.nas-kv>div{min-width:0;}
+.nas-kv dt{font-size:9.5px;font-weight:700;letter-spacing:.06em;text-transform:uppercase;color:#94a3b8;margin:0 0 2px;}
+.nas-kv dd{margin:0;font-size:12.5px;font-weight:600;color:#1e293b;overflow-wrap:anywhere;line-height:1.4;}
+.nas-hint{margin:10px 0 0;font-size:11.5px;line-height:1.5;color:#64748b;background:#f8fafc;border:1px solid #eef2f7;border-radius:9px;padding:8px 10px;}
+.nas-secret-row{display:flex;align-items:center;gap:8px;margin-top:10px;padding:8px 10px;border:1px solid #eef2f7;border-radius:9px;background:#f8fafc;font-size:12px;color:#64748b;flex-wrap:wrap;}
+.nas-secret-row b{font-family:Consolas,'Courier New',monospace;color:#0f172a;font-size:12.5px;overflow-wrap:anywhere;flex:1;min-width:120px;}
+.nas-ver{display:flex;gap:8px;flex-wrap:wrap;margin-bottom:10px;}
+.nas-ver-btn{flex:1 1 130px;font:700 12.5px var(--sans);padding:9px 12px;border:1.5px solid #cbd5e1;border-radius:9px;background:#fff;color:#334155;cursor:pointer;}
+.nas-ver-btn.on{border-color:#4f46e5;background:#eef2ff;color:#3730a3;box-shadow:0 0 0 2px rgba(79,70,229,.12);}
+.nas-warn{display:flex;align-items:flex-start;gap:8px;padding:10px 12px;border:1px solid #fde68a;background:#fffbeb;color:#92400e;border-radius:9px;font-size:12.5px;font-weight:600;line-height:1.45;margin-bottom:10px;}
+.nas-warn[hidden]{display:none;}
+.nas-warn svg{flex:none;margin-top:1px;}
+.nas-script-bar{display:flex;flex-wrap:wrap;gap:6px;margin-bottom:10px;}
+.nas-script-pre{margin:0 0 10px;padding:11px 12px;background:#0f172a;color:#e2e8f0;border-radius:10px;font:11.5px/1.55 Consolas,'Courier New',monospace;white-space:pre;overflow:auto;max-height:280px;}
+.nas-guide{border:1px solid #dbeafe;background:#eff6ff;border-radius:10px;padding:10px 12px;font-size:12px;line-height:1.55;color:#1e3a8a;}
+.nas-guide>b{display:flex;align-items:center;gap:6px;font-size:12.5px;margin-bottom:4px;}
+.nas-guide ul{margin:0;padding-left:18px;}
+.nas-guide li{margin:3px 0;}
+.nas-guide code{background:#dbeafe;padding:1px 4px;border-radius:4px;font-size:11.5px;}
+.nas-dfoot{display:flex;flex-wrap:wrap;gap:8px;padding:12px 16px;border-top:1px solid #eef2f7;justify-content:flex-end;}
+.nas-fbtn{flex:0 0 auto!important;width:auto!important;padding:9px 13px!important;display:inline-flex;align-items:center;gap:6px;font-size:12.5px;}
+.nas-fbtn--bad{color:#b91c1c!important;border-color:#fecaca!important;}
+
+/* --- Kartu VPN Server & Isolir: aman di HP --- */
+#vpnCard .card-head{display:flex;align-items:center;justify-content:space-between;gap:6px 12px;flex-wrap:wrap;}
+#vpnCard .card-head h2{margin:0;}
+#vpnCard .card-head .muted{font-size:11.5px;line-height:1.45;}
+#vpnStatus{font-size:12px;line-height:1.6;overflow-wrap:anywhere;}
+.vpn-actions{flex-wrap:wrap;gap:8px;}
+.vpn-actions #vpnSetupBtn{white-space:normal;line-height:1.3;text-align:center;}
+.vpn-actions #vpnRefreshBtn{white-space:nowrap;}
+#vpnCard .acc-actions{flex-wrap:wrap;gap:4px;justify-content:flex-end;}
+@media (max-width:640px){
+  #vpnCard .card-head{flex-direction:column;align-items:flex-start;}
+  .vpn-actions #vpnSetupBtn,.vpn-actions #vpnRefreshBtn{flex:1 1 100%!important;width:100%!important;}
+  #vpnCard .table-wrap{overflow:visible;}
+  .nas-grid{grid-template-columns:1fr;}
+  .nas-meta{grid-template-columns:1fr 1fr;}
+  .nas-kv{grid-template-columns:1fr;}
+  .nas-btn--bad{margin-left:0;}
+  .nas-dfoot{padding:10px 12px;}
+  .nas-fbtn{flex:1 1 100%!important;justify-content:center;}
+  .nas-dialog .mod-body{padding:12px;max-height:70vh;}
+}
+
+/* --- Detail pelanggan: status koneksi, Ping ONU live, log koneksi --- */
+.dt-conn{margin-top:12px;padding:11px 13px;border:1px solid #e6eaf3;border-radius:14px;background:#fff;}
+.dt-conn-row{display:flex;align-items:center;gap:6px 10px;flex-wrap:wrap;}
+.dt-conn-st{display:inline-flex;align-items:center;gap:6px;font:700 12.5px var(--sans);white-space:nowrap;}
+.dt-conn-st i{width:7px;height:7px;border-radius:50%;background:currentColor;display:block;}
+.dt-conn-st.on{color:#15803d;}
+.dt-conn-st.off{color:#b91c1c;}
+.dt-conn-ip{font-size:12px;color:#64748b;display:inline-flex;align-items:center;gap:4px;flex-wrap:wrap;min-width:0;}
+.dt-conn-ip b{font-family:var(--mono);color:#0f172a;font-weight:600;font-size:12.5px;overflow-wrap:anywhere;}
+.dt-conn-btns{display:inline-flex;align-items:center;gap:5px;flex-wrap:wrap;margin-left:auto;}
+.dt-mini{display:inline-flex;align-items:center;gap:5px;padding:5px 9px;border:1px solid #e2e8f0;border-radius:8px;background:#f8fafc;color:#475569;font:600 11.5px var(--sans);cursor:pointer;line-height:1.2;transition:background .15s,border-color .15s,color .15s,transform .12s;}
+.dt-mini .ui-i{width:13px;height:13px;margin:0;}
+.dt-mini:hover{background:#eef2ff;border-color:#c7d2fe;color:#3730a3;}
+.dt-mini:active{transform:scale(.96);}
+.dt-ping-toggle{color:#4338ca;background:#eef2ff;border-color:#dbe3ff;}
+.dt-ping-toggle.on{background:#fef2f2;color:#b91c1c;border-color:#fecaca;}
+.dt-ping-msg{font-size:12px;color:#b91c1c;margin:6px 0 0;line-height:1.4;}
+.dt-ping-msg:empty{display:none;}
+.dt-ping{margin-top:10px;padding:10px 11px;border:1px solid #e2e8f0;border-radius:12px;background:#f8fafc;}
+.dt-ping[hidden]{display:none!important;}
+.dt-ping-h{display:flex;align-items:center;gap:7px;font-size:12.5px;color:#334155;line-height:1.4;}
+.dt-ping-h b{font-weight:700;overflow-wrap:anywhere;}
+.dt-ping-dot{width:7px;height:7px;flex:none;border-radius:50%;background:#16a34a;box-shadow:0 0 0 3px rgba(22,163,74,.16);animation:dt-ping-pulse 1.3s ease-out infinite;}
+@keyframes dt-ping-pulse{0%{box-shadow:0 0 0 0 rgba(22,163,74,.45);}100%{box-shadow:0 0 0 7px rgba(22,163,74,0);}}
+.dt-ping-sum{margin-top:4px;font-size:12px;color:#64748b;line-height:1.4;}
+.dt-ping-bars{display:flex;align-items:flex-end;gap:3px;height:34px;margin-top:8px;padding:0 2px;overflow:hidden;}
+.dt-ping-bars i{flex:0 0 5px;height:6px;min-height:3px;border-radius:2px 2px 0 0;background:linear-gradient(180deg,#34d399,#10b981);transition:height .2s ease;}
+.dt-ping-bars i.bad{background:#f87171;}
+.dt-ping-list{margin-top:8px;max-height:166px;overflow-y:auto;border-top:1px solid #e8ecf3;padding-top:4px;overscroll-behavior:contain;}
+.dt-ping-row{display:grid;grid-template-columns:44px 76px 1fr;gap:8px;align-items:center;padding:4px 2px;font:500 12px var(--mono,ui-monospace,monospace);color:#334155;border-bottom:1px dashed #edf0f6;}
+.dt-ping-row:last-child{border-bottom:0;}
+.dt-ping-row .n{color:#94a3b8;}
+.dt-ping-row .t{color:#64748b;}
+.dt-ping-row .v{text-align:right;font-weight:700;color:#047857;}
+.dt-ping-row.bad .v{color:#b91c1c;}
+.dt-ping-f{display:flex;justify-content:flex-end;margin-top:8px;}
+.dt-ping-stop{background:#fff1f2;border-color:#fecdd3;color:#be123c;}
+.dt-ping-stop:hover{background:#ffe4e6;border-color:#fda4af;color:#9f1239;}
+@media (max-width:520px){
+  .dt-conn{padding:10px 11px;}
+  .dt-conn-btns{margin-left:0;width:100%;}
+  .dt-conn-btns .dt-mini{flex:1 1 auto;justify-content:center;}
+  .dt-ping-row{grid-template-columns:38px 68px 1fr;font-size:11.5px;}
+}
+.dt-log{display:flex;flex-direction:column;gap:8px;}
+.dt-log-row{display:flex;align-items:flex-start;gap:10px;padding:9px 11px;border:1px solid #e8ecf3;border-radius:11px;background:#fff;}
+.dt-log-dot{flex:none;width:22px;height:22px;border-radius:50%;display:grid;place-items:center;margin-top:1px;}
+.dt-log-dot i{width:8px;height:8px;border-radius:50%;background:currentColor;display:block;}
+.dt-log-row.on .dt-log-dot{background:#dcfce7;color:#16a34a;}
+.dt-log-row.off .dt-log-dot{background:#fee2e2;color:#dc2626;}
+.dt-log-tx{min-width:0;flex:1;}
+.dt-log-tx b{display:block;font-size:13px;font-weight:700;color:#0f172a;line-height:1.35;overflow-wrap:anywhere;}
+.dt-log-tx b .mono{font-family:var(--mono);font-weight:600;font-size:12.5px;}
+.dt-log-tx small{display:block;font-size:11.5px;color:#64748b;margin-top:2px;line-height:1.4;overflow-wrap:anywhere;}
+.dt-log-rsn{color:#b45309!important;}
+.dt-log-pill{flex:none;font-size:10.5px;font-weight:700;padding:3px 8px;border-radius:999px;white-space:nowrap;margin-top:1px;}
+.dt-log-row.on .dt-log-pill{background:#dcfce7;color:#15803d;}
+.dt-log-row.off .dt-log-pill{background:#fee2e2;color:#b91c1c;}
+@media (prefers-reduced-motion: reduce){
+  .dt-ping-dot{animation:none!important;}
+  .dt-ping-bars i{transition:none!important;}
+}
+
+/* ===================================================================
+   v8: tampilan lebih ringkas (padding/ukuran diturunkan, tanpa zoom)
+   =================================================================== */
+.topbar{padding:7px 14px!important;padding-top:max(7px,env(safe-area-inset-top))!important;min-height:52px!important;gap:10px!important;}
+.topbar .m-title{font-size:15.5px!important;}
+.topbar .user-name{font-size:12px!important;}
+.topbar .user-avatar{width:26px!important;height:26px!important;font-size:11px!important;}
+.topbar .btn-logout{padding:6px 10px!important;font-size:11px!important;}
+.tabs{padding:0 10px!important;gap:2px!important;scrollbar-width:none;}
+.tabs::-webkit-scrollbar{display:none;}
+.tab{padding:8px 10px!important;font-size:11px!important;color:#64748b!important;}
+.tab.active{color:#4f46e5!important;border-bottom-color:#4f46e5!important;font-weight:700;}
+main{padding:12px 14px 32px!important;}
+@media (min-width:1024px){ main{padding:14px 20px 36px!important;max-width:1240px!important;} }
+.crumbs{font-size:11.5px!important;margin:0 0 8px!important;}
+.card-head{padding:11px 13px!important;}
+.card-head h2,.page-head h2{font-size:15.5px!important;}
+.card-head.loose{margin-bottom:10px!important;gap:8px!important;}
+.card{border-radius:12px!important;padding:12px 14px;}
+.status-body{padding:12px 13px 13px!important;}
+.cust-bar{gap:10px!important;margin-bottom:12px!important;}
+.cust-bar > .cust-total{padding:13px 15px;border-radius:12px;}
+.cust-bar > .cust-total b{font-size:27px!important;}
+.cust-bar > .cust-pill{min-height:80px;padding:13px 14px!important;border-radius:12px!important;gap:10px;}
+.cust-bar > .cust-pill .num{font-size:25px!important;}
+.cust-bar > .cust-pill .ico-wrap{width:34px;height:34px;border-radius:10px;}
+.cust-bar > .cust-pill .ico-wrap svg{width:18px;height:18px;}
+.cust-bar > .cust-scope{padding:8px 10px;border-radius:10px;}
+.mod-card{padding:12px 14px;margin:10px 0;}
+.btn-login{padding:8px 12px;font-size:12px;}
+.btn-collapse{padding:7px 9px;font-size:10.5px;}
+.btn-mini{padding:5px 8px;font-size:11px;}
+.field input,.field select{padding:8px 10px;font-size:13px;}
+.mod-dialog header{padding:14px 18px;}
+.mod-dialog .mod-body{padding:15px 18px;}
+.mod-dialog footer{padding:11px 18px;}
+.mod-dialog footer button{padding:9px 16px;font-size:13px;}
+@media (max-width:640px){
+  main{padding:10px 11px 28px!important;}
+  .topbar{padding:6px 10px!important;padding-top:max(6px,env(safe-area-inset-top))!important;}
+  .card-head{padding:10px 12px!important;}
+  .card{padding:10px 12px;}
+  .cust-bar > .cust-total{padding:11px 13px;}
+  .cust-bar > .cust-total b{font-size:24px!important;}
+  .cust-bar > .cust-pill{min-height:70px;padding:10px 11px!important;gap:8px;}
+  .cust-bar > .cust-pill .num{font-size:22px!important;}
+  .cust-bar > .cust-pill .ico-wrap{width:30px;height:30px;border-radius:9px;}
+  .cust-bar > .cust-pill .ico-wrap svg{width:16px;height:16px;}
+  .btn-mini,.btn-connect,.btn-logout{min-height:34px;}
+  .mod-dialog header{padding:12px 14px;}
+  .mod-dialog .mod-body{padding:13px 14px;}
+  .mod-dialog footer{padding:10px 14px;}
+  .ui-in input{font-size:16px!important;}
+}
+
+/* --- Loading bar: gradien hidup + kilau --- */
+#pulseLoadBar{height:3px;box-shadow:0 0 14px rgba(99,102,241,.55);}
+#pulseLoadBar::before{background:linear-gradient(90deg,#6366f1,#a855f7,#22d3ee,#6366f1);background-size:220% 100%;opacity:.95;animation:pa-loadbar-flow 1.6s linear infinite;}
+@keyframes pa-loadbar-flow{0%{background-position:0% 0%;}100%{background-position:-220% 0%;}}
+@media (prefers-reduced-motion: reduce){
+  #pulseLoadBar::before{animation:none!important;background-position:40% 0;}
+  #pulseLoadBar::after{animation:none!important;left:30%;opacity:.6;}
+}
+
+/* --- Tombol Informasi oranye (pengganti teks/box informasi panjang di halaman) --- */
+.pnc-info-row{display:flex;margin:8px 0 12px;}
+.pnc-info-btn{padding:7px 13px;min-height:34px;font-size:13px;line-height:1.2;gap:6px;}
+.pnc-info-btn:hover{border-color:#f59e0b;filter:brightness(.98);}
+.pnc-info-body>.pkc-note{margin-bottom:0;}
+.pnc-info-body .pkc-note div>p:first-child{margin-top:0;}
+.pnc-info-body .pkc-note div>p:last-child{margin-bottom:0;}

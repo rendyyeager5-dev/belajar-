@@ -501,10 +501,11 @@ $('#savedRoutersList').addEventListener('click', (e) => {
   else if (btn.dataset.action === 'edit-router') openRouterModal(pickerRouters.find((x) => x.id === id));
 });
 
-// ---------- Modal Tambah / Edit router (dari layar "Ganti Router") ----------
+// ---------- Modal Tambah / Edit Perangkat MikroTik ----------
 async function openRouterModal(router) {
   const edit = !!router;
   const r = router || {};
+  const ic = (n, s) => (window.PulseUI ? window.PulseUI.icon(n, s) : '');
   let regionNames = [];
   let regionNote = '';
   try {
@@ -517,49 +518,182 @@ async function openRouterModal(router) {
   if (r.region && !regionNames.includes(r.region)) regionNames.push(r.region);
   const scoped = window.pulseUser && (window.pulseUser.role === 'operator' || (window.pulseUser.regions || []).length > 0);
 
+  // Mode koneksi: router lama ber-host privat (tanpa connectionMode) dianggap mode VPN.
+  const privHost = (h) => /^10\./.test(h) || /^192\.168\./.test(h) || /^172\.(1[6-9]|2\d|3[01])\./.test(h)
+    || /^100\.(6[4-9]|[7-9]\d|1[01]\d|12[0-7])\./.test(h) || /^127\./.test(h) || h === 'localhost';
+  const inferNas = (x) => {
+    const t = String(x.vpnType || x.nasVpn || '').toLowerCase();
+    if (t) return t;
+    const h = String(x.host || '');
+    if (/^10\.91\.0\./.test(h)) return 'openvpn';
+    if (/^10\.88\.0\./.test(h)) return 'wireguard';
+    if (/^10\.90\.0\./.test(h)) return 'softether';
+    return '';
+  };
+  const initMode = edit
+    ? ((String(r.connectionMode || '').toLowerCase() === 'vpn' || (!r.connectionMode && privHost(String(r.host || '')))) ? 'vpn' : 'public')
+    : 'vpn';
+  const initNas = initMode === 'vpn' ? inferNas(r) : '';
+  const row = (id, label, val, ph) => `<label class="ui-f"><span class="ui-fl">${label}</span><span class="ui-in">${ic('sliders', 17)}<input type="text" id="${id}" value="${esc(val == null ? '' : val)}" placeholder="${esc(ph || '')}" autocomplete="off"/></span></label>`;
+
   const ov = document.createElement('div');
-  ov.className = 'mod-overlay';
+  ov.className = 'mod-overlay rt-ov';
   ov.style.zIndex = '4000'; // di atas layar pilih router
-  const field = (id, label, val, type, ph) => `<label class="mod-lbl">${label}<input type="${type || 'text'}" id="${id}" value="${esc(val == null ? '' : val)}" placeholder="${esc(ph || '')}" autocomplete="off"/></label>`;
-  ov.innerHTML = `<div class="mod-dialog" role="dialog" aria-modal="true">
-    <header><h3>${edit ? 'Edit Router — ' + esc(r.label || r.host) : 'Tambah Router'}</h3><button class="mod-x" type="button" aria-label="Tutup">×</button></header>
-    <div class="mod-body">
-      <div class="mod-grid">
-        ${field('rmLabel', 'Label', r.label, 'text', 'Router Kantor')}
-        <label class="mod-lbl">Wilayah<select id="rmRegion"><option value="">— pilih wilayah —</option>${regionNames.map((n) => `<option value="${esc(n)}" ${n === r.region ? 'selected' : ''}>${esc(n)}</option>`).join('')}</select>${regionNote ? `<small class="mod-note" style="color:var(--danger)">${esc(regionNote)}</small>` : ''}</label>
-        ${field('rmHost', 'Host / IP', r.host, 'text', '192.168.88.1')}
-        ${field('rmPort', 'Port API', r.port, 'number', r.ssl ? '8729' : '8728')}
-        ${field('rmUser', 'Username', r.user, 'text', 'admin')}
-        ${field('rmPass', 'Password', '', 'password', edit && r.hasPassword ? '(kosongkan agar tidak berubah)' : '')}
-        <label class="checkbox-field" style="align-self:end"><input type="checkbox" id="rmSsl" ${r.ssl ? 'checked' : ''}/><span>Gunakan API-SSL</span></label>
-        <label class="checkbox-field" style="align-self:end"><input type="checkbox" id="rmEnabled" ${r.enabled === false ? '' : 'checked'}/><span>Aktif — ikut billing &amp; sinkronisasi</span></label>
+  ov.innerHTML = `<div class="mod-dialog rt-modal" role="dialog" aria-modal="true" aria-labelledby="rmTitle">
+    <header class="rt-mhead">
+      <span class="ui-hico rt-hico">${ic('server', 20)}</span>
+      <div class="rt-mttl">
+        <h3 id="rmTitle">${edit ? 'Edit Perangkat MikroTik' : 'Tambah Perangkat MikroTik'}</h3>
+        <p>${edit ? 'Perbarui data perangkat dan koneksi MikroTik' : 'Tambahkan perangkat Mikrotik baru ke sistem'}</p>
       </div>
-      <details class="mod-adv" ${edit ? '' : ''}>
-        <summary>Pengaturan lanjutan</summary>
-        <div class="mod-grid">
-          ${field('rmAcsUrl', 'ACS NBI URL (opsional)', r.acsUrl, 'text', 'http://127.0.0.1:7557')}
-          ${field('rmAcsUser', 'ACS User (opsional)', r.acsUser, 'text', '')}
-          ${field('rmAcsPass', 'ACS Password', '', 'password', edit && r.hasAcsPassword ? '(kosongkan agar tidak berubah)' : '')}
-          ${field('rmTtl', 'TTL PPPoE (opsional)', r.ttlPppoe, 'number', 'contoh: 64')}
-          ${field('rmPortal', 'Portal Isolir (opsional)', r.portalIsolir, 'text', 'http://portal.contoh.id/isolir')}
-          ${field('rmIsolir', 'Profil Isolir (opsional)', r.isolirProfile, 'text', 'otomatis')}
+      <button class="mod-x" type="button" aria-label="Tutup">${ic('x', 18)}</button>
+    </header>
+    <div class="mod-body">
+      <div class="ui-grid rt-fgrid">
+        <label class="ui-f"><span class="ui-fl">Nama Perangkat <em>*</em></span><span class="ui-in">${ic('router', 17)}<input type="text" id="rmLabel" value="${esc(r.label || '')}" placeholder="Contoh: Router Kantor" autocomplete="off"/></span></label>
+        <label class="ui-f"><span class="ui-fl">Username <em>*</em></span><span class="ui-in">${ic('user', 17)}<input type="text" id="rmUser" value="${esc(r.user || '')}" placeholder="Username MikroTik" autocomplete="off"/></span></label>
+        <label class="ui-f"><span class="ui-fl">NAS VPN <em>*</em></span>
+          <select id="rmNas" aria-label="NAS VPN"><option value="">Memuat NAS VPN…</option></select>
+          <p class="ui-hint" id="rmNasHint">Pilih server VPN untuk tunnel router ini.</p>
+        </label>
+        <label class="ui-f"><span class="ui-fl">Password <em>*</em></span>
+          <span class="ui-in">${ic('lock', 17)}<input type="password" id="rmPass" value="" placeholder="${edit && r.hasPassword ? 'Kosongkan jika tidak diubah' : 'Password MikroTik'}" autocomplete="new-password"/><button type="button" class="ui-eye" id="rmEye" aria-label="Tampilkan atau sembunyikan password" title="Tampilkan password">${ic('eye', 17)}</button></span>
+        </label>
+        <div class="ui-f full">
+          <span class="ui-fl">Mode Koneksi <em>*</em></span>
+          <div class="rt-modes" role="radiogroup" aria-label="Mode Koneksi">
+            <label class="rt-mode"><input type="radio" name="rmMode" value="public" ${initMode === 'public' ? 'checked' : ''}/><span class="rt-mode-ic">${ic('globe', 17)}</span><span class="rt-mode-tx"><b>IP Public</b><small>Router punya IP publik / domain sendiri</small></span></label>
+            <label class="rt-mode"><input type="radio" name="rmMode" value="vpn" ${initMode === 'vpn' ? 'checked' : ''}/><span class="rt-mode-ic">${ic('shield', 17)}</span><span class="rt-mode-tx"><b>VPN</b><small>Lewat tunnel VPN Pulse (disarankan)</small></span></label>
+          </div>
+          <p class="ui-hint">Pilih mode koneksi untuk router Mikrotik ini</p>
         </div>
-        <p class="mod-note">Router sebaiknya memakai jalur VPN Pulse (OpenVPN/WireGuard/SSTP/L2TP) atau IP publik sendiri. Jangan memakai VPN pihak ketiga.</p>
+        <label class="ui-f"><span class="ui-fl">Deskripsi</span><span class="ui-in">${ic('edit', 17)}<input type="text" id="rmDesc" value="${esc(r.description || '')}" placeholder="Opsional" autocomplete="off"/></span></label>
+        <label class="ui-f"><span class="ui-fl">IP Address <em>*</em></span><span class="ui-in" id="rmHostWrap">${ic('globe', 17)}<input type="text" id="rmHost" value="${esc(r.host || '')}" placeholder="${initMode === 'vpn' ? 'Terisi otomatis dari NAS VPN' : '203.0.113.10 atau router.contoh.id'}" autocomplete="off"/></span><p class="ui-hint" id="rmHostHint">IP Address akan terisi otomatis berdasarkan server VPN yang dipilih</p></label>
+        <label class="ui-f"><span class="ui-fl">Wilayah <em>*</em></span>
+          <select id="rmRegion" aria-label="Wilayah"><option value="">Pilih wilayah</option>${regionNames.map((n) => `<option value="${esc(n)}" ${n === r.region ? 'selected' : ''}>${esc(n)}</option>`).join('')}</select>
+          ${regionNote ? `<small class="ui-hint rt-err">${esc(regionNote)}</small>` : ''}
+        </label>
+        <label class="ui-f"><span class="ui-fl">Port API <em>*</em></span><span class="ui-in">${ic('network', 17)}<input type="number" id="rmPort" value="${esc(r.port || (r.ssl ? 8729 : 8728))}" min="1" max="65535" inputmode="numeric" placeholder="8728"/></span></label>
+      </div>
+      <div class="rt-warn">${ic('shield', 18)}<p><b>Peringatan Keamanan:</b> Gunakan akun mikrotik dengan akses <b>read-only</b> untuk mengurangi risiko keamanan. Jangan gunakan akun dengan hak akses penuh (read-write).</p></div>
+      <details class="mod-adv rt-adv">
+        <summary>Pengaturan lanjutan ${edit ? '' : '(opsional)'}</summary>
+        <div class="ui-grid rt-fgrid">
+          ${row('rmAcsUrl', 'ACS NBI URL (opsional)', r.acsUrl, 'http://127.0.0.1:7557')}
+          ${row('rmAcsUser', 'ACS User (opsional)', r.acsUser, '')}
+          <label class="ui-f"><span class="ui-fl">ACS Password (opsional)</span><span class="ui-in">${ic('lock', 17)}<input type="password" id="rmAcsPass" value="" placeholder="${edit && r.hasAcsPassword ? '(kosongkan agar tidak berubah)' : ''}" autocomplete="new-password"/></span></label>
+          ${row('rmTtl', 'TTL PPPoE (opsional)', r.ttlPppoe, 'contoh: 64')}
+          ${row('rmPortal', 'Portal Isolir (opsional)', r.portalIsolir, 'http://portal.contoh.id/isolir')}
+          ${row('rmIsolir', 'Profil Isolir (opsional)', r.isolirProfile, 'otomatis')}
+          <label class="checkbox-field"><input type="checkbox" id="rmSsl" ${r.ssl ? 'checked' : ''}/><span>Gunakan API-SSL</span></label>
+          <label class="checkbox-field"><input type="checkbox" id="rmEnabled" ${r.enabled === false ? '' : 'checked'}/><span>Aktif — ikut billing &amp; sinkronisasi</span></label>
+        </div>
+        <p class="mod-note" style="margin:8px 0 0">Router sebaiknya memakai jalur VPN Pulse (OpenVPN/WireGuard) atau IP publik sendiri. Jangan memakai VPN pihak ketiga.</p>
       </details>
       <p class="mod-msg" id="rmMsg"></p>
     </div>
-    <footer>${edit ? `<button type="button" class="btn-collapse" id="rmTtlApply" style="flex:0 0 auto;width:auto;padding:10px 18px" title="Pasang aturan TTL di router ini">Terapkan TTL</button>` : ''}<button type="button" class="btn-collapse" id="rmCancel" style="flex:0 0 auto;width:auto;padding:10px 18px">Batal</button><button type="button" class="btn-login" id="rmSave" style="flex:0 0 auto;width:auto;padding:10px 18px">${edit ? 'Simpan Perubahan' : 'Tambah Router'}</button></footer>
+    <footer>
+      ${edit ? '<button type="button" class="btn-collapse" id="rmTtlApply" title="Pasang aturan TTL di router ini">Terapkan TTL</button>' : ''}
+      <button type="button" class="btn-collapse" id="rmCancel">Batal</button>
+      <button type="button" class="btn-login rt-submit" id="rmSave">${ic(edit ? 'save' : 'plus', 16)}<span>${edit ? 'Simpan Perubahan' : 'Tambah Perangkat'}</span></button>
+    </footer>
   </div>`;
   document.body.appendChild(ov);
   const q = (sel) => ov.querySelector(sel);
   const close = () => { if (window.PulseUI) window.PulseUI.closeMenu(); ov.remove(); };
   q('.mod-x').onclick = close; q('#rmCancel').onclick = close;
   ov.addEventListener('mousedown', (e) => { if (e.target === ov) close(); });
+
+  // ---- NAS VPN & mode koneksi ----
+  let nasData = [];
+  const nasSel = q('#rmNas'), hostIn = q('#rmHost'), portIn = q('#rmPort');
+  const nasHint = q('#rmNasHint'), hostHint = q('#rmHostHint'), hostWrap = q('#rmHostWrap');
+  let lastPublicHost = initMode === 'public' ? String(r.host || '') : '';
+  const curMode = () => (q('input[name="rmMode"]:checked') || {}).value || 'vpn';
+  const nasById = (id) => nasData.find((n) => n.id === id) || null;
+  const editVpnType = edit ? String(r.vpnType || r.nasVpn || initNas || '').toLowerCase() : '';
+  function syncMode() {
+    const m = curMode();
+    if (m === 'vpn') {
+      nasSel.disabled = false;
+      const picked = nasById(nasSel.value);
+      const sameAsBefore = edit && initMode === 'vpn' && !!picked && !!r.host
+        && (editVpnType ? picked.id === editVpnType : picked.id === initNas);
+      if (sameAsBefore) { hostIn.value = r.host; hostIn.dataset.auto = '0'; }
+      else if (picked && picked.nextIp) { hostIn.value = picked.nextIp; hostIn.dataset.auto = '1'; }
+      else if (picked) { hostIn.value = ''; hostIn.dataset.auto = '1'; }
+      hostIn.readOnly = true;
+      hostWrap.classList.add('is-off');
+      hostHint.textContent = 'IP Address akan terisi otomatis berdasarkan server VPN yang dipilih';
+      if (picked) {
+        const bits = [`${picked.type || 'VPN'} ${picked.active ? 'aktif' : 'nonaktif'}`];
+        if (picked.endpoint) bits.push(picked.endpoint);
+        if (picked.network) bits.push(picked.network + (picked.nextIp ? ' · IP berikutnya ' + picked.nextIp : ''));
+        if (picked.allocatable === false) bits.push('belum mendukung alokasi otomatis');
+        nasHint.textContent = bits.join(' · ');
+        nasHint.classList.toggle('rt-err', !picked.active || picked.allocatable === false);
+      } else {
+        nasHint.textContent = nasData.length ? 'Pilih server VPN untuk tunnel router ini.' : 'Memuat daftar NAS VPN…';
+        nasHint.classList.remove('rt-err');
+      }
+    } else {
+      nasSel.disabled = true;
+      hostIn.readOnly = false;
+      hostWrap.classList.remove('is-off');
+      const cur = String(hostIn.value || '').trim();
+      if (privHost(cur) && (hostIn.dataset.auto === '1' || !edit)) hostIn.value = lastPublicHost || '';
+      hostHint.textContent = 'Isi IP publik atau domain router MikroTik yang bisa dijangkau dari server Pulse.';
+      nasHint.textContent = 'Mode IP Public tidak memakai server VPN.';
+      nasHint.classList.remove('rt-err');
+    }
+  }
+  nasSel.addEventListener('change', () => { hostIn.dataset.auto = '1'; syncMode(); });
+  hostIn.addEventListener('input', () => { hostIn.dataset.auto = '0'; if (curMode() === 'public') lastPublicHost = hostIn.value; });
+  portIn.addEventListener('input', () => { portIn.dataset.touched = '1'; });
+  ov.querySelectorAll('input[name="rmMode"]').forEach((rd) => rd.addEventListener('change', syncMode));
+  q('#rmSsl').addEventListener('change', (e) => {
+    if (portIn.dataset.touched === '1') return;
+    portIn.value = e.target.checked ? '8729' : '8728';
+  });
+  q('#rmEye').addEventListener('click', (e) => {
+    e.preventDefault(); e.stopPropagation();
+    const inp = q('#rmPass'); const show = inp.type === 'password';
+    inp.type = show ? 'text' : 'password';
+    q('#rmEye').innerHTML = ic(show ? 'eyeOff' : 'eye', 17);
+    q('#rmEye').title = show ? 'Sembunyikan password' : 'Tampilkan password';
+  });
+  syncMode();
+
+  // Muat NAS VPN dari server (OpenVPN / WireGuard / SoftEther)
+  (async () => {
+    try {
+      const d = await fetch('/api/vpn/nas').then((x) => x.json());
+      if (d && d.ok && Array.isArray(d.data)) nasData = d.data;
+    } catch (e) { nasData = []; }
+    if (!nasData.length) {
+      nasSel.innerHTML = '<option value="">(NAS VPN belum tersedia)</option>';
+      syncMode();
+      return;
+    }
+    nasSel.innerHTML = '<option value="">Pilih NAS VPN</option>' + nasData.map((n) => {
+      const status = n.active ? 'aktif' : 'nonaktif';
+      const alloc = n.allocatable === false ? 'belum otomatis' : ('IP berikutnya ' + (n.nextIp || '-'));
+      const sub = [status, n.protocol ? String(n.protocol).toUpperCase() : '', n.port ? 'port ' + n.port : '', n.network || '', alloc].filter(Boolean).join(' · ');
+      return `<option value="${esc(n.id)}" data-sub="${esc(sub)}"${n.allocatable === false ? ' disabled' : ''}>${esc(n.name || n.id)} — ${esc(n.serverIp || n.ip || '')}</option>`;
+    }).join('');
+    const firstActive = nasData.find((n) => n.allocatable !== false && n.active && n.id === 'openvpn')
+      || nasData.find((n) => n.allocatable !== false && n.active) || nasData.find((n) => n.active) || nasData[0];
+    if (initMode === 'vpn' && initNas && nasData.some((n) => n.id === initNas)) nasSel.value = initNas;
+    else if (firstActive) nasSel.value = firstActive.id;
+    syncMode();
+  })();
+
+  // ---- Terapkan TTL (khusus edit) ----
   const ttlBtn = q('#rmTtlApply');
   if (ttlBtn) ttlBtn.onclick = async () => {
     const ttl = parseInt(q('#rmTtl').value, 10);
     const msg = q('#rmMsg');
-    if (!ttl || ttl < 1 || ttl > 255) { msg.style.color = 'var(--danger)'; msg.textContent = 'Isi TTL antara 1 dan 255.'; return; }
+    if (!ttl || ttl < 1 || ttl > 255) { msg.className = 'mod-msg err'; msg.textContent = 'Isi TTL antara 1 dan 255.'; return; }
     if (!(await pulseConfirm('Aturan TTL buatan Pulse (comment PULSE-TTL-PPPOE) akan diganti. Perubahan langsung diterapkan ke MikroTik.', { title: `Pasang aturan TTL ${ttl}?`, okLabel: 'Terapkan' }))) return;
     ttlBtn.disabled = true; ttlBtn.textContent = 'Menerapkan…';
     try {
@@ -567,32 +701,64 @@ async function openRouterModal(router) {
         method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ ttl }),
       }).then((x) => x.json());
       if (!res.ok) throw new Error(res.error || 'Gagal menerapkan TTL.');
-      msg.style.color = 'var(--accent)'; msg.textContent = res.message || `TTL ${ttl} diterapkan.`;
+      msg.className = 'mod-msg ok'; msg.textContent = res.message || `TTL ${ttl} diterapkan.`;
       if (routersLoaded) loadRoutersTable();
     } catch (e) {
-      msg.style.color = 'var(--danger)'; msg.textContent = e.message || 'Gagal menerapkan TTL.';
+      msg.className = 'mod-msg err'; msg.textContent = e.message || 'Gagal menerapkan TTL.';
     } finally { ttlBtn.disabled = false; ttlBtn.textContent = 'Terapkan TTL'; }
   };
+
+  // ---- Simpan ----
   q('#rmSave').onclick = async () => {
-    const msg = q('#rmMsg'); msg.style.color = 'var(--danger)'; msg.textContent = '';
+    const msg = q('#rmMsg'); msg.className = 'mod-msg err'; msg.textContent = '';
+    const m = curMode();
+    const nasKind = m === 'vpn' ? String(nasSel.value || '').trim() : '';
     const body = {
-      label: q('#rmLabel').value.trim(), region: q('#rmRegion').value.trim(), host: q('#rmHost').value.trim(),
-      user: q('#rmUser').value.trim(), password: q('#rmPass').value, port: q('#rmPort').value ? parseInt(q('#rmPort').value, 10) : undefined,
+      label: q('#rmLabel').value.trim(), region: q('#rmRegion').value.trim(), host: hostIn.value.trim(),
+      user: q('#rmUser').value.trim(), password: q('#rmPass').value,
+      port: portIn.value ? parseInt(portIn.value, 10) : undefined,
       ssl: q('#rmSsl').checked, enabled: q('#rmEnabled').checked,
       acsUrl: q('#rmAcsUrl').value.trim(), acsUser: q('#rmAcsUser').value.trim(), acsPassword: q('#rmAcsPass').value,
       ttlPppoe: q('#rmTtl').value.trim(), portalIsolir: q('#rmPortal').value.trim(), isolirProfile: q('#rmIsolir').value.trim(),
+      description: q('#rmDesc').value.trim(),
+      connectionMode: m, nasVpn: nasKind, vpnType: nasKind,
     };
-    if (!body.label || !body.host || !body.user) { msg.textContent = 'Label, host, dan username wajib diisi.'; return; }
-    if (scoped && !body.region) { msg.textContent = 'Pilih wilayah router.'; return; }
+    if (!body.label || !body.user) { msg.textContent = 'Nama perangkat dan username wajib diisi.'; return; }
+    if (!edit && !body.password) { msg.textContent = 'Password MikroTik wajib diisi.'; return; }
+    if (m === 'vpn') {
+      if (!body.region) { msg.textContent = 'Pilih wilayah router.'; return; }
+      if (!nasKind) { msg.textContent = 'Pilih NAS VPN untuk mode koneksi VPN.'; return; }
+      const pickedNas = nasData.find((n) => n.id === nasKind);
+      if (pickedNas && pickedNas.allocatable === false) { msg.textContent = 'NAS VPN ini belum mendukung alokasi IP otomatis. Pilih OpenVPN atau WireGuard.'; return; }
+    } else {
+      if (!body.host) { msg.textContent = 'IP Address wajib diisi untuk mode IP Public.'; return; }
+      if (/^https?:\/\//i.test(body.host) || /[\/\s]/.test(body.host)) { msg.textContent = 'IP Address diisi IP atau domain saja, tanpa http://, garis miring, atau spasi.'; return; }
+      if (scoped && !body.region) { msg.textContent = 'Pilih wilayah router.'; return; }
+    }
     const btn = q('#rmSave'); btn.disabled = true;
+    const oldHtml = btn.innerHTML;
+    const needVpn = m === 'vpn' && (!edit || initMode !== 'vpn' || (editVpnType && editVpnType !== nasKind));
+    btn.innerHTML = ic('refresh', 16) + `<span>${needVpn ? 'Menyiapkan VPN…' : 'Menyimpan…'}</span>`;
     try {
-      const res = await fetch(edit ? `/api/routers/${encodeURIComponent(r.id)}` : '/api/routers', { method: edit ? 'PUT' : 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
-      const data = await res.json();
-      if (!data.ok) { msg.textContent = data.error || 'Gagal menyimpan router.'; btn.disabled = false; return; }
+      const res = await fetch(edit ? `/api/routers/${encodeURIComponent(r.id)}` : '/api/routers', {
+        method: edit ? 'PUT' : 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body),
+      }).then((x) => x.json());
+      if (!res.ok) { msg.textContent = res.error || 'Gagal menyimpan router.'; btn.disabled = false; btn.innerHTML = oldHtml; return; }
       close();
       loadSavedRouters();
-      if (routersLoaded) { loadRoutersTable(); loadVpnPanel(); }
-    } catch (e) { msg.textContent = 'Tidak bisa menghubungi server aplikasi.'; btn.disabled = false; }
+      if (routersLoaded) loadRoutersTable();
+      if (typeof loadVpnPanel === 'function') loadVpnPanel();
+      if (typeof loadNasPanel === 'function') loadNasPanel();
+      if (window.pulseToast) pulseToast(edit ? 'Perangkat diperbarui.' : 'Perangkat MikroTik ditambahkan.', 'success');
+      if (res.vpn && res.vpn.script) {
+        const label = (res.data && res.data.label) || body.label;
+        vpnDownload(res.vpn.filename, res.vpn.script);
+        vpnShowScript(`${label} · ${res.vpn.kindName || 'VPN'}`, res.vpn.script, res.vpn.filename);
+      }
+    } catch (e) {
+      msg.textContent = 'Tidak bisa menghubungi server aplikasi.';
+      btn.disabled = false; btn.innerHTML = oldHtml;
+    }
   };
   q('#rmLabel').focus();
 }
@@ -852,119 +1018,23 @@ function drawPulse() {
 
 // ---------- PPPoE ----------
 let pppData = [];
-let pppPingData = {}; // key: session .id (fallback: name) -> { loss: number|null }
-let pppPingTesting = false;
 
-let pppError = '';
-
+// Hanya dipakai untuk hitungan ringkasan di Overview (dan pencocokan ONT/ACS).
 async function refreshPpp() {
   try {
     const ep = routerEpoch;
     const r = await getJSON('/api/ppp/active');
     if (ep !== routerEpoch) return; // jawaban dari router sebelumnya, abaikan
     if (r.ok) {
-      pppError = '';
       pppData = r.data || [];
       $('#ovPppCount').textContent = pppData.length;
-      renderPpp();
     } else if (r.httpStatus !== 401) {
-      pppError = r.error || `HTTP ${r.httpStatus}`;
       $('#ovPppCount').textContent = '—';
-      renderPpp();
     }
   } catch (e) {
-    pppError = 'tidak bisa menghubungi server';
-    renderPpp();
+    $('#ovPppCount').textContent = '—';
   }
 }
-
-function pingLossKey(row) {
-  return row['.id'] || row.name;
-}
-
-function pingLossBadge(loss) {
-  if (loss === undefined || loss === null) return `<span class="muted">—</span>`;
-  let cls = 'badge--up';
-  if (loss > 30) cls = 'badge--down';
-  else if (loss > 0) cls = 'badge--warn';
-  return `<span class="badge ${cls}">${loss}%</span>`;
-}
-
-function renderPpp() {
-  const q = ($('#pppSearch').value || '').toLowerCase();
-  const rows = pppData.filter((row) => {
-    if (!q) return true;
-    return JSON.stringify(row).toLowerCase().includes(q);
-  });
-
-  const tbody = $('#pppTableBody');
-  if (pppError && !pppData.length) {
-    tbody.innerHTML = `<tr><td colspan="9"><div class="inline-error">Data PPPoE gagal dimuat: ${esc(pppError)} <button type="button" class="cust-retry" id="pppRetry">Coba lagi</button></div></td></tr>`;
-    const b = $('#pppRetry'); if (b) b.onclick = () => { b.disabled = true; refreshPpp(); };
-    return;
-  }
-  if (!rows.length) {
-    tbody.innerHTML = `<tr><td colspan="9" class="muted">Tidak ada sesi PPPoE aktif.</td></tr>`;
-    return;
-  }
-
-  tbody.innerHTML = rows.map((row) => {
-    const ping = pppPingData[pingLossKey(row)];
-    return `
-    <tr>
-      <td>${esc(row.name)}</td>
-      <td><span class="src-badge src-badge--${row.source === 'radius' ? 'radius' : 'local'}">${row.source === 'radius' ? 'RADIUS' : 'Local'}</span></td>
-      <td>${esc(row.address)}</td>
-      <td>${liveUp(row.uptime, 'ppp:' + row.name)}</td>
-      <td>${esc(row['caller-id'])}</td>
-      <td>${esc(row.service)}</td>
-      <td>${esc(row.encoding)}</td>
-      <td>${pingLossBadge(ping ? ping.loss : undefined)}</td>
-      <td><button class="btn-mini" data-id="${esc(row['.id'])}">Putuskan</button></td>
-    </tr>
-  `;
-  }).join('');
-
-  $$('#pppTableBody .btn-mini').forEach((btn) => {
-    btn.addEventListener('click', async () => {
-      if (!(await pulseConfirm('Sesi PPPoE pelanggan ini akan diputus. Perangkat biasanya tersambung lagi otomatis.', { title: 'Putuskan koneksi?', okLabel: 'Putuskan' }))) return;
-      btn.disabled = true;
-      btn.textContent = '...';
-      try {
-        await getJSON(`/api/ppp/active/${encodeURIComponent(btn.dataset.id)}/disconnect`, { method: 'POST' });
-        await refreshPpp();
-      } catch (e) {
-        btn.disabled = false;
-        btn.textContent = 'Putuskan';
-      }
-    });
-  });
-}
-$('#pppSearch').addEventListener('input', renderPpp);
-
-async function testPppPing() {
-  if (pppPingTesting) return;
-  pppPingTesting = true;
-  const btn = $('#pppPingTestBtn');
-  const originalLabel = btn.textContent;
-  btn.disabled = true;
-  btn.textContent = 'Tes ping…';
-  try {
-    const r = await getJSON('/api/ppp/active/ping');
-    if (r.ok) {
-      const map = {};
-      (r.data || []).forEach((item) => {
-        map[item.id || item.name] = { loss: item.loss };
-      });
-      pppPingData = map;
-      renderPpp();
-    }
-  } catch (e) { /* biarkan data lama */ }
-  btn.disabled = false;
-  btn.textContent = originalLabel;
-  pppPingTesting = false;
-}
-$('#pppPingTestBtn').addEventListener('click', testPppPing);
 
 // ---------- Interfaces ----------
 let ifData = [];
@@ -1763,7 +1833,7 @@ async function loadVpnPanel() {
     const se = vpnState.softether;
     const ov = vpnState.openvpn;
     statusEl.innerHTML = `${st.active
-      ? `<span style="color:var(--accent);font-weight:600;">WireGuard aktif</span> · ${esc(st.interface || 'wg0')} · ${st.peerCount || 0} peer`
+      ? `<span style="color:var(--accent);font-weight:600;">WireGuard aktif</span> · ${esc(st.interface || 'wg0')} · ${st.totalPeers != null ? st.totalPeers : (st.peerCount || 0)} peer`
       : `<span style="color:var(--danger);font-weight:600;">WireGuard belum aktif</span>`}
       · <span style="color:${ov && ov.active ? 'var(--accent)' : 'var(--danger)'};font-weight:600;">OpenVPN ${ov && ov.active ? 'aktif' : 'nonaktif'}</span>
       · <span style="color:${se && se.active ? 'var(--accent)' : 'var(--danger)'};font-weight:600;">SoftEther ${se && se.active ? 'aktif' : 'nonaktif'}</span>
@@ -1810,7 +1880,7 @@ async function loadVpnPanel() {
           <td data-label="Router"><b>${esc(r.label)}</b><div class="muted" style="font-size:12px">${esc(r.host || '')}</div></td>
           <td data-label="Wilayah">${esc(r.region || '—')}</td>
           <td data-label="Versi">${ver ? esc(ver) : '—'}<div>${support}</div></td>
-          <td data-label="VPN">${state}${v && r.wireguardSupported !== false ? `<div class="muted" style="font-size:12px">${esc(v.address || '')}</div>` : ''}${ov.configured ? `<div class="muted" style="font-size:12px">OpenVPN · ${esc(ov.username || '')}</div>` : ''}${se.configured ? `<div class="muted" style="font-size:12px">SoftEther · ${esc(se.username || '')}</div>` : ''}</td>
+          <td data-label="VPN">${state}${v && r.wireguardSupported !== false ? `<div class="muted" style="font-size:12px">${esc(v.address || '')}</div>` : ''}${ov.configured ? `<div class="muted" style="font-size:12px">OpenVPN · ${esc(ov.username || '')}${ov.address ? ' · ' + esc(ov.address) : ''}</div>` : ''}${se.configured ? `<div class="muted" style="font-size:12px">SoftEther · ${esc(se.username || '')}</div>` : ''}</td>
           <td data-label="Profil isolir">${prof}</td>
           <td data-label="Aksi">${actions}</td>
         </tr>`;
@@ -1823,6 +1893,269 @@ async function loadVpnPanel() {
   }
 }
 
+const nasState = { list: [] };
+
+async function loadNasPanel() {
+  const box = $('#nasList');
+  if (!box) return;
+  const ic = (n, s) => (window.PulseUI ? window.PulseUI.icon(n, s) : '');
+  try {
+    const d = await fetch('/api/vpn/nas', { credentials: 'same-origin' }).then((x) => x.json());
+    if (!d || !d.ok) throw new Error((d && d.error) || 'Gagal memuat daftar NAS VPN.');
+    nasState.list = d.data || [];
+    renderNasCards(box, ic);
+  } catch (e) {
+    box.innerHTML = `<p class="muted">${esc(e.message || 'Gagal memuat NAS VPN.')}</p>`;
+  }
+}
+
+function renderNasCards(box, ic) {
+  const list = nasState.list || [];
+  if (!list.length) {
+    box.innerHTML = `<div class="nas-empty">${ic('server', 28)}<b>Belum ada NAS VPN</b><p>Buat akun VPN untuk router terlebih dahulu (OpenVPN / WireGuard / SSTP-L2TP di tabel VPN &amp; Isolir di bawah).</p></div>`;
+    return;
+  }
+  box.innerHTML = list.map((n) => {
+    const online = !!(n.online || n.active);
+    const icn = n.kind === 'wireguard' ? 'shield' : n.kind === 'softether' ? 'network' : 'lock';
+    const server = (n.serverIp || '—') + (n.port ? ':' + n.port : '');
+    const proto = String(n.protocol || '—').toUpperCase();
+    return `<article class="nas-card ${online ? 'on' : 'off'}" data-nas-id="${esc(n.id)}">
+      <header class="nas-h">
+        <span class="nas-ic">${ic(icn, 19)}</span>
+        <div class="nas-t"><b>${esc(n.name || n.routerId || 'NAS')}</b><small>${esc(n.type || 'VPN')} · ${esc(n.region || 'tanpa wilayah')}</small></div>
+        <span class="nas-st ${online ? 'on' : 'off'}"><i></i>${online ? 'Online' : 'Offline'}</span>
+      </header>
+      <dl class="nas-meta">
+        <div><dt>Mode Koneksi</dt><dd>VPN</dd></div>
+        <div><dt>IP Server</dt><dd>${esc(server)}</dd></div>
+        <div><dt>Protocol</dt><dd>${esc(proto)}</dd></div>
+        <div><dt>Secret</dt><dd class="nas-sec"><span data-nas-sec>••••••••</span><button type="button" class="nas-eye" data-nas-eye title="Tampilkan secret" aria-label="Tampilkan secret">${ic('eye', 15)}</button></dd></div>
+      </dl>
+      <footer class="nas-foot">
+        <button type="button" class="nas-btn" data-nas-detail>${ic('info', 15)}Detail NAS</button>
+        <button type="button" class="nas-btn nas-btn--acc" data-nas-script>${ic('copy', 15)}Script Otomatis</button>
+        <button type="button" class="nas-btn" data-nas-edit title="Edit / buat ulang akun">${ic('edit', 15)}Edit</button>
+        <button type="button" class="nas-btn nas-btn--bad" data-nas-del title="Hapus akun VPN">${ic('trash', 15)}Hapus</button>
+      </footer>
+    </article>`;
+  }).join('');
+}
+
+function nasById(id) { return (nasState.list || []).find((x) => x.id === id) || null; }
+
+async function nasLoadScript(item, version) {
+  const rid = encodeURIComponent(item.routerId);
+  let url;
+  if (item.kind === 'openvpn') url = `/api/vpn/openvpn/${rid}/script?version=${encodeURIComponent(version)}`;
+  else if (item.kind === 'wireguard') url = `/api/routers/${rid}/vpn-script?kind=wireguard&version=${encodeURIComponent(version)}`;
+  else url = `/api/vpn/softether/${rid}/script?kind=sstp&version=${encodeURIComponent(version)}`;
+  const r = await fetch(url, { credentials: 'same-origin' });
+  const ct = String(r.headers.get('content-type') || '');
+  if (!r.ok) {
+    let msg = 'Gagal memuat skrip (HTTP ' + r.status + ').';
+    try { const j = await r.json(); if (j && j.error) msg = j.error; } catch (e) { /* abaikan */ }
+    throw new Error(msg);
+  }
+  if (ct.includes('application/json')) {
+    const j = await r.json();
+    if (!j.ok || !j.data) throw new Error((j && j.error) || 'Skrip tidak tersedia.');
+    return { script: String(j.data.script || ''), filename: String(j.data.filename || '') };
+  }
+  return { script: await r.text(), filename: '' };
+}
+
+async function nasRegen(item) {
+  const rid = encodeURIComponent(item.routerId);
+  let url, body = {};
+  if (item.kind === 'openvpn') url = `/api/vpn/openvpn/${rid}`;
+  else if (item.kind === 'wireguard') url = `/api/vpn/routers/${rid}`;
+  else { url = `/api/vpn/softether/${rid}`; body = { kind: 'sstp' }; }
+  const r = await fetch(url, { method: 'POST', credentials: 'same-origin', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
+  const d = await r.json();
+  if (!d || !d.ok) throw new Error((d && d.error) || 'Gagal membuat ulang akun VPN.');
+  return d.data || {};
+}
+
+async function nasDelete(item) {
+  const rid = encodeURIComponent(item.routerId);
+  const url = item.kind === 'openvpn' ? `/api/vpn/openvpn/${rid}` : item.kind === 'wireguard' ? `/api/vpn/routers/${rid}` : `/api/vpn/softether/${rid}`;
+  const d = await fetch(url, { method: 'DELETE', credentials: 'same-origin' }).then((x) => x.json());
+  if (!d || !d.ok) throw new Error((d && d.error) || 'Gagal menghapus akun VPN.');
+  return d;
+}
+
+function nasDownload(text, filename) {
+  const blob = new Blob([text], { type: 'text/plain;charset=utf-8' });
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(blob);
+  a.download = filename || 'pulse-vpn.rsc';
+  document.body.appendChild(a); a.click();
+  setTimeout(() => { URL.revokeObjectURL(a.href); a.remove(); }, 1200);
+}
+
+function nasKv(rows) {
+  return `<dl class="nas-kv">${(rows || []).filter((r) => r && r[1] !== undefined && r[1] !== null && String(r[1]) !== '').map(([k, v]) => `<div><dt>${esc(k)}</dt><dd>${esc(v)}</dd></div>`).join('')}</dl>`;
+}
+
+function nasDetailModal(item, openScript) {
+  const ic = (n, s) => (window.PulseUI ? window.PulseUI.icon(n, s) : '');
+  const online = !!(item.online || item.active);
+  const ov = document.createElement('div');
+  ov.className = 'mod-overlay nas-ov';
+  ov.style.zIndex = '4200';
+  const server = (item.serverIp || '—') + (item.port ? ':' + item.port : '');
+  const endpoint = item.endpoint ? item.endpoint + (item.port && !String(item.endpoint).includes(':') ? ':' + item.port : '') : '';
+  const rowsConn = [
+    ['Mode Koneksi', 'VPN'], ['Tipe Layanan', item.type || ''],
+    ['Protokol', String(item.protocol || '').toUpperCase() + (item.port ? ' · Port ' + item.port : '')],
+    ['IP Server', server], ['Endpoint', endpoint], ['Jaringan Tunnel', item.network || ''],
+    ['IP Tunnel Server', item.tunnelIp || ''], ['Alamat Tunnel Router', item.address || ''],
+    ['Status', online ? 'Online / aktif' : 'Offline'],
+  ];
+  const rowsPpp = [
+    ['Profil Isolir', item.isolirProfile || 'Otomatis'],
+    ['Profil Terpakai', (item.isolirInfo && item.isolirInfo.profile) || ''],
+    ['Versi RouterOS', (item.isolirInfo && item.isolirInfo.version) || item.version || ''],
+    ['Skrip Dibuat', (item.isolirInfo && item.isolirInfo.generatedAt) || ''],
+  ];
+  const rowsNas = [
+    ['Nama Router', item.name || ''], ['Host Router', item.host || ''], ['Wilayah', item.region || ''],
+    ['Jenis VPN', item.type || ''], ['Username', item.username || ''], ['Secret', '••••••••'],
+    ['Alamat IP Tunnel', item.address || ''], ['Status Router', item.routerEnabled === false ? 'Nonaktif' : 'Aktif'],
+  ];
+  const sec = (id, title, inner, open) => `<details class="nas-acc" ${open ? 'open' : ''} data-acc="${id}"><summary>${esc(title)}</summary><div class="nas-acc-body">${inner}</div></details>`;
+  const connHtml = nasKv(rowsConn) + `<div class="nas-secret-row"><span>Secret / Password</span><b data-sec-text>••••••••</b><button type="button" class="nas-eye" data-sec-eye title="Tampilkan secret" aria-label="Tampilkan secret">${ic('eye', 15)}</button></div>`;
+  const pppHtml = nasKv(rowsPpp) + `<p class="nas-hint">Profil PPP &amp; isolir dibaca dari router saat skrip dibuat. Perubahan profil dilakukan langsung di router melalui menu MikroTik.</p>`;
+  const nasHtml = nasKv(rowsNas) + `<p class="nas-hint">Router <b>${esc(item.name || '')}</b> (${esc(item.host || '—')}). Akun VPN dikelola otomatis oleh Pulse.</p>`;
+  const scriptHtml = `<div class="nas-ver" role="group" aria-label="Versi RouterOS">
+      <button type="button" class="nas-ver-btn" data-nas-ver="6">RouterOS v6</button>
+      <button type="button" class="nas-ver-btn" data-nas-ver="7">RouterOS v7</button>
+    </div>
+    <div class="nas-warn" data-nas-warn>${ic('alert', 16)}<span>Silahkan pilih versi RouterOS terlebih dahulu.</span></div>
+    <div class="nas-script-bar">
+      <button type="button" class="nas-btn nas-btn--acc" data-nas-script-load disabled>${ic('refresh', 15)}Muat Skrip</button>
+      <button type="button" class="nas-btn" data-nas-script-dl disabled>${ic('copy', 15)}Unduh .rsc</button>
+      <button type="button" class="nas-btn" data-nas-script-copy disabled>${ic('copy', 15)}Salin</button>
+    </div>
+    <pre class="nas-script-pre" data-nas-pre>Pilih versi RouterOS (v6 / v7), lalu skrip dimuat otomatis.</pre>
+    <div class="nas-guide">
+      <b>${ic('info', 16)} Petunjuk Penggunaan</b>
+      <ul>
+        <li>Buka <b>WinBox → New Terminal</b> di router, tempel seluruh isi skrip, lalu tekan Enter.</li>
+        <li>RouterOS <b>v6</b> memakai parameter <code>action-data</code> untuk pengalihan halaman isolir; RouterOS <b>v7</b> memakai <code>redirect-to</code>. Pilih versi sesuai router.</li>
+        <li>Skrip memuat tunnel VPN (OpenVPN / WireGuard / SoftEther), profil PPP isolir, NAT redirect HTTP, dan filter firewall. Aman dijalankan ulang.</li>
+        <li>Skrip tidak diterapkan otomatis oleh Pulse — selalu periksa kembali di router setelah ditempel.</li>
+      </ul>
+    </div>`;
+  ov.innerHTML = `<div class="mod-dialog nas-dialog" role="dialog" aria-modal="true">
+    <header><h3>Detail NAS — ${esc(item.name || '')}</h3><button type="button" class="mod-x" aria-label="Tutup">×</button></header>
+    <div class="mod-body">
+      <div class="nas-dhead"><div><b>${esc(item.name || '')}</b><small>${esc(item.type || 'VPN')} · ${esc(item.region || 'tanpa wilayah')} · ${esc(item.host || '')}</small></div><span class="nas-st ${online ? 'on' : 'off'}"><i></i>${online ? 'Online' : 'Offline'}</span></div>
+      ${sec('conn', 'Informasi Koneksi', connHtml, true)}
+      ${sec('ppp', 'Informasi Profile PPP', pppHtml, false)}
+      ${sec('nas', 'Informasi NAS', nasHtml, false)}
+      ${sec('script', 'Script Otomatis', scriptHtml, !!openScript)}
+    </div>
+    <footer class="nas-dfoot">
+      <button type="button" class="btn-collapse nas-fbtn" data-nas-regen>${ic('refresh', 15)}Buat Ulang Akun &amp; Skrip</button>
+      <button type="button" class="btn-collapse nas-fbtn nas-fbtn--bad" data-nas-del>${ic('trash', 15)}Hapus Akun VPN</button>
+      <button type="button" class="btn-login nas-fbtn" data-nas-close>Tutup</button>
+    </footer>
+  </div>`;
+  document.body.appendChild(ov);
+  const close = () => ov.remove();
+  ov.querySelector('.mod-x').onclick = close;
+  ov.querySelector('[data-nas-close]').onclick = close;
+  ov.addEventListener('mousedown', (e) => { if (e.target === ov) close(); });
+
+  const st = { version: '', script: '', filename: '' };
+  const secText = ov.querySelector('[data-sec-text]'), secEye = ov.querySelector('[data-sec-eye]');
+  let secShown = false;
+  secEye.onclick = () => { secShown = !secShown; secText.textContent = secShown ? (item.secret || '(kosong)') : '••••••••'; secEye.innerHTML = ic(secShown ? 'eyeOff' : 'eye', 15); };
+
+  const warn = ov.querySelector('[data-nas-warn]');
+  const btns = [...ov.querySelectorAll('[data-nas-ver]')];
+  const pre = ov.querySelector('[data-nas-pre]');
+  const loadBtn = ov.querySelector('[data-nas-script-load]');
+  const dlBtn = ov.querySelector('[data-nas-script-dl]');
+  const cpBtn = ov.querySelector('[data-nas-script-copy]');
+  function updateBtns() {
+    const hasV = !!st.version, hasS = !!st.script;
+    loadBtn.disabled = !hasV; dlBtn.disabled = !hasS; cpBtn.disabled = !hasS;
+    warn.hidden = hasV;
+    btns.forEach((b) => b.classList.toggle('on', b.dataset.nasVer === st.version));
+  }
+  async function fetchScript() {
+    if (!st.version) return;
+    pre.textContent = 'Memuat skrip RouterOS v' + st.version + '…';
+    try {
+      const out = await nasLoadScript(item, st.version);
+      st.script = out.script; st.filename = out.filename;
+      pre.textContent = st.script || '(skrip kosong)';
+    } catch (e) {
+      st.script = ''; st.filename = '';
+      pre.textContent = 'Gagal memuat skrip: ' + (e.message || e);
+    }
+    updateBtns();
+  }
+  btns.forEach((b) => { b.onclick = () => { st.version = b.dataset.nasVer; st.script = ''; st.filename = ''; updateBtns(); fetchScript(); }; });
+  loadBtn.onclick = () => { fetchScript(); };
+  dlBtn.onclick = () => { if (st.script) nasDownload(st.script, st.filename || ((item.kind || 'vpn') + '-' + (item.name || 'nas') + '-v' + st.version + '.rsc')); };
+  cpBtn.onclick = async () => {
+    if (!st.script) return;
+    try { await navigator.clipboard.writeText(st.script); cpBtn.textContent = 'Tersalin ✓'; setTimeout(() => { cpBtn.innerHTML = ic('copy', 15) + 'Salin'; }, 1600); }
+    catch (e) { alert('Gagal menyalin otomatis. Blok teks skrip lalu salin manual.'); }
+  };
+  updateBtns();
+
+  const regenBtn = ov.querySelector('[data-nas-regen]');
+  regenBtn.onclick = async () => {
+    if (!(await pulseConfirm(`Buat ulang akun ${item.type || 'VPN'} & skrip konfigurasi untuk router ${item.name || ''}?`, { title: 'Buat ulang akun VPN?', okLabel: 'Buat ulang' }))) return;
+    regenBtn.disabled = true;
+    try {
+      const data = await nasRegen(item);
+      close();
+      if (data.script) {
+        nasDownload(data.script, data.filename || 'pulse-vpn.rsc');
+        if (typeof vpnShowScript === 'function') vpnShowScript(`${(item.name || '')} · ${item.type || 'VPN'}`, data.script, data.filename || 'pulse-vpn.rsc');
+      }
+      await loadNasPanel(); loadVpnPanel();
+    } catch (e) { regenBtn.disabled = false; alert(e.message || 'Gagal membuat ulang akun VPN.'); }
+  };
+  const delBtn = ov.querySelector('.nas-dfoot [data-nas-del]');
+  delBtn.onclick = async () => {
+    if (!(await pulseConfirm(`Hapus akun ${item.type || 'VPN'} untuk router ${item.name || ''}? Tunnel VPN router ini akan terputus. Skrip konfigurasi di router tidak dihapus.`, { title: 'Hapus akun VPN?', danger: true, okLabel: 'Hapus' }))) return;
+    delBtn.disabled = true;
+    try { await nasDelete(item); close(); await loadNasPanel(); loadVpnPanel(); }
+    catch (e) { delBtn.disabled = false; alert(e.message || 'Gagal menghapus akun VPN.'); }
+  };
+}
+
+const nasListEl = $('#nasList');
+if (nasListEl) {
+  nasListEl.addEventListener('click', async (e) => {
+    const card = e.target.closest('[data-nas-id]'); if (!card) return;
+    const item = nasById(card.dataset.nasId); if (!item) return;
+    const eye = e.target.closest('[data-nas-eye]');
+    if (eye) {
+      const el = card.querySelector('[data-nas-sec]'); const shown = el.dataset.shown === '1';
+      el.textContent = shown ? '••••••••' : (item.secret || '(kosong)');
+      el.dataset.shown = shown ? '0' : '1';
+      eye.innerHTML = (window.PulseUI ? window.PulseUI.icon(shown ? 'eye' : 'eyeOff', 15) : '');
+      return;
+    }
+    if (e.target.closest('[data-nas-del]')) {
+      if (!(await pulseConfirm(`Hapus akun ${item.type || 'VPN'} untuk router ${item.name || ''}? Tunnel VPN router ini akan terputus. Skrip konfigurasi di router tidak dihapus.`, { title: 'Hapus akun VPN?', danger: true, okLabel: 'Hapus' }))) return;
+      try { await nasDelete(item); await loadNasPanel(); loadVpnPanel(); } catch (err) { alert(err.message || 'Gagal menghapus akun VPN.'); }
+      return;
+    }
+    if (e.target.closest('[data-nas-script]')) { nasDetailModal(item, true); return; }
+    if (e.target.closest('[data-nas-edit]')) { nasDetailModal(item, true); return; }
+    if (e.target.closest('[data-nas-detail]')) { nasDetailModal(item, false); return; }
+  });
+}
+
 function supportBadge(supported) {
   if (supported === true) return '<span style="color:var(--accent);font-size:12px;">WireGuard</span>';
   if (supported === false) return '<span class="muted" style="font-size:12px;">URL publik</span>';
@@ -1832,6 +2165,12 @@ function supportBadge(supported) {
 document.querySelector('.tab[data-tab="routers"]').addEventListener('click', () => {
   setTimeout(loadVpnPanel, 50);
 });
+const nasTabBtn = document.querySelector('.tab[data-tab="nas"]');
+if (nasTabBtn) nasTabBtn.addEventListener('click', () => {
+  setTimeout(() => { loadVpnPanel(); loadNasPanel(); }, 50);
+});
+const nasRefreshBtn = $('#nasRefreshBtn');
+if (nasRefreshBtn) nasRefreshBtn.addEventListener('click', () => { loadVpnPanel(); loadNasPanel(); });
 
 $('#vpnRefreshBtn').addEventListener('click', loadVpnPanel);
 $('#vpnSetupBtn').addEventListener('click', async () => {

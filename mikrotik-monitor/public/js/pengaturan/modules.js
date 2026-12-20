@@ -771,49 +771,19 @@
     if (!m) return `<span class="pk-pill raw">${esc(rl)}</span>`;
     return `<span class="pk-speed">${speedPill('up', 'up', m[1], m[2])}${speedPill('dn', 'down', m[3], m[4])}</span>`;
   }
-  let pkView = 'cat', pkCatMounted = false;
-  function setPkView(v) {
-    pkView = v;
-    $$('#pkView button').forEach((b) => b.classList.toggle('on', b.dataset.v === v));
-    $('#pkCatRoot').hidden = v !== 'cat'; $('#pkRouterView').hidden = v !== 'router';
-    showPaket();
-  }
-  // Katalog Paket (catalog.js) = tampilan utama; Profile Router = tabel PPP profile router aktif (fitur lama)
+  let pkCatMounted = false;
+  // Katalog Paket (catalog.js) = satu-satunya tampilan tab Paket Internet.
   function showPaket() {
-    if (pkView === 'cat') {
-      if (!window.PulseCatalog) { $('#pkCatRoot').innerHTML = '<p class="mod-msg err">catalog.js belum termuat. Muat ulang halaman (Ctrl+F5).</p>'; return; }
-      if (!pkCatMounted) { window.PulseCatalog.mount($('#pkCatRoot'), { modal, j, ic, msg, rp, esc }); pkCatMounted = true; }
-      window.PulseCatalog.show();
-    } else loadPaket();
+    const root = $('#pkCatRoot');
+    if (!root) return;
+    if (!window.PulseCatalog) { root.innerHTML = '<p class="mod-msg err">catalog.js belum termuat. Muat ulang halaman (Ctrl+F5).</p>'; return; }
+    if (!pkCatMounted) { window.PulseCatalog.mount(root, { modal, j, ic, msg, rp, esc }); pkCatMounted = true; }
+    window.PulseCatalog.show();
+  }
+  function paketPanel() {
+    addTab('paket', 'Paket Internet', false, '<div id="pkCatRoot"></div>', showPaket);
   }
   let pkQuery = '';
-  function paketPanel() {
-    addTab('paket', 'Paket Internet', false, `
-      <div class="ui-seg pkc-switch" id="pkView"><button type="button" class="on" data-v="cat">${ic('package', 16)}Katalog Paket</button><button type="button" data-v="router">${ic('router', 16)}Profile Router</button></div>
-      <div id="pkCatRoot"></div>
-      <div id="pkRouterView" hidden>
-      <div class="pk-top">${head('Paket Internet', 'PPP profile di router yang sedang terhubung. Harga mengikuti wilayah router')}
-        <button type="button" class="pk-add" id="pkAdd" data-admin-only>${ic('plus', 18)}Tambah Paket</button></div>
-      <p class="mod-msg" id="pkMsg"></p>
-      <div class="pk-stats" id="pkStats"></div>
-      <div class="pk-bar"><label class="ui-in">${ic('search', 17)}<input type="search" id="pkSearch" placeholder="Cari nama paket atau kecepatan" autocomplete="off"/></label></div>
-      <div class="table-wrap"><table class="table-stack pk-table"><thead><tr><th>Paket</th><th>Kecepatan</th><th>Local address</th><th>IP Pool</th><th>Parent Queue</th><th>Harga / bulan</th><th>Pelanggan</th><th data-admin-only>Aksi</th></tr></thead><tbody id="pkTable"></tbody></table></div>
-      <div class="mod-sec" style="margin-top:22px">Paket &amp; Harga per Wilayah</div>
-      <p class="mod-note">Tiap wilayah punya harga sendiri (multi-tenant). Harga wilayah dipakai untuk invoice, auto invoice, prorata, dan broadcast pelanggan wilayah itu; paket tanpa harga wilayah memakai harga umum. Daftar paket dibaca langsung dari router tiap wilayah, jadi tidak perlu pindah router.</p>
-      <div class="mod-toolbar"><button type="button" class="btn-collapse" id="pkRegLoad">${ic('refresh', 16)} Muat paket semua wilayah</button></div>
-      <div id="pkRegBox"></div></div>`, showPaket);
-    $('#pkView').addEventListener('click', (e) => { const b = e.target.closest('button[data-v]'); if (b) setPkView(b.dataset.v); });
-    $('#pkRegLoad').onclick = loadPkRegions;
-    $('#pkRegBox').addEventListener('click', savePkRegionPrice);
-    $('#pkRegBox').addEventListener('input', onPkrInput);
-    $('#pkRegBox').addEventListener('keydown', onPkrKey);
-    $('#pkAdd').onclick = () => openPaketModal(null);
-    $('#pkSearch').addEventListener('input', (e) => { pkQuery = e.target.value.trim().toLowerCase(); renderPaket(); });
-    $('#pkTable').addEventListener('click', (e) => {
-      const btn = e.target.closest('[data-pk-edit]'); if (!btn) return;
-      const p = profiles.find((x) => x.id === btn.dataset.pkEdit); if (p) openPaketModal(p);
-    });
-  }
 
   function openPaketModal(p) {
     const edit = !!p;
@@ -1013,7 +983,7 @@
     $('.pkr-src', row).innerHTML = priceTag(r.priceSource, r.price);
     btn.disabled = true;
     msg(m, true, `Harga ${row.dataset.pkrProfile}${card.dataset.pkrRegion ? ' wilayah ' + card.dataset.pkrRegion : ''} disimpan.`);
-    loadPaket(true);
+    if (pkCatMounted && window.PulseCatalog) window.PulseCatalog.show();
   }
 
   let pkErr = '';
@@ -1168,7 +1138,7 @@
 
 
   // ====================== PPPoE: kartu pelanggan ======================
-  const PC = { all: [], notes: {}, q: '', region: '', area: '', status: 'all', ipType: 'all', sel: new Set(), due: {}, expired: [], stopped: [], flag: '', page: 1, size: 10, view: 'cards', timer: null, loaded: false };
+  const PC = { all: [], notes: {}, q: '', region: '', area: '', status: 'all', ipType: 'all', sel: new Set(), due: {}, expired: [], stopped: [], flag: '', page: 1, size: 10, timer: null, loaded: false };
   const pcIcon = {
     detail: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M14 3h7v7M10 14 21 3M19 14v5a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V7a2 2 0 0 1 2-2h5"/></svg>',
     edit: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 20h9M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4Z"/></svg>',
@@ -1253,8 +1223,8 @@
       </dl>
       <div class="pc-btns">
         ${PC.expired.includes(c.username) || PC.stopped.includes(c.username) ? `<button class="pc-act on" data-pc="activate">${ic('checkCircle', 16)}<span>Aktifkan</span></button>` : ''}${PC.stopped.includes(c.username) ? '' : PC.expired.includes(c.username) ? `<button class="pc-act stop" data-pc="stop">${ic('alert', 16)}<span>Berhenti</span></button>` : ''}
+        ${c.online && c.activeId ? `<button class="pc-act stop" data-pc="disconnect">${ic('ban', 16)}<span>Putuskan</span></button>` : ''}
         <button data-pc="detail">${pcIcon.detail}<span>Detail</span></button>
-        <button data-pc="ping">${pcIcon.ping}<span>Ping</span></button>
         <button data-pc="edit">${pcIcon.edit}<span>Edit</span></button>
         <button data-pc="note">${pcIcon.note}<span>Note</span></button>
       </div></article>`;
@@ -1302,35 +1272,61 @@
     $('#pcArea').innerHTML = '<option value="">Semua daerah</option>' + ar.map((r) => `<option value="${esc(r)}" ${r === PC.area ? 'selected' : ''}>${esc(r)}</option>`).join('') + `<option value="__none" ${PC.area === '__none' ? 'selected' : ''}>Tanpa daerah</option>`;
     pcRender();
   }
-  function pcSetView(v) {
-    PC.view = v;
-    $$('#pcToggle button').forEach((b) => b.classList.toggle('on', b.dataset.v === v));
-    $('#pcWrap').hidden = v !== 'cards';
-    $$('#panel-pppoe > .page-head, #panel-pppoe > .table-wrap').forEach((x) => { x.hidden = v === 'cards'; });
-    if (v === 'cards') pcLoad(PC.loaded);
-  }
-  async function pcPing(c) {
-    const m = modal('Tes Ping — ' + c.username, `<p class="mod-note" style="margin-top:0">Ping dijalankan dari router <b>${esc(c.router || '-')}</b> ke alamat pelanggan. Untuk pelanggan offline, ping hanya bisa jika punya IP statik.</p><div id="pcPingOut"><p class="mod-note">Mengirim ping…</p></div>`, [{ text: 'Tutup', onClick: (x) => x.close() }], { icon: 'network' });
-    const out = $('#pcPingOut', m.ov);
-    if (!out) return;
+  // Putuskan sesi PPPoE pelanggan (dari kartu maupun modal Detail pelanggan)
+  async function pcDisconnect(c, btn, afterOk) {
+    if (!c || !c.online || !c.activeId) {
+      if (window.pulseToast) pulseToast('Sesi aktif pelanggan tidak ditemukan. Muat ulang daftar pelanggan.', 'error');
+      return false;
+    }
+    if (!(await pulseConfirm('Sesi PPPoE pelanggan ini akan diputus. Perangkat biasanya tersambung lagi otomatis.', { title: 'Putuskan koneksi — ' + c.username + '?', okLabel: 'Putuskan' }))) return false;
+    const old = btn ? btn.innerHTML : '';
+    if (btn) { btn.disabled = true; btn.innerHTML = ic('refresh', 16) + '<span>Memutus…</span>'; }
     try {
-      const d = await j('/api/ppp/customers/' + encodeURIComponent(c.username) + '/ping', 'POST', { routerId: c.routerId, count: 4 });
-      if (!d.ok) { out.innerHTML = `<p class="mod-msg err">${esc(d.error || 'Gagal menjalankan ping.')}</p>`; return; }
-      const r = d.data || {};
-      const row = (label, val) => `<tr><td data-label="${label}">${label}</td><td data-label="Hasil"><b>${val}</b></td></tr>`;
-      const rtt = [r.min, r.avg, r.max].some((x) => x != null) ? `${r.min ?? '-'} / ${r.avg ?? '-'} / ${r.max ?? '-'} ms` : '—';
-      out.innerHTML = `<div class="table-wrap"><table class="table-stack"><tbody>
-        ${row('Alamat', esc(r.address || '—'))}
-        ${row('Status', r.online ? '<span class="mod-pill on">Online</span>' : '<span class="mod-pill bad">Offline</span>')}
-        ${row('Router', esc((r.router && r.router.label) || c.router || '—'))}
-        ${row('Paket / profil', esc(r.profile || c.profile || '—'))}
-        ${row('Ping dikirim', String(r.sent ?? 4))}
-        ${row('Ping diterima', String(r.received ?? 0))}
-        ${row('Packet loss', r.loss == null ? '—' : `<span style="color:${Number(r.loss) === 0 ? 'var(--accent)' : 'var(--danger)'}">${r.loss}%</span>`)}
-        ${row('Min / rata-rata / maks', rtt)}
-      </tbody></table></div>`;
+      const d = await j('/api/ppp/active/' + encodeURIComponent(c.activeId) + '/disconnect', 'POST', { routerId: c.routerId || '' });
+      if (!d.ok) {
+        if (btn) { btn.disabled = false; btn.innerHTML = old; }
+        if (window.pulseToast) pulseToast(d.error || 'Gagal memutus sesi pelanggan.', 'error');
+        return false;
+      }
+      if (typeof afterOk === 'function') afterOk();
+      if (window.pulseToast) pulseToast('Sesi ' + c.username + ' diputus.', 'success');
+      await pcLoad(true);
+      return true;
     } catch (e) {
-      out.innerHTML = `<p class="mod-msg err">${esc(e.message || 'Gagal menjalankan ping.')}</p>`;
+      if (btn) { btn.disabled = false; btn.innerHTML = old; }
+      if (window.pulseToast) pulseToast('Tidak bisa menghubungi server.', 'error');
+      return false;
+    }
+  }
+  async function pcConnLog(c) {
+    const m = modal('Log koneksi — ' + c.username, `<p class="mod-note" style="margin-top:0">Riwayat online/offline pelanggan dari router <b>${esc(c.router || '-')}</b>. Log dicatat otomatis oleh Pulse.</p><div id="pcLogOut"><p class="mod-note">Memuat log koneksi…</p></div><p class="mod-msg" id="pcLogMsg"></p>`, [{ text: 'Tutup', onClick: (x) => x.close() }], { icon: 'clock' });
+    const out = $('#pcLogOut', m.ov);
+    const msgEl = $('#pcLogMsg', m.ov);
+    try {
+      const d = await j('/api/ppp/customers/' + encodeURIComponent(c.username) + '/connection-log?limit=40' + (c.routerId ? '&routerId=' + encodeURIComponent(c.routerId) : ''));
+      if (!d.ok) { msgEl.textContent = d.error || 'Gagal memuat log koneksi.'; msgEl.className = 'mod-msg err'; return; }
+      const list = d.data || [];
+      if (!list.length) { out.innerHTML = '<p class="mod-note">Belum ada catatan koneksi untuk pelanggan ini. Log akan terisi setelah Pulse mendeteksi perubahan online/offline.</p>'; return; }
+      const fmtT = (e) => {
+        try { return new Date(e.t || e.ts).toLocaleString('id-ID', { day: '2-digit', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit', second: '2-digit' }); }
+        catch (err) { return String(e.ts || ''); }
+      };
+      out.innerHTML = `<div class="dt-log">${list.map((e) => {
+        const on = e.type === 'online';
+        return `<div class="dt-log-row ${on ? 'on' : 'off'}">
+          <span class="dt-log-dot"><i></i></span>
+          <div class="dt-log-tx">
+            <b>${on ? 'Online' : 'Offline'}${e.ip ? ` · <span class="mono">${esc(e.ip)}</span>` : ''}</b>
+            <small>${esc(fmtT(e))}${e.router ? ' · ' + esc(e.router) : ''}</small>
+            ${e.reason ? `<small class="dt-log-rsn">Alasan: ${esc(e.reason)}</small>` : ''}
+            ${on && e.uptime ? `<small>Uptime saat tercatat: ${esc(e.uptime)}</small>` : ''}
+          </div>
+          <span class="dt-log-pill">${on ? 'Online' : 'Offline'}</span>
+        </div>`;
+      }).join('')}</div>`;
+    } catch (e) {
+      msgEl.textContent = 'Gagal memuat log koneksi.';
+      msgEl.className = 'mod-msg err';
     }
   }
   function pcDetail(c) {
@@ -1349,13 +1345,14 @@
     const stopped = PC.stopped.includes(c.username);
     const act = (key, icon, label, cls) => `<button type="button" class="pc-act${cls ? ' ' + cls : ''}" data-dt-act="${key}">${ic(icon, 16)}<span>${label}</span></button>`;
     const acts = `<section class="dt-sec"><h4>Aksi cepat</h4><div class="pc-btns dt-acts">
-      ${act('ping', 'network', 'Ping')}
+      ${on && c.activeId ? act('disconnect', 'ban', 'Putuskan', 'stop') : ''}
       ${act('due', 'calendar', 'Jatuh tempo')}
       ${(expired || stopped) ? act('activate', 'checkCircle', 'Aktifkan', 'on') : act('isolir', 'alert', 'Isolir', 'stop')}
       ${act('edit', 'edit', 'Edit')}
       ${act('note', 'note', 'Catatan')}
       ${c.phone ? act('wa', 'wa', 'WhatsApp') : ''}
     </div></section>`;
+    const connIp = c.ip || '';
     const html = `
       <div class="dt-hero">
         <span class="dt-av">${esc(init)}</span>
@@ -1363,6 +1360,25 @@
         <span class="dt-st ${on ? 'on' : 'off'}"><i></i>${on ? 'Online' : 'Offline'}</span>
       </div>
       <div class="dt-chips">${chip('package', c.profile)}${chip('pin', c.region)}${chip('pin', c.area)}${chip('router', c.router)}</div>
+      <div class="dt-conn">
+        <div class="dt-conn-row">
+          <span class="dt-conn-st ${on ? 'on' : 'off'}"><i></i>Koneksi PPPoE ${on ? 'Online' : 'Offline'}</span>
+          ${connIp ? `<span class="dt-conn-ip">· IP sesi <b class="mono">${esc(connIp)}</b></span>` : ''}
+          <span class="dt-conn-btns">
+            ${connIp ? `<button type="button" class="dt-mini" data-copy="${esc(connIp)}" title="Salin IP sesi">${ic('copy', 14)}<span>Salin</span></button>` : ''}
+            <button type="button" class="dt-mini" id="dtConnLogBtn">${ic('history', 14)}<span>Log koneksi</span></button>
+            <button type="button" class="dt-mini dt-ping-toggle" id="dtPingBtn">${ic('activity', 14)}<span>Ping ONU</span></button>
+          </span>
+        </div>
+        <p class="dt-ping-msg" id="dtPingMsg"></p>
+        <div class="dt-ping" id="dtPingPanel" hidden>
+          <div class="dt-ping-h"><span class="dt-ping-dot"></span><b id="dtPingTitle">Ping dari MikroTik ${esc(connIp || '-')} · Mengirim…</b></div>
+          <div class="dt-ping-sum" id="dtPingSum">Mengirim ping pertama…</div>
+          <div class="dt-ping-bars" id="dtPingBars" aria-hidden="true"></div>
+          <div class="dt-ping-list" id="dtPingList" aria-live="polite"></div>
+          <div class="dt-ping-f"><button type="button" class="dt-mini dt-ping-stop" id="dtPingStop">${ic('stop', 13)}<span>Stop</span></button></div>
+        </div>
+      </div>
       ${acts}
       ${sec('Koneksi', [
         item('globe', 'IP', c.ip, { mono: true }), item('lock', 'IP statik', c.staticIp, { mono: true }),
@@ -1370,12 +1386,107 @@
       ])}
       ${sec('Riwayat', [item('calendar', 'Terakhir putus', c.lastLoggedOut, { copy: false }), item('alert', 'Alasan putus', c.reason, { copy: false })])}
       ${sec('Kontak & Catatan', [item('phone', 'Telepon', c.phone), item('info', 'Comment router', c.comment, { copy: false }), item('tag', 'Catatan', PC.notes[c.username], { copy: false })])}`;
-    const m = modal('Detail pelanggan', html, [{ text: 'Tutup', onClick: (x) => x.close() }, { text: 'Tes Ping', icon: 'network', onClick: (x) => { x.close(); pcPing(c); } }], { icon: 'user' });
+    const m = modal('Detail pelanggan', html, [{ text: 'Tutup', onClick: (x) => x.close() }], { icon: 'user' });
+    // ---- Ping ONU live (satu balasan per permintaan, berurutan) ----
+    let pingRun = null;
+    const sleep = (ms) => new Promise((ok) => setTimeout(ok, ms));
+    const fmtMs = (v) => (v == null || !isFinite(v)) ? '—' : String(Math.round(Number(v) * 10) / 10).replace('.', ',') + ' ms';
+    const hhmmss = (d) => [d.getHours(), d.getMinutes(), d.getSeconds()].map((n) => String(n).padStart(2, '0')).join('.');
+    function stopPing() {
+      if (!pingRun) return;
+      pingRun.stop = true;
+      const btn = $('#dtPingBtn', m.ov); if (btn) { btn.classList.remove('on'); btn.innerHTML = ic('activity', 14) + '<span>Ping ONU</span>'; }
+    }
+    function startPing() {
+      if (pingRun) {
+        if (!pingRun.stop) { stopPing(); return; }
+        pingRun = null;
+      }
+      const panel = $('#dtPingPanel', m.ov), btn = $('#dtPingBtn', m.ov), stopBtn = $('#dtPingStop', m.ov);
+      const title = $('#dtPingTitle', m.ov), sumEl = $('#dtPingSum', m.ov), barsEl = $('#dtPingBars', m.ov), listEl = $('#dtPingList', m.ov), msgEl = $('#dtPingMsg', m.ov);
+      if (!panel || !btn) return;
+      const run = { stop: false };
+      pingRun = run;
+      panel.hidden = false;
+      btn.classList.add('on'); btn.innerHTML = ic('stop', 14) + '<span>Stop</span>';
+      msgEl.textContent = '';
+      const ipLabel = connIp || '—';
+      title.textContent = `Ping dari MikroTik ${ipLabel} · Mengirim…`;
+      let seq = 0, sent = 0, got = 0, latSum = 0, latN = 0, started = false;
+      const bars = [];
+      const paint = () => {
+        const loss = sent ? Math.round(((sent - got) / sent) * 100) : 0;
+        const avg = latN ? latSum / latN : null;
+        sumEl.textContent = sent ? `${got}/${sent} balasan · Hilang ${loss}% · Rata-rata ${avg == null ? '—' : fmtMs(avg).replace(' ms', ' ms')}` : 'Mengirim ping pertama…';
+      };
+      const addBar = (ms, ok) => {
+        bars.push({ ms, ok });
+        if (bars.length > 26) bars.shift();
+        const max = Math.max(10, ...bars.map((b) => b.ms || 0));
+        barsEl.innerHTML = bars.map((b) => {
+          const h = !b.ok ? 6 : Math.max(8, Math.round((Math.max(0.2, b.ms || 0.2) / max) * 30));
+          return `<i class="${b.ok ? '' : 'bad'}" style="height:${h}px"></i>`;
+        }).join('');
+      };
+      const addRow = (n, when, text, ok) => {
+        const row = document.createElement('div');
+        row.className = 'dt-ping-row' + (ok ? '' : ' bad');
+        row.innerHTML = `<span class="n">#${n}</span><span class="t">${esc(hhmmss(when))}</span><span class="v">${esc(text)}</span>`;
+        listEl.insertBefore(row, listEl.firstChild);
+        while (listEl.children.length > 48) listEl.removeChild(listEl.lastChild);
+      };
+      paint();
+      (async () => {
+        while (!run.stop) {
+          const cycleStart = Date.now();
+          seq++;
+          const when = new Date();
+          sent++;
+          let ok = false, ms = null, text = 'timeout';
+          try {
+            const d = await j('/api/ppp/customers/' + encodeURIComponent(c.username) + '/ping', 'POST', { routerId: c.routerId || '', count: 1 });
+            if (d && d.ok && d.data) {
+              const r = d.data;
+              const recv = r.received == null ? 1 : Number(r.received);
+              ok = recv > 0;
+              if (ok) {
+                ms = (r.avg != null) ? Number(r.avg) : (r.min != null ? Number(r.min) : (r.max != null ? Number(r.max) : null));
+                text = ms == null ? 'reply' : fmtMs(ms);
+              } else text = 'timeout';
+            } else if (d && d.error) {
+              text = 'gagal';
+              msgEl.textContent = d.error;
+            }
+          } catch (e) { text = 'gagal'; }
+          if (run.stop && !ok) { sent--; break; }
+          if (ok) { got++; if (ms != null) { latSum += ms; latN++; } }
+          if (sent > 0) {
+            started = true;
+            title.textContent = `Ping dari MikroTik ${ipLabel} · Berjalan`;
+            addRow(seq, when, ok ? text : 'timeout', ok);
+            addBar(ms || 0, ok);
+            paint();
+          }
+          if (run.stop) break;
+          if (!m.ov.isConnected) { run.stop = true; break; }
+          // Jaga irama ~1 ping/detik: sisa waktu dihitung dari awal siklus.
+          await sleep(Math.max(120, 1000 - (Date.now() - cycleStart)));
+        }
+        if (pingRun === run) {
+          if (started) title.textContent = `Ping dari MikroTik ${ipLabel} · ${run.stop ? 'Dihentikan' : 'Selesai'}`;
+          pingRun = null;
+          const b2 = $('#dtPingBtn', m.ov);
+          if (b2) { b2.classList.remove('on'); b2.innerHTML = ic('activity', 14) + '<span>Ping ONU</span>'; }
+        }
+      })();
+      void stopBtn;
+      void started;
+    }
     m.ov.addEventListener('click', async (e) => {
       const b = e.target.closest('[data-dt-act]');
       if (!b) return;
       const a = b.dataset.dtAct;
-      if (a === 'ping') { m.close(); pcPing(c); return; }
+      if (a === 'disconnect') { pcDisconnect(c, b, () => m.close()); return; }
       if (a === 'edit') { m.close(); pcEdit(c); return; }
       if (a === 'note') { m.close(); pcNote(c); return; }
       if (a === 'wa') { const n = waNum(c.phone); if (n) window.open('https://wa.me/' + n, '_blank'); return; }
@@ -1412,6 +1523,19 @@
         if (window.pulseToast) pulseToast('Tidak bisa menghubungi server.', 'error');
       }
     });
+    // Tombol di baris status koneksi (di luar [data-dt-act])
+    const logBtn = $('#dtConnLogBtn', m.ov);
+    if (logBtn) logBtn.addEventListener('click', () => pcConnLog(c));
+    const pingBtn = $('#dtPingBtn', m.ov);
+    if (pingBtn) pingBtn.addEventListener('click', startPing);
+    const pingStop = $('#dtPingStop', m.ov);
+    if (pingStop) pingStop.addEventListener('click', stopPing);
+    // Hentikan ping saat modal ditutup
+    const origClose = m.close;
+    const wrappedClose = () => { stopPing(); origClose(); };
+    m.close = wrappedClose;
+    const xBtn = $('.mod-x', m.ov); if (xBtn) xBtn.addEventListener('click', stopPing, true);
+    m.ov.addEventListener('mousedown', (e) => { if (e.target === m.ov) stopPing(); }, true);
     $$('.dt-it', m.ov).forEach((el, i) => el.style.setProperty('--i', i));
     m.ov.addEventListener('click', async (e) => {
       const b = e.target.closest('[data-copy]'); if (!b) return;
@@ -1420,9 +1544,16 @@
         const t = document.createElement('textarea'); t.value = v; t.style.position = 'fixed'; t.style.opacity = '0';
         document.body.appendChild(t); t.select(); try { document.execCommand('copy'); } catch (e2) { /* abaikan */ } t.remove();
       }
-      const cp = $('.dt-cp', b); const old = cp.innerHTML;
-      b.classList.add('copied'); cp.innerHTML = ic('check', 16) + '<em>Tersalin</em>';
-      setTimeout(() => { b.classList.remove('copied'); cp.innerHTML = old; }, 1300);
+      const cp = $('.dt-cp', b);
+      if (cp) {
+        const old = cp.innerHTML;
+        b.classList.add('copied'); cp.innerHTML = ic('check', 16) + '<em>Tersalin</em>';
+        setTimeout(() => { b.classList.remove('copied'); cp.innerHTML = old; }, 1300);
+      } else {
+        const old = b.innerHTML;
+        b.classList.add('copied'); b.innerHTML = ic('check', 14) + '<span>Tersalin</span>';
+        setTimeout(() => { b.classList.remove('copied'); b.innerHTML = old; }, 1300);
+      }
     });
   }
   async function pcEdit(c) {
@@ -1481,15 +1612,13 @@
   function pppoeCards() {
     const panel = $('#panel-pppoe'); if (!panel) return;
     const wrap = document.createElement('div');
-    wrap.innerHTML = `<div class="pc-bar"><div class="mod-actions" id="pcToggle"><button class="btn-collapse on" data-v="cards">Pelanggan</button><button class="btn-collapse" data-v="active">Sesi Aktif</button></div></div>
-      <div id="pcWrap"><div class="pc-head"><h2>Pelanggan</h2><div class="pc-stats" id="pcStats"></div>
+    wrap.innerHTML = `<div id="pcWrap"><div class="pc-head"><h2>Pelanggan</h2><div class="pc-stats" id="pcStats"></div>
         <div class="pc-filters"><input type="search" id="pcSearch" class="search" placeholder="Cari nama, username, telepon, paket, IP…"/><select id="pcRegion" class="co-select"></select><select id="pcArea" class="co-select"></select>
         <select id="pcStatus" class="co-select"><option value="all">Semua status</option><option value="online">Online</option><option value="offline">Offline</option></select>
         <select id="pcIpType" class="co-select"><option value="all">Semua tipe IP</option><option value="static">IP statik</option><option value="dynamic">IP dinamis (pool)</option></select>
         <button class="btn-collapse" id="pcReload">Muat ulang</button><button class="btn-collapse" id="pcFExp" data-flag="expired">EXPIRED</button><button class="btn-collapse" id="pcFStop" data-flag="stopped">BERHENTI</button></div><p class="mod-msg" id="pcMsg"></p></div>
         <div class="pc-selbar" id="pcSelBar"></div><div class="pc-grid" id="pcList"></div><div class="pg-bar" id="pcPager"></div></div>`;
     panel.insertBefore(wrap, panel.firstChild);
-    $('#pcToggle').addEventListener('click', (e) => { const b = e.target.closest('button[data-v]'); if (b) pcSetView(b.dataset.v); });
     let st; $('#pcSearch').addEventListener('input', (e) => { clearTimeout(st); st = setTimeout(() => { PC.q = e.target.value; PC.page = 1; pcRender(); }, 150); });
     $('#pcRegion').addEventListener('change', (e) => { PC.region = e.target.value; PC.page = 1; pcFillAreaFilter(); });
     $('#pcArea').addEventListener('change', (e) => { PC.area = e.target.value; PC.page = 1; pcRender(); });
@@ -1524,14 +1653,14 @@
       if (a === 'activate' || a === 'stop') return pcBulk(a, c.username);
       if (a === 'wa') window.open('https://wa.me/' + waNum(c.phone), '_blank', 'noopener');
       else if (a === 'copy') { (navigator.clipboard ? navigator.clipboard.writeText(c.phone) : Promise.reject()).then(() => { b.lastChild.textContent = ' Tersalin'; setTimeout(() => { b.lastChild.textContent = ' Copy'; }, 1200); }).catch(() => pulsePrompt('Salin nomor pelanggan secara manual:', c.phone, { title: 'Nomor telepon', required: false, okLabel: 'Selesai', select: true })); }
+      else if (a === 'disconnect') pcDisconnect(c, b);
       else if (a === 'detail') pcDetail(c);
-      else if (a === 'ping') pcPing(c);
       else if (a === 'edit') pcEdit(c);
       else if (a === 'note') pcNote(c);
     });
-    $('.tab[data-tab="pppoe"]').addEventListener('click', () => { if (PC.view === 'cards') pcLoad(PC.loaded); });
-    PC.timer = setInterval(() => { if (PC.view === 'cards' && panel.classList.contains('active') && !document.querySelector('.mod-overlay')) pcLoad(true); }, 20000);
-    pcSetView('cards');
+    $('.tab[data-tab="pppoe"]').addEventListener('click', () => pcLoad(PC.loaded));
+    PC.timer = setInterval(() => { if (panel.classList.contains('active') && !document.querySelector('.mod-overlay')) pcLoad(true); }, 20000);
+    pcLoad(false);
   }
 
   // ====================== Init ======================

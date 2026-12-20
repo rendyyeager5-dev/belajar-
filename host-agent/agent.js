@@ -21,6 +21,9 @@ const TABLE = 'pulse_fwd';
 const PULSE_DATA = '/opt/pulse-app/mikrotik-monitor/data';
 const OVPN_STORE = path.join(PULSE_DATA, 'openvpn-users.json');
 const OVPN_USERS_TXT = '/etc/openvpn/pulse/users.txt';
+const OVPN_CCD_DIR = '/etc/openvpn/pulse/ccd';
+const OVPN_NET = '10.91.0.0/24';
+const OVPN_SUBNET_MASK = '255.255.255.0';
 const SE_STORE = path.join(PULSE_DATA, 'softether-users.json');
 const SE_CFG = path.join(PULSE_DATA, 'softether.json');
 const VPNCMD = '/opt/softether-cli/vpncmd';
@@ -215,6 +218,49 @@ function svcActive(name) {
 }
 function ovpnInstalled() { return OVPN_BINS.some((b) => fs.existsSync(b)); }
 
+const OVPN_USER_RE = /^[A-Za-z0-9_.-]{1,48}$/;
+const ovpnIpNumber = (ip) => {
+  const m = /^10\.91\.0\.(\d{1,3})$/.exec(String(ip || ''));
+  if (!m) return 0;
+  const n = Number(m[1]);
+  return n >= 2 && n <= 254 ? n : 0;
+};
+const ovpnIpOf = (n) => `10.91.0.${n}`;
+function ovpnReadCcdIp(file) {
+  try {
+    const m = /^\s*ifconfig-push\s+(\d{1,3}(?:\.\d{1,3}){3})\s+/m.exec(fs.readFileSync(file, 'utf8'));
+    return (m && ovpnIpNumber(m[1])) ? m[1] : '';
+  } catch (e) { return ''; }
+}
+function ovpnWriteCcdUser(username, address) {
+  fs.mkdirSync(OVPN_CCD_DIR, { recursive: true, mode: 0o700 });
+  try { fs.chmodSync(OVPN_CCD_DIR, 0o700); } catch (e) { /* abaikan */ }
+  const file = path.join(OVPN_CCD_DIR, username);
+  const body = `ifconfig-push ${address} ${OVPN_SUBNET_MASK}\n`;
+  try {
+    if (fs.readFileSync(file, 'utf8') === body) return;
+  } catch (e) { /* belum ada */ }
+  fs.writeFileSync(file, body, { mode: 0o600 });
+  try { fs.chmodSync(file, 0o600); } catch (e) { /* abaikan */ }
+}
+// Sinkronkan folder CCD OpenVPN: satu berkas per akun berisi IP tunnel tetap
+// (ifconfig-push), dan bersihkan berkas akun yang sudah dihapus.
+function syncOvpnCcd(users) {
+  const wanted = new Set();
+  fs.mkdirSync(OVPN_CCD_DIR, { recursive: true, mode: 0o700 });
+  for (const id of Object.keys(users)) {
+    const u = users[id];
+    if (!u || !OVPN_USER_RE.test(String(u.username || '')) || !ovpnIpNumber(u.address)) continue;
+    wanted.add(u.username);
+    ovpnWriteCcdUser(u.username, u.address);
+  }
+  let files = [];
+  try { files = fs.readdirSync(OVPN_CCD_DIR); } catch (e) { files = []; }
+  for (const f of files) {
+    if (wanted.has(f) || !OVPN_USER_RE.test(f)) continue;
+    try { fs.unlinkSync(path.join(OVPN_CCD_DIR, f)); } catch (e) { /* abaikan */ }
+  }
+}
 function syncOvpnUsersTxt() {
   const store = readJson(OVPN_STORE, { users: {} });
   const users = (store && store.users && typeof store.users === 'object') ? store.users : {};
@@ -225,6 +271,46 @@ function syncOvpnUsersTxt() {
   fs.mkdirSync(path.dirname(OVPN_USERS_TXT), { recursive: true, mode: 0o700 });
   fs.writeFileSync(OVPN_USERS_TXT, body ? body + '\n' : '', { mode: 0o600 });
   try { fs.chmodSync(OVPN_USERS_TXT, 0o600); } catch (e) { /* abaikan */ }
+  syncOvpnCcd(users);
+}
+
+function ovpnAllocAddress(users, excludeRouterId, excludeUsername) {
+  const used = new Set();
+  for (const id of Object.keys(users)) {
+    if (id === excludeRouterId) continue;
+    const u = users[id];
+    if (u && ovpnIpNumber(u.address)) used.add(u.address);
+  }
+  // CCD yang belum tercatat di store (mis. sisa konfigurasi lama) tetap dihormati.
+  let files = [];
+  try { files = fs.readdirSync(OVPN_CCD_DIR); } catch (e) { files = []; }
+  const listed = new Set(files);
+  for (const f of files) {
+    if (!OVPN_USER_RE.test(f) || f === excludeUsername) continue;
+    const ownExcluded = excludeRouterId && users[excludeRouterId] && users[excludeRouterId].username === f;
+    if (ownExcluded) continue;
+    if (Object.keys(users).some((id) => id !== excludeRouterId && users[id] && users[id].username === f && ovpnIpNumber(users[id].address))) continue;
+    const ip = ovpnReadCcdIp(path.join(OVPN_CCD_DIR, f));
+    if (ip) used.add(ip);
+  }
+  // Jangan bentrok dengan IP yang sedang terhubung di status.log (jika ada).
+  try {
+    const st = fs.readFileSync('/etc/openvpn/pulse/status.log', 'utf8');
+    const re = /^(\d{1,3}(?:\.\d{1,3}){3}),(.+?),/gm;
+    let m;
+    while ((m = re.exec(st))) {
+      const name = String(m[2] || '').trim();
+      if (name && name !== excludeUsername && !used.has(m[1]) && ovpnIpNumber(m[1])) {
+        const ownedByExcluded = excludeRouterId && users[excludeRouterId] && users[excludeRouterId].username === name;
+        if (!ownedByExcluded) used.add(m[1]);
+      }
+    }
+  } catch (e) { /* status belum ada */ }
+  for (let n = 2; n <= 254; n++) {
+    const ip = ovpnIpOf(n);
+    if (!used.has(ip)) return ip;
+  }
+  throw new Error('Alamat IP OpenVPN penuh (10.91.0.2-10.91.0.254).');
 }
 
 function ovpnSet(body) {
@@ -245,10 +331,15 @@ function ovpnSet(body) {
   if (!/^[A-Za-z0-9_.-]{1,48}$/.test(username)) throw new Error('Username OpenVPN tidak valid.');
   if (!/^[A-Za-z0-9_.-]{1,64}$/.test(password)) throw new Error('Password OpenVPN tidak valid.');
   const prev = users[routerId] || {};
-  users[routerId] = { username, password, createdAt: prev.createdAt || new Date().toISOString() };
+  const clash = Object.keys(users).find((id) => id !== routerId && users[id] && users[id].username === username);
+  if (clash) throw new Error(`Username OpenVPN "${username}" sudah dipakai router lain.`);
+  // Pertahankan IP tunnel milik router ini bila username tidak berubah.
+  let address = (prev.username === username) ? (ovpnIpNumber(prev.address) ? prev.address : '') : '';
+  if (!address) address = ovpnAllocAddress(users, routerId, username);
+  users[routerId] = { username, password, address, createdAt: prev.createdAt || new Date().toISOString() };
   writeJson(OVPN_STORE, { updatedAt: new Date().toISOString(), users });
   syncOvpnUsersTxt();
-  return { username, count: Object.keys(users).length };
+  return { username, address, password, count: Object.keys(users).length };
 }
 
 function vpncmd(args) {
@@ -622,12 +713,39 @@ const server = http.createServer(async (req, res) => {
       return json(res, 200, { ok: true, data: list });
     }
     if (req.method === 'GET' && p === '/vpn/status') {
+      const ovMeta = { userCount: 0, nextIp: '' };
+      try {
+        const store = readJson(OVPN_STORE, { users: {} });
+        const users = (store && store.users && typeof store.users === 'object') ? store.users : {};
+        ovMeta.userCount = Object.keys(users).length;
+        try { ovMeta.nextIp = ovpnAllocAddress(users, '', ''); } catch (e) { ovMeta.nextIp = ''; }
+      } catch (e) { /* abaikan */ }
+      const wgMeta = { userCount: 0, nextIp: '' };
+      try {
+        const reg = wgReadRegistry();
+        const scopes = (reg && reg.scopes && typeof reg.scopes === 'object') ? reg.scopes : {};
+        const used = new Set();
+        let count = 0;
+        for (const list of Object.values(scopes)) {
+          if (!Array.isArray(list)) continue;
+          for (const peer of list) {
+            if (!peer) continue;
+            count++;
+            if (peer.address) used.add(String(peer.address));
+          }
+        }
+        wgMeta.userCount = count;
+        for (let n = 2; n <= 254; n++) {
+          const ip = `10.88.0.${n}`;
+          if (!used.has(ip)) { wgMeta.nextIp = ip; break; }
+        }
+      } catch (e) { /* abaikan */ }
       return json(res, 200, {
         ok: true,
         data: {
-          openvpn: { installed: ovpnInstalled(), active: svcActive('openvpn@pulse') },
+          openvpn: { installed: ovpnInstalled(), active: svcActive('openvpn@pulse'), ccd: fs.existsSync(OVPN_CCD_DIR), network: OVPN_NET, userCount: ovMeta.userCount, nextIp: ovMeta.nextIp },
           softether: softEtherStatus(),
-          wireguard: wgStatus(),
+          wireguard: Object.assign(wgStatus(), wgMeta),
         },
       });
     }
