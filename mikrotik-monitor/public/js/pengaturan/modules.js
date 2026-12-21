@@ -1138,7 +1138,7 @@
 
 
   // ====================== PPPoE: kartu pelanggan ======================
-  const PC = { all: [], notes: {}, q: '', region: '', area: '', status: 'all', ipType: 'all', sel: new Set(), due: {}, expired: [], stopped: [], flag: '', page: 1, size: 10, timer: null, loaded: false };
+  const PC = { all: [], notes: {}, q: '', region: '', area: '', status: 'all', ipType: 'all', sel: new Set(), due: {}, expired: [], stopped: [], flag: '', page: 1, size: 12, timer: null, loaded: false };
   const pcIcon = {
     detail: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M14 3h7v7M10 14 21 3M19 14v5a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V7a2 2 0 0 1 2-2h5"/></svg>',
     edit: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 20h9M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4Z"/></svg>',
@@ -1199,34 +1199,58 @@
       if (PC.ipType === 'static' && !c.staticIp) return false;
       if (PC.ipType === 'dynamic' && (c.staticIp || c.staticIp === undefined)) return false;
       if (!q) return true;
-      return [c.username, c.name, c.phone, c.profile, c.ip, c.staticIp, c.region, c.area, c.callerId].some((v) => String(v || '').toLowerCase().includes(q));
+      return [c.username, c.name, c.phone, c.profile, c.packageName, c.ip, c.staticIp, c.region, c.area, c.callerId].some((v) => String(v || '').toLowerCase().includes(q));
     });
   }
-  function pcRow(label, val) { return `<div class="pc-r"><dt>${label}</dt><dd>${val}</dd></div>`; }
+  const PC_AV = ['#2563eb', '#0d9488', '#7c3aed', '#d97706', '#e11d48', '#0891b2', '#16a34a', '#4f46e5'];
+  function pcInitial(c) {
+    const diff = c.name && String(c.name).trim().toLowerCase() !== String(c.username || '').trim().toLowerCase();
+    const src = String((diff ? c.name : (c.name || c.username)) || '?').trim();
+    const m = src.match(/[A-Za-z]/);
+    return (m ? m[0] : (src.charAt(0) || '?')).toUpperCase();
+  }
+  function pcAvColor(u) { let h = 0; const s = String(u || ''); for (let i = 0; i < s.length; i++) h = (h * 31 + s.charCodeAt(i)) >>> 0; return PC_AV[h % PC_AV.length]; }
   function pcCard(c) {
     const note = PC.notes[c.username];
-    return `<article class="pc-card${PC.sel.has(c.username) ? ' sel' : ''}" data-u="${esc(c.username)}">
-      <div class="pc-top"><label class="pc-chkw"><input type="checkbox" class="pc-chk" ${PC.sel.has(c.username) ? 'checked' : ''}/><b>${esc(c.username)}</b></label>${PC.stopped.includes(c.username) ? '<span class="mod-pill bad">Berhenti</span>' : PC.expired.includes(c.username) ? '<span class="mod-pill bad">Expired</span>' : ''}<span class="mod-pill ${c.online ? 'on' : ''}">${c.online ? 'Online' : 'Offline'}</span></div>
-      <dl>
-        ${pcRow('Nama', esc(c.name))}
-        ${pcRow('Paket', esc(c.profile) || '—')}
-        ${pcRow('Wilayah', esc(c.region))}
-        ${c.area ? pcRow('Daerah', esc(c.area)) : ''}
-        ${PC.due[c.username] ? pcRow('Jatuh tempo', esc(pcDate(PC.due[c.username]))) : ''}
-        ${pcRow('Telepon', c.phone ? `${esc(c.phone)}<span class="pc-inl"><button class="pc-sm" data-pc="wa">${pcIcon.wa} WA</button><button class="pc-sm" data-pc="copy">${pcIcon.copy} Copy</button></span>` : '—')}
-        ${pcRow('IP', c.online && c.ip ? esc(c.ip) : '—')}
-        ${c.staticIp === undefined ? '' : pcRow('IP statik', c.staticIp ? `${esc(c.staticIp)} <span class="mod-pill on">Statik</span>` : '<span class="mod-note">Otomatis (pool paket)</span>')}
-        ${pcRow('Aktivitas', c.online ? 'Uptime ' + (typeof liveRos === 'function' ? liveRos(c.uptime, 'pc:' + c.username) : esc(c.uptime || '—')) : (c.offlineSec != null ? 'Offline ' + fmtSec(c.offlineSec) : 'Offline'))}
-        ${c.online ? '' : pcRow('Terakhir putus', esc(c.lastLoggedOut || '—'))}
-        ${c.online || !c.reason ? '' : pcRow('Alasan putus', esc(c.reason))}
-        ${note ? pcRow('Catatan', esc(note)) : ''}
+    const expired = PC.expired.includes(c.username), stopped = PC.stopped.includes(c.username);
+    const nm = String(c.name || '').trim(), u = String(c.username || '');
+    const hasDiffName = !!nm && nm.toLowerCase() !== u.toLowerCase();
+    const title = hasDiffName ? nm : u;
+    const pkgName = c.packageName || c.profile || '';
+    const pkgText = c.packageName ? pkgName : (c.profile ? 'Paket ' + c.profile : '');
+    const sub = [hasDiffName ? u : '', pkgText].filter(Boolean).join(' · ') || 'Tanpa paket';
+    const ipTxt = (c.online && c.ip) ? c.ip : (c.staticIp || '');
+    const ipVal = ipTxt ? esc(ipTxt) + (c.staticIp ? '<span class="pc-tag">Statik</span>' : '') : '<span class="pc-dash">—</span>';
+    const loc = [c.region, c.area].filter(Boolean).join(' · ');
+    const actTitle = c.online
+      ? 'Uptime ' + (c.uptime || '-')
+      : [c.offlineSec != null ? 'Offline ' + fmtSec(c.offlineSec) : 'Offline', c.lastLoggedOut ? 'terakhir putus: ' + c.lastLoggedOut : '', c.reason ? 'alasan: ' + c.reason : ''].filter(Boolean).join(' · ');
+    const actHtml = c.online
+      ? 'Uptime ' + (typeof liveRos === 'function' ? liveRos(c.uptime, 'pc:' + c.username) : esc(c.uptime || '-'))
+      : esc(c.offlineSec != null ? 'Offline ' + fmtSec(c.offlineSec) : 'Offline');
+    const due = PC.due[c.username] ? pcDate(PC.due[c.username]) : '';
+    const phone = c.phone
+      ? `<span class="pc-ph">${esc(c.phone)}</span><span class="pc-inl"><button type="button" class="pc-sm" data-pc="wa" title="Chat WhatsApp" aria-label="Chat WhatsApp">${pcIcon.wa}<span>WA</span></button><button type="button" class="pc-sm" data-pc="copy" title="Salin nomor" aria-label="Salin nomor">${pcIcon.copy}<span>Copy</span></button></span>`
+      : '<span class="pc-dash">—</span>';
+    return `<article class="pc-card${PC.sel.has(c.username) ? ' sel' : ''}" data-u="${esc(u)}">
+      <div class="pc-top">
+        <label class="pc-chkw" title="Pilih ${esc(u)}"><input type="checkbox" class="pc-chk"${PC.sel.has(c.username) ? ' checked' : ''}/><span class="pc-av" style="--av:${pcAvColor(u)}" aria-hidden="true">${esc(pcInitial(c))}</span></label>
+        <div class="pc-id"><b title="${esc(title)}">${esc(title)}</b><span class="pc-sub" title="${esc(sub)}">${esc(sub)}</span></div>
+        <span class="pc-pills">${stopped ? '<span class="pc-pill bad">Berhenti</span>' : expired ? '<span class="pc-pill warn">Expired</span>' : ''}<span class="pc-pill ${c.online ? 'on' : 'off'}"><i></i>${c.online ? 'Online' : 'Offline'}</span></span>
+      </div>
+      <dl class="pc-info">
+        <div class="pc-r" title="Wilayah: ${esc(loc || '-')}"><dt>${ic('pin', 14)}</dt><dd>${loc ? esc(loc) : '<span class="pc-dash">—</span>'}</dd></div>
+        <div class="pc-r" title="Alamat IP"><dt>${ic('globe', 14)}</dt><dd>${ipVal}</dd></div>
+        <div class="pc-r" title="Aktivitas${actTitle ? ' — ' + esc(actTitle) : ''}"><dt>${ic('activity', 14)}</dt><dd>${actHtml}</dd></div>
+        <div class="pc-r" title="Jatuh tempo"><dt>${ic('calendar', 14)}</dt><dd>${due ? esc(due) : '<span class="pc-dash">—</span>'}</dd></div>
+        <div class="pc-r${c.phone ? '' : ' is-empty'}" title="Telepon"><dt>${ic('phone', 14)}</dt><dd>${phone}</dd></div>
       </dl>
       <div class="pc-btns">
-        ${PC.expired.includes(c.username) || PC.stopped.includes(c.username) ? `<button class="pc-act on" data-pc="activate">${ic('checkCircle', 16)}<span>Aktifkan</span></button>` : ''}${PC.stopped.includes(c.username) ? '' : PC.expired.includes(c.username) ? `<button class="pc-act stop" data-pc="stop">${ic('alert', 16)}<span>Berhenti</span></button>` : ''}
-        ${c.online && c.activeId ? `<button class="pc-act stop" data-pc="disconnect">${ic('ban', 16)}<span>Putuskan</span></button>` : ''}
-        <button data-pc="detail">${pcIcon.detail}<span>Detail</span></button>
-        <button data-pc="edit">${pcIcon.edit}<span>Edit</span></button>
-        <button data-pc="note">${pcIcon.note}<span>Note</span></button>
+        ${expired || stopped ? `<button type="button" class="pc-act on" data-pc="activate" title="Aktifkan pelanggan">${ic('checkCircle', 15)}<span>Aktifkan</span></button>` : ''}${stopped ? '' : expired ? `<button type="button" class="pc-act stop" data-pc="stop" title="Isolir pelanggan">${ic('alert', 15)}<span>Berhenti</span></button>` : ''}
+        ${c.online && c.activeId ? `<button type="button" class="pc-dis" data-pc="disconnect" title="Putuskan sesi PPPoE">${ic('ban', 15)}<span>Putuskan</span></button>` : ''}
+        <button type="button" class="pc-detail" data-pc="detail" title="Detail pelanggan">${ic('eye', 15)}<span>Detail</span></button>
+        <button type="button" class="pc-ico" data-pc="edit" title="Edit pelanggan" aria-label="Edit pelanggan">${pcIcon.edit}</button>
+        <button type="button" class="pc-ico${note ? ' has' : ''}" data-pc="note" title="${note ? 'Catatan: ' + esc(note) : 'Tambah catatan pelanggan'}" aria-label="Catatan pelanggan">${pcIcon.note}</button>
       </div></article>`;
   }
   function pcRender() {
@@ -1234,8 +1258,9 @@
     const live = PC.all.filter((c) => !PC.expired.includes(c.username));
     const on = live.filter((c) => c.online).length;
     const off = live.filter((c) => !c.online).length;
-    const fe = $('#pcFExp'); if (fe) fe.textContent = `EXPIRED (${PC.expired.length})`;
-    $('#pcStats').innerHTML = `<span>Total: <b>${PC.all.length}</b></span><span class="pc-on">Online: <b>${on}</b></span><span class="pc-off">Offline: <b>${off}</b></span><span class="pc-off">Expired: <b>${PC.expired.length}</b></span><span class="pc-off">Berhenti: <b>${PC.stopped.length}</b></span><span>IP statik: <b>${PC.all.filter((c) => c.staticIp).length}</b></span><span>Tampil: <b>${list.length}</b></span>`;
+    const fe = $('#pcFExp'); if (fe) fe.innerHTML = `${ic('alert', 13)}EXPIRED (${PC.expired.length})`;
+    const fs = $('#pcFStop'); if (fs) fs.innerHTML = `${ic('ban', 13)}BERHENTI (${PC.stopped.length})`;
+    $('#pcStats').innerHTML = `<span class="pc-all">Total: <b>${PC.all.length}</b></span><span class="pc-on">Online: <b>${on}</b></span><span class="pc-off">Offline: <b>${off}</b></span><span class="pc-exp">Expired: <b>${PC.expired.length}</b></span><span class="pc-stop">Berhenti: <b>${PC.stopped.length}</b></span><span class="pc-ip">IP statik: <b>${PC.all.filter((c) => c.staticIp).length}</b></span><span class="pc-show">Tampil: <b>${list.length}</b></span>`;
     const pages = Math.max(1, Math.ceil(list.length / PC.size));
     if (PC.page > pages) PC.page = pages;
     const a = (PC.page - 1) * PC.size;
@@ -1245,7 +1270,7 @@
       : [...new Set([1, 2, PC.page - 1, PC.page, PC.page + 1, pages - 1, pages].filter((n) => n >= 1 && n <= pages))].sort((x, y) => x - y);
     let btns = '', prev = 0;
     nums.forEach((n) => { if (n - prev > 1) btns += '<span class="pg-gap">…</span>'; btns += `<button class="pg-btn${n === PC.page ? ' on' : ''}" data-pg="${n}">${n}</button>`; prev = n; });
-    $('#pcPager').innerHTML = list.length ? `<div class="pg-info">Menampilkan ${a + 1} - ${Math.min(a + PC.size, list.length)} dari ${list.length} pelanggan <span class="pg-sep">|</span> Tampilkan: <select id="pcSize" class="co-select">${[10, 25, 50, 100].map((n) => `<option ${n === PC.size ? 'selected' : ''}>${n}</option>`).join('')}</select></div>
+    $('#pcPager').innerHTML = list.length ? `<div class="pg-info">Menampilkan ${a + 1} - ${Math.min(a + PC.size, list.length)} dari ${list.length} pelanggan <span class="pg-sep">|</span> Tampilkan: <select id="pcSize" class="co-select">${[12, 24, 48, 96].map((n) => `<option ${n === PC.size ? 'selected' : ''}>${n}</option>`).join('')}</select></div>
       <div class="pg-nav"><button class="pg-btn" data-pg="${PC.page - 1}" ${PC.page <= 1 ? 'disabled' : ''}>‹</button>${btns}<button class="pg-btn" data-pg="${PC.page + 1}" ${PC.page >= pages ? 'disabled' : ''}>›</button></div>` : '';
   }
   async function pcLoad(silent) {
@@ -1359,7 +1384,7 @@
         <div class="dt-id"><b>${esc(c.name || c.username)}</b><span>${esc(c.username)}</span></div>
         <span class="dt-st ${on ? 'on' : 'off'}"><i></i>${on ? 'Online' : 'Offline'}</span>
       </div>
-      <div class="dt-chips">${chip('package', c.profile)}${chip('pin', c.region)}${chip('pin', c.area)}${chip('router', c.router)}</div>
+      <div class="dt-chips">${chip('package', c.packageName || c.profile)}${chip('pin', c.region)}${chip('pin', c.area)}${chip('router', c.router)}</div>
       <div class="dt-conn">
         <div class="dt-conn-row">
           <span class="dt-conn-st ${on ? 'on' : 'off'}"><i></i>Koneksi PPPoE ${on ? 'Online' : 'Offline'}</span>
@@ -1613,16 +1638,30 @@
     const panel = $('#panel-pppoe'); if (!panel) return;
     const wrap = document.createElement('div');
     wrap.innerHTML = `<div id="pcWrap"><div class="pc-head"><h2>Pelanggan</h2><div class="pc-stats" id="pcStats"></div>
-        <div class="pc-filters"><input type="search" id="pcSearch" class="search" placeholder="Cari nama, username, telepon, paket, IP…"/><select id="pcRegion" class="co-select"></select><select id="pcArea" class="co-select"></select>
-        <select id="pcStatus" class="co-select"><option value="all">Semua status</option><option value="online">Online</option><option value="offline">Offline</option></select>
-        <select id="pcIpType" class="co-select"><option value="all">Semua tipe IP</option><option value="static">IP statik</option><option value="dynamic">IP dinamis (pool)</option></select>
-        <button class="btn-collapse" id="pcReload">Muat ulang</button><button class="btn-collapse" id="pcFExp" data-flag="expired">EXPIRED</button><button class="btn-collapse" id="pcFStop" data-flag="stopped">BERHENTI</button></div><p class="mod-msg" id="pcMsg"></p></div>
+        <div class="pc-filters"><input type="search" id="pcSearch" class="search" placeholder="Cari nama, username, telepon, paket, IP…" aria-label="Cari pelanggan"/><select id="pcRegion" class="co-select" aria-label="Wilayah"></select><select id="pcArea" class="co-select" aria-label="Daerah"></select>
+        <select id="pcIpType" class="co-select" aria-label="Tipe IP"><option value="all">Semua tipe IP</option><option value="static">IP statik</option><option value="dynamic">IP dinamis (pool)</option></select>
+        <button class="btn-collapse" id="pcReload" title="Muat ulang data pelanggan">${ic('refresh', 14)}Muat ulang</button></div>
+        <div class="pc-statusrow"><div class="pc-statuschips" id="pcStatusChips" role="tablist" aria-label="Status pelanggan"><button type="button" class="pc-chip on" data-pcstatus="all">Semua</button><button type="button" class="pc-chip" data-pcstatus="online">Online</button><button type="button" class="pc-chip" data-pcstatus="offline">Offline</button></div>
+        <button class="btn-collapse flag" id="pcFExp" data-flag="expired">${ic('alert', 13)}EXPIRED (0)</button><button class="btn-collapse flag" id="pcFStop" data-flag="stopped">${ic('ban', 13)}BERHENTI (0)</button><button type="button" class="ui-link" id="pcReset">Reset filter</button></div>
+        <p class="mod-msg" id="pcMsg"></p></div>
         <div class="pc-selbar" id="pcSelBar"></div><div class="pc-grid" id="pcList"></div><div class="pg-bar" id="pcPager"></div></div>`;
     panel.insertBefore(wrap, panel.firstChild);
     let st; $('#pcSearch').addEventListener('input', (e) => { clearTimeout(st); st = setTimeout(() => { PC.q = e.target.value; PC.page = 1; pcRender(); }, 150); });
     $('#pcRegion').addEventListener('change', (e) => { PC.region = e.target.value; PC.page = 1; pcFillAreaFilter(); });
     $('#pcArea').addEventListener('change', (e) => { PC.area = e.target.value; PC.page = 1; pcRender(); });
-    $('#pcStatus').addEventListener('change', (e) => { PC.status = e.target.value; PC.page = 1; pcRender(); });
+    $('#pcStatusChips').addEventListener('click', (e) => {
+      const b = e.target.closest('[data-pcstatus]'); if (!b) return;
+      PC.status = b.dataset.pcstatus; PC.page = 1;
+      $$('#pcStatusChips .pc-chip').forEach((x) => x.classList.toggle('on', x === b));
+      pcRender();
+    });
+    $('#pcReset').addEventListener('click', () => {
+      PC.q = ''; PC.region = ''; PC.area = ''; PC.status = 'all'; PC.ipType = 'all'; PC.flag = ''; PC.page = 1;
+      $('#pcSearch').value = ''; $('#pcRegion').value = ''; $('#pcIpType').value = 'all';
+      $$('#pcStatusChips .pc-chip').forEach((x) => x.classList.toggle('on', x.dataset.pcstatus === 'all'));
+      $('#pcFExp').classList.remove('on'); $('#pcFStop').classList.remove('on');
+      pcFillAreaFilter();
+    });
     $('#pcIpType').addEventListener('change', (e) => { PC.ipType = e.target.value; PC.page = 1; pcRender(); });
     $('#pcReload').addEventListener('click', () => pcLoad(false));
     ['#pcFExp', '#pcFStop'].forEach((id) => $(id).addEventListener('click', (e) => {

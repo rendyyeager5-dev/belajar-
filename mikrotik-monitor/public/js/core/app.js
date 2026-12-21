@@ -234,8 +234,13 @@ async function checkAppAuth() {
   }
 }
 
+function hideSplash() {
+  try { if (window.PulseSplash && typeof window.PulseSplash.hide === 'function') window.PulseSplash.hide(); } catch (e) { /* splash opsional */ }
+}
+
 function showAppAuth(needsSetup) {
   stopRoutersStatusPolling();
+  hideSplash();
   appAuthNeedsSetup = !!needsSetup;
   $('#appAuthOverlay').classList.remove('hidden');
   $('#loginOverlay').classList.add('hidden');
@@ -327,6 +332,7 @@ async function checkMikrotikSession() {
 }
 
 function showLogin(defaults, acsDefaults) {
+  hideSplash();
   $('#loginOverlay').classList.remove('hidden');
   $('#app').classList.add('app-hidden');
   if (defaults) {
@@ -360,6 +366,7 @@ async function fillLoginRegions() {
 
 function showApp() {
   stopRoutersStatusPolling();
+  hideSplash();
   $('#loginOverlay').classList.add('hidden');
   $('#appAuthOverlay').classList.add('hidden');
   $('#app').classList.remove('app-hidden');

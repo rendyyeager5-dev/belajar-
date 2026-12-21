@@ -332,7 +332,7 @@
       metaRight: [inv.paidAt ? 'Tanggal Bayar: ' + fmtDate(inv.paidAt) : '', inv.method ? 'Metode: ' + inv.method : ''].filter(Boolean),
       sections: [
         { title: 'Informasi Pelanggan', rows: [['ID Pelanggan', inv.customerId || ''], ['Username', inv.username || ''], ['Nama', inv.name || ''], ['Alamat', inv.address || place], ['Telepon', inv.phone || ''], ['Paket', inv.profile || '']] },
-        { title: 'Informasi Tagihan', rows: [['ID Invoice', inv.code || ''], ['Periode', perLabel(inv.period)], ['Terbit', fmtDate(created)], ['Jatuh Tempo', fmtDate(inv.dueDate)], ['Tanggal Bayar', inv.paidAt ? fmtDate(inv.paidAt) : ''], ['Diterima oleh', inv.paidBy || '']] },
+        { title: 'Informasi Tagihan', rows: [['ID Invoice', inv.code || ''], ['Periode', perLabel(inv.period)], ['Terbit', fmtDate(created)], ['Jatuh Tempo', fmtDate(inv.dueDate)], ['Tanggal Bayar', inv.paidAt ? fmtDate(inv.paidAt) : '']] },
       ],
       table: { head: ['DESKRIPSI', 'JUMLAH'], rows: [[inv.description || 'Tagihan internet', rp(inv.amount)]] },
       totals: totals,

@@ -128,17 +128,36 @@ module.exports = function setup(ctx) {
     if (/[\s"]/.test(o.local) || BAD_NAME.test(o.pool) || BAD_NAME.test(o.parentQueue) || BAD_NAME.test(o.queueType) || BAD_NAME.test(o.insertQueue) || BAD_NAME.test(o.ranges)) {
       return { error: 'Local address / IP pool / range / parent queue / queue type tidak valid.' };
     }
+    // Router yang berlaku untuk paket (ceklis di form). Kosong = semua router wilayah (data lama).
+    const regRouters = routersOf(o.region);
+    if (b.routerIds === undefined) {
+      o.routerIds = cur && Array.isArray(cur.routerIds) ? cur.routerIds.filter((id) => regRouters.some((r) => r.id === id)) : [];
+    } else {
+      const raw = Array.isArray(b.routerIds) ? b.routerIds : [];
+      const ids = [...new Set(raw.map((x) => text(x, 80)).filter(Boolean))];
+      if (!ids.length) return { error: 'Centang minimal satu router untuk paket ini.' };
+      if (ids.some((id) => !regRouters.some((r) => r.id === id))) return { error: 'Router yang dipilih tidak termasuk wilayah paket.' };
+      o.routerIds = ids;
+    }
     return { o };
   }
 
-  const pub = (p) => ({ ...p, rateLimit: buildRateLimit(p) });
+  const pub = (p) => ({ ...p, routerIds: Array.isArray(p.routerIds) ? p.routerIds : [], rateLimit: buildRateLimit(p) });
 
   // ---------- Sinkron PPP profile ke router wilayah ----------
   // Router yang dinonaktifkan tidak ikut disinkronkan/dibaca modul billing.
   const routersOf = (region) => loadRouters().filter((r) => norm(r.region) === norm(region) && r.enabled !== false);
+  // routerIds kosong = semua router aktif wilayah; bila berisi, hanya router terpilih.
+  const routersFor = (region, ids) => {
+    const all = routersOf(region);
+    const want = Array.isArray(ids) ? ids.filter(Boolean) : [];
+    if (!want.length) return all;
+    const set = new Set(want);
+    return all.filter((r) => set.has(r.id));
+  };
   async function syncProfile(pk, { forceRate }) {
     const rate = buildRateLimit(pk);
-    const rows = await mapWithConcurrency(routersOf(pk.region), 3, async (r) => {
+    const rows = await mapWithConcurrency(routersFor(pk.region, pk.routerIds), 3, async (r) => {
       let conn;
       try {
         conn = await connectWithCreds({ host: r.host, user: r.user, password: r.password || '', port: r.port, ssl: !!r.ssl });
@@ -182,7 +201,10 @@ module.exports = function setup(ctx) {
   // ---------- API ----------
   app.get('/api/catalog', (req, res) => {
     const list = load().filter((p) => canSee(req, p.region));
-    const regions = regionsAll().filter((r) => canSee(req, r.name)).map((r) => ({ name: r.name, routers: routersOf(r.name).length }));
+    const regions = regionsAll().filter((r) => canSee(req, r.name)).map((r) => {
+      const rs = routersOf(r.name);
+      return { name: r.name, routers: rs.length, routerList: rs.map((x) => ({ id: x.id, label: x.label, host: x.host || '' })) };
+    });
     res.json({ ok: true, regions, data: list.map(pub) });
   });
 
@@ -194,8 +216,9 @@ module.exports = function setup(ctx) {
       if (!canSee(req, region)) return fail(res, 'Wilayah ini di luar akses akun Anda.', 403);
       const reg = regionsAll().find((x) => norm(x.name) === norm(region));
       if (!reg) return fail(res, 'Wilayah tidak ditemukan.', 404);
-      const routers = routersOf(reg.name);
-      if (!routers.length) return res.json({ ok: true, region: reg.name, router: null, pools: [], queues: [], queueTypes: [], errors: ['Belum ada router aktif di wilayah ini.'] });
+      const selIds = req.query.routerIds !== undefined ? String(req.query.routerIds || '').split(',').map((x) => x.trim()).filter(Boolean) : null;
+      const routers = selIds && selIds.length ? routersFor(reg.name, selIds) : routersOf(reg.name);
+      if (!routers.length) return res.json({ ok: true, region: reg.name, router: null, pools: [], queues: [], queueTypes: [], errors: [selIds && selIds.length ? 'Router yang dicentang tidak aktif di wilayah ini.' : 'Belum ada router aktif di wilayah ini.'] });
       const errors = [];
       for (const r of routers) {
         let conn;
@@ -380,4 +403,10 @@ module.exports = function setup(ctx) {
     if (ch) save(l);
   };
   hooks.catalogCount = (region) => load().filter((p) => norm(p.region) === norm(region)).length;
+  // Nama paket Internet (katalog) untuk sebuah PPP profile di wilayah tertentu.
+  hooks.catalogPackageName = (region, profile) => {
+    if (!profile) return '';
+    const p = load().find((x) => norm(x.region) === norm(region) && x.profileName === profile);
+    return p ? p.name : '';
+  };
 };

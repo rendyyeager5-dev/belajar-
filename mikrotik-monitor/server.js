@@ -1870,6 +1870,18 @@ app.get('/api/ppp/customers', requireAuth, async (req, res) => {
       const am = JSON.parse(fs.readFileSync(path.join(DATA_DIR, 'customer-areas.json'), 'utf8'));
       customers = customers.map((c) => (am[c.username] ? { ...c, area: am[c.username] } : c));
     } catch (e) { /* belum ada data daerah */ }
+    try {
+      if (typeof hooks.catalogPackageName === 'function') {
+        const pkgCache = new Map();
+        customers = customers.map((c) => {
+          if (!c.profile) return c;
+          const k = String(c.region || '') + '|' + c.profile;
+          if (!pkgCache.has(k)) pkgCache.set(k, hooks.catalogPackageName(c.region, c.profile) || '');
+          const pn = pkgCache.get(k);
+          return pn ? { ...c, packageName: pn } : c;
+        });
+      }
+    } catch (e) { /* katalog paket belum tersedia */ }
     try { recordConnectionLog(customers); } catch (e) { /* abaikan */ }
     res.json({ ok: true, data: customers, routers });
   } catch (err) {

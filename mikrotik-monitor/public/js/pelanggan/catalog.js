@@ -116,6 +116,14 @@
     });
   }
   const priceTxt = (n) => (Number(n) > 0 ? M.rp(n) : 'Gratis');
+  function routerTxt(p) {
+    const reg = S.regions.find((r) => norm(r.name) === norm(p.region));
+    const list = (reg && reg.routerList) || [];
+    const ids = Array.isArray(p.routerIds) ? p.routerIds.filter(Boolean) : [];
+    if (ids.length) return ids.map((id) => { const r = list.find((x) => x.id === id); return (r && r.label) || 'Router tidak aktif'; }).join(', ');
+    if (!list.length) return 'Belum ada router';
+    return list.length === 1 ? list[0].label : `Semua router (${list.length})`;
+  }
 
   function card(p) {
     const off = p.active === false;
@@ -137,6 +145,7 @@
         </div>
       </div>
       <div class="pkc-prof">Profile Name: <b>${esc(p.profileName)}</b></div>
+      <div class="pkc-prof pkc-rt">${ic('router', 13)}Router: <b>${esc(routerTxt(p))}</b></div>
       ${p.description ? `<div class="pkc-prof" title="${esc(p.description)}">${esc(p.description)}</div>` : ''}
       <div class="pkc-users" data-pkc-users="${esc(p.id)}">${ic('users', 14)}<b>…</b></div>
       <div class="pkc-speed"><span>${ic('down', 13)}${esc(sp(p.down))}</span><span>${ic('up', 13)}${esc(sp(p.up))}</span></div>
@@ -210,7 +219,7 @@
       <div class="pkc-note blue"><span class="pkc-ni">${ic('pin', 18)}</span><div><b>Pemilihan Wilayah</b><p>Setiap paket internet wajib ditetapkan ke wilayah spesifik agar pengelolaan terstruktur. Pengaitan wilayah memungkinkan pemisahan data keuangan, tagihan, dan operasional berdasarkan area geografis.</p></div></div>
       <div class="pkc-note amber"><span class="pkc-ni">${ic('alert', 18)}</span><div><b>Keuntungan Operasional</b><p>Konfigurasi wilayah yang tepat memberikan manfaat signifikan:</p><ul>${li('Pelaporan keuangan terpisah antar wilayah')}${li('Evaluasi performa bisnis berdasarkan wilayah')}${li('Pembagian tanggung jawab pengelolaan yang jelas')}${li('Analisis pendapatan per area yang akurat')}</ul></div></div>
       <div class="pkc-note green"><span class="pkc-ni">${ic('info', 18)}</span><div><b>Best Practice</b><p>Pastikan wilayah yang dipilih sudah aktif dan memiliki konfigurasi yang lengkap (minimal satu router) sebelum menambahkan paket internet.</p></div></div>
-      <div class="pkc-note gray"><span class="pkc-ni">${ic('router', 18)}</span><div><b>Cara kerja di Pulse</b><p>Saat paket disimpan, PPP profile dengan <i>Profile Name</i> yang sama dibuat di semua router milik wilayah itu (profile yang sudah ada tidak ditimpa, kecuali kecepatannya Anda ubah). Harga pelanggan dipakai invoice, auto invoice, prorata, dan broadcast. Menghapus paket hanya menghapus dari katalog, bukan dari MikroTik.</p></div></div>`,
+      <div class="pkc-note gray"><span class="pkc-ni">${ic('router', 18)}</span><div><b>Cara kerja di Pulse</b><p>Saat paket disimpan, PPP profile dengan <i>Profile Name</i> yang sama dibuat/diperbarui di <b>router yang dicentang</b> pada form paket (default semua router wilayah). Profile yang sudah ada tidak ditimpa, kecuali kecepatannya Anda ubah. Baca IP Pool / Parent Queue / Queue Type juga hanya dari router yang dicentang. Harga pelanggan dipakai invoice, auto invoice, prorata, dan broadcast. Menghapus paket hanya menghapus dari katalog, bukan dari MikroTik.</p></div></div>`,
     [{ text: 'Mengerti', primary: true, onClick: (c) => c.close() }], { icon: 'pin' });
   }
 
@@ -221,7 +230,7 @@
     const m = M.modal('Impor dari Router', `
       <p class="pkc-sub">Membaca PPP profile dari semua router di wilayah yang dipilih, lalu menambahkannya ke katalog. Profile yang sudah ada di katalog dilewati dan tidak ada yang diubah di router.</p>
       <label class="ui-f"><span class="ui-fl">Wilayah</span><select id="pkcImpRegion"><option value="">— pilih wilayah —</option>${S.regions.map((r) => `<option value="${esc(r.name)}" ${r.name === pre ? 'selected' : ''}>${esc(r.name)} (${r.routers} router)</option>`).join('')}</select></label>
-      <p class="ui-hint" style="margin-top:10px">Paket hasil impor memakai harga yang sudah tersimpan (harga wilayah/umum). Harga Provider diisi sama dengan harga paket, silakan sesuaikan lewat Edit. Aturan jatuh tempo mengikuti perilaku saat ini (tanggal tetap, bergeser bila telat bayar).</p>
+      <p class="ui-hint" style="margin-top:10px">Paket hasil impor memakai harga yang sudah tersimpan (harga wilayah/umum) dan berlaku untuk semua router wilayah. Harga Provider diisi sama dengan harga paket, silakan sesuaikan lewat Edit (termasuk memilih router yang berlaku). Aturan jatuh tempo mengikuti perilaku saat ini (tanggal tetap, bergeser bila telat bayar).</p>
       <p class="ui-msg" id="pkcImpErr"></p>`,
     [{ text: 'Batal', onClick: (c) => c.close() }, { text: 'Impor', icon: 'database', primary: true, onClick: async (c) => {
       const err = m.ov.querySelector('#pkcImpErr'); err.className = 'ui-msg';
@@ -290,20 +299,25 @@
           <label class="ui-f"><span class="ui-fl">Harga Reseller <b class="req">*</b></span><span class="ui-in"><input id="pkcPrice" type="text" inputmode="numeric" placeholder="Contoh: 150000" value="${edit ? esc(cur.price) : ''}"/></span><span class="ui-hint">Harga untuk pelanggan (dipakai invoice). Isi 0 untuk paket gratis.</span></label>
         </div>
         <label class="ui-f"><span class="ui-fl">Wilayah <b class="req">*</b></span>
-          <select id="pkcReg" ${edit ? 'disabled' : ''}><option value="">— pilih wilayah —</option>${rawRegions.map((r) => `<option value="${esc(r.name)}" data-icon="pin" data-sub="${r.routers} router" ${norm(r.name) === norm(cur.region || S.region || (rawRegions.length === 1 ? rawRegions[0].name : '')) ? 'selected' : ''}>${esc(r.name)}</option>`).join('')}</select>
+          <select id="pkcReg" ${edit ? 'disabled' : ''}><option value="">- pilih wilayah -</option>${rawRegions.map((r) => `<option value="${esc(r.name)}" data-icon="pin" data-sub="${r.routers} router" ${norm(r.name) === norm(cur.region || S.region || (rawRegions.length === 1 ? rawRegions[0].name : '')) ? 'selected' : ''}>${esc(r.name)}</option>`).join('')}</select>
           <span class="ui-hint">${edit ? 'Wilayah paket tidak bisa dipindah.' : 'Pilih wilayah untuk paket ini (wajib).'}</span></label>
+        <div class="pkc-box blue" id="pkcRtBox">
+          <div class="pkc-boxh">${ic('router', 16)}Router yang Berlaku <small id="pkcRtCount"></small></div>
+          <div class="pkc-rgrid" id="pkcRouters"></div>
+          <p class="ui-hint" id="pkcRtHint"></p>
+        </div>
         <div class="pkc-two">
           <label class="ui-f"><span class="ui-fl">Local Address</span><span class="ui-in"><input id="pkcLocal" type="text" value="${esc(cur.local || '')}" placeholder="10.10.0.1" autocomplete="off"/></span></label>
-          <label class="ui-f"><span class="ui-fl">Queue Type <em>dari MikroTik</em></span><span class="ui-in"><select id="pkcQT" data-native class="pkc-sel"><option value="">— default —</option></select></span><span class="ui-hint" id="pkcQTHint">Pilih dari daftar Queue Type di router.</span></label>
+          <label class="ui-f"><span class="ui-fl">Queue Type <em>dari MikroTik</em></span><select id="pkcQT" data-native class="pkc-sel"><option value="">— default —</option></select><span class="ui-hint" id="pkcQTHint">Pilih dari daftar Queue Type di router.</span></label>
         </div>
         <details class="pkc-adv" id="pkcAdv" ${cur.local || cur.pool || cur.ranges || cur.parentQueue || cur.queueType || cur.insertQueue ? 'open' : ''}><summary>Pengaturan lanjutan MikroTik (opsional)</summary>
           <p class="ui-hint">Dipakai saat PPP profile baru dibuat di router. Profile yang sudah ada tidak diubah.</p>
           <div class="pkc-two">
-            <label class="ui-f"><span class="ui-fl">IP Pool <em>dari MikroTik</em></span><span class="ui-in"><select id="pkcPool" data-native class="pkc-sel"><option value="">— tanpa pool —</option></select></span><span class="ui-hint" id="pkcPoolHint">Pilih IP Pool yang ada di router.</span></label>
-            <label class="ui-f"><span class="ui-fl">Parent Queue <em>dari MikroTik</em></span><span class="ui-in"><select id="pkcParent" data-native class="pkc-sel"><option value="">— tanpa parent queue —</option></select></span><span class="ui-hint" id="pkcParentHint">Antrean induk tempat queue dinamis pelanggan paket ini ditempatkan.</span></label>
+            <label class="ui-f"><span class="ui-fl">IP Pool <em>dari MikroTik</em></span><select id="pkcPool" data-native class="pkc-sel"><option value="">— tanpa pool —</option></select><span class="ui-hint" id="pkcPoolHint">Pilih IP Pool yang ada di router.</span></label>
+            <label class="ui-f"><span class="ui-fl">Parent Queue <em>dari MikroTik</em></span><select id="pkcParent" data-native class="pkc-sel"><option value="">— tanpa parent queue —</option></select><span class="ui-hint" id="pkcParentHint">Antrean induk tempat queue dinamis pelanggan paket ini ditempatkan.</span></label>
           </div>
           <label class="ui-f" style="margin-top:10px"><span class="ui-fl">Range IP <em>opsional, terisi otomatis dari pool</em></span><span class="ui-in"><input id="pkcRanges" type="text" value="${esc(cur.ranges || '')}" placeholder="10.20.0.10-10.20.0.200" autocomplete="off"/></span></label>
-          <label class="ui-f" style="margin-top:10px"><span class="ui-fl">Insert Queue Before</span><span class="ui-in"><select id="pkcIQ" data-native class="pkc-sel"><option value="">— bottom —</option><option value="bottom">bottom</option><option value="first">first</option></select></span><span class="ui-hint">Disimpan untuk konfigurasi queue; tidak mengubah profile yang sudah ada.</span></label>
+          <label class="ui-f" style="margin-top:10px"><span class="ui-fl">Insert Queue Before</span><select id="pkcIQ" data-native class="pkc-sel"><option value="">— none —</option><option value="first">first</option><option value="bottom">bottom</option></select><span class="ui-hint">Disimpan untuk konfigurasi queue; tidak mengubah profile yang sudah ada.</span></label>
           <div style="margin-top:10px"><button type="button" class="ui-link" id="pkcOptReload">Muat ulang daftar pool &amp; parent queue dari router</button></div>
           <p class="ui-hint" id="pkcOptMsg"></p>
         </details>
@@ -382,7 +396,7 @@
       setSel('pkcPool', '<option value="">— tanpa pool —</option>' + OPT.pools.map((x) => `<option value="${esc(x.name)}">${esc(x.name)}${x.ranges ? ' — ' + esc(x.ranges) : ''}</option>`).join('') + (wantPool && !poolNames.includes(wantPool) ? `<option value="${esc(wantPool)}">${esc(wantPool)}</option>` : ''), wantPool);
       setSel('pkcParent', '<option value="">— tanpa parent queue —</option>' + OPT.queues.map((x) => `<option value="${esc(x.name)}">${esc(x.name)}${x.type ? ' (' + esc(x.type) + ')' : ''}</option>`).join('') + (wantParent && !queueNames.includes(wantParent) ? `<option value="${esc(wantParent)}">${esc(wantParent)}</option>` : ''), wantParent);
       setSel('pkcQT', '<option value="">— default router —</option>' + OPT.queueTypes.map((x) => `<option value="${esc(x)}">${esc(x)}</option>`).join('') + (wantQT && !OPT.queueTypes.includes(wantQT) ? `<option value="${esc(wantQT)}">${esc(wantQT)}</option>` : ''), wantQT);
-      setSel('pkcIQ', '<option value="">— bottom —</option><option value="bottom">bottom</option><option value="first">first</option>' + OPT.queues.map((x) => `<option value="${esc(x.name)}">${esc(x.name)}</option>`).join('') + (wantIQ && wantIQ !== 'bottom' && wantIQ !== 'first' && !queueNames.includes(wantIQ) ? `<option value="${esc(wantIQ)}">${esc(wantIQ)}</option>` : ''), wantIQ);
+      setSel('pkcIQ', '<option value="">— none —</option><option value="first">first</option><option value="bottom">bottom</option>' + OPT.queues.map((x) => `<option value="${esc(x.name)}">${esc(x.name)}</option>`).join('') + (wantIQ && wantIQ !== 'bottom' && wantIQ !== 'first' && !queueNames.includes(wantIQ) ? `<option value="${esc(wantIQ)}">${esc(wantIQ)}</option>` : ''), wantIQ);
       const err = (re) => OPT.errors.find((x) => re.test(x)) || '';
       const pErr = err(/^IP pool/i), qErr = err(/^(Queue Tree|Simple Queue)/i), tErr = err(/^Queue Type/i);
       const pHint = q('#pkcPoolHint'), qHint = q('#pkcParentHint'), tHint = q('#pkcQTHint');
@@ -392,10 +406,12 @@
     }
     async function loadOpts() {
       const reg = q('#pkcReg').value, msgEl = q('#pkcOptMsg');
+      const ids = [...RT.ids];
       if (!reg) { OPT.pools = []; OPT.queues = []; OPT.queueTypes = []; OPT.errors = []; paintOpts(); if (msgEl) msgEl.textContent = 'Pilih wilayah dulu untuk memuat pilihan dari router.'; return; }
+      if (!ids.length) { OPT.pools = []; OPT.queues = []; OPT.queueTypes = []; OPT.errors = []; paintOpts(); if (msgEl) msgEl.textContent = 'Centang minimal satu router untuk memuat pilihan dari router.'; return; }
       const seq = ++OPT.seq;
       if (msgEl) msgEl.textContent = 'Memuat pool & parent queue dari router…';
-      const d = await M.j('/api/catalog/options?region=' + encodeURIComponent(reg));
+      const d = await M.j('/api/catalog/options?region=' + encodeURIComponent(reg) + '&routerIds=' + encodeURIComponent(ids.join(',')));
       if (seq !== OPT.seq || !m.ov.isConnected) return;
       if (!d || !d.ok) {
         OPT.pools = []; OPT.queues = []; OPT.queueTypes = []; OPT.errors = [(d && d.error) || 'Gagal memuat pilihan dari router.'];
@@ -403,11 +419,39 @@
       }
       OPT.pools = d.pools || []; OPT.queues = d.queues || []; OPT.queueTypes = d.queueTypes || []; OPT.errors = d.errors || [];
       paintOpts();
-      if (msgEl) msgEl.textContent = OPT.errors.length ? 'Sebagian pilihan gagal dimuat: ' + OPT.errors[0] : (d.router ? 'Pilihan dimuat dari router ' + d.router.label + '.' : 'Tidak ada router aktif di wilayah ini.');
+      if (msgEl) msgEl.textContent = OPT.errors.length ? 'Sebagian pilihan gagal dimuat: ' + OPT.errors[0] : (d.router ? 'Pilihan dimuat dari router ' + d.router.label + '.' : 'Tidak ada router aktif yang dicentang di wilayah ini.');
     }
+    // ---- Ceklis router yang berlaku (hanya router dalam wilayah terpilih) ----
+    const RT = { ids: new Set() };
+    const regionOf = (name) => rawRegions.find((r) => norm(r.name) === norm(name));
+    function rtHint() {
+      const regName = q('#pkcReg').value, reg = regionOf(regName), list = (reg && reg.routerList) || [];
+      const cnt = q('#pkcRtCount'), hint = q('#pkcRtHint');
+      if (cnt) cnt.textContent = list.length ? `${RT.ids.size}/${list.length} dipilih` : '';
+      if (hint) hint.textContent = !regName ? 'Pilih wilayah dulu untuk menampilkan daftar router.' : !list.length ? 'Wilayah ini belum punya router aktif. Tambahkan router dulu di menu Router.' : RT.ids.size ? `${RT.ids.size} dari ${list.length} router dicentang. PPP profile dan pilihan pool/queue hanya disinkronkan/dibaca dari router yang dicentang.` : 'Centang minimal satu router.';
+    }
+    function paintRouters(reset) {
+      const regName = q('#pkcReg').value, reg = regionOf(regName), list = (reg && reg.routerList) || [];
+      const wrapEl = q('#pkcRouters');
+      if (reset) {
+        const curIds = Array.isArray(cur.routerIds) ? cur.routerIds.filter(Boolean) : [];
+        RT.ids = new Set(list.filter((r) => !curIds.length || curIds.includes(r.id)).map((r) => r.id));
+      }
+      RT.ids = new Set([...RT.ids].filter((id) => list.some((r) => r.id === id)));
+      if (!regName) wrapEl.innerHTML = '<span class="pkc-rtempty">Pilih wilayah dulu untuk menampilkan daftar router.</span>';
+      else if (!list.length) wrapEl.innerHTML = '<span class="pkc-rtempty">Belum ada router aktif di wilayah ini.</span>';
+      else wrapEl.innerHTML = list.map((r) => `<label class="pkc-rtchk"><input type="checkbox" value="${esc(r.id)}" ${RT.ids.has(r.id) ? 'checked' : ''}/><span><b>${esc(r.label)}</b>${r.host ? `<small>${esc(r.host)}</small>` : ''}</span></label>`).join('');
+      rtHint();
+    }
+    q('#pkcRouters').addEventListener('change', (e) => {
+      const cb = e.target.closest('input[type=checkbox]'); if (!cb) return;
+      if (cb.checked) RT.ids.add(cb.value); else RT.ids.delete(cb.value);
+      rtHint(); loadOpts();
+    });
+    paintRouters(true);
     paintOpts();
     loadOpts();
-    q('#pkcReg').addEventListener('change', () => setTimeout(loadOpts, 30));
+    q('#pkcReg').addEventListener('change', () => { paintRouters(true); setTimeout(loadOpts, 30); });
     q('#pkcOptReload').addEventListener('click', () => loadOpts());
     q('#pkcPool').addEventListener('change', () => {
       const p = OPT.pools.find((x) => x.name === q('#pkcPool').value);
@@ -423,6 +467,9 @@
       const name = val('pkcName'); if (!name) return bad('Nama paket wajib diisi.');
       const down = rateOf('pkcDown'), up = rateOf('pkcUp'); if (!down || !up) return bad('Isi kecepatan download dan upload.');
       const reg = q('#pkcReg').value; if (!reg) return bad('Wilayah wajib dipilih.');
+      const regObj = regionOf(reg), regRouters = (regObj && regObj.routerList) || [];
+      const routerIds = [...RT.ids].filter((id) => regRouters.some((r) => r.id === id));
+      if (!routerIds.length) return bad(regRouters.length ? 'Centang minimal satu router untuk paket ini.' : 'Wilayah ini belum punya router aktif. Tambahkan router dulu di menu Router.');
       if (val('pkcProv') === '' || val('pkcPrice') === '') return bad('Harga Provider dan Harga Reseller wajib diisi.');
       const use = q('#pkcUseProf').checked;
       const profName = use ? val('pkcProf') : autoProf();
@@ -433,7 +480,7 @@
         description: val('pkcDesc'), public: q('#pkcPublic').checked, selfChange: q('#pkcSelf').checked,
         tax: num('pkcTax'), picFee: val('pkcPic'), bhp: q('#pkcBhp').checked,
         providerPrice: val('pkcProv'), price: val('pkcPrice'), local: val('pkcLocal'), pool: val('pkcPool'),
-        ranges: val('pkcRanges'), parentQueue: val('pkcParent'), queueType: val('pkcQT'), insertQueue: val('pkcIQ'),
+        ranges: val('pkcRanges'), parentQueue: val('pkcParent'), queueType: val('pkcQT'), insertQueue: val('pkcIQ'), routerIds,
       };
       if (body.speedType === 'burst') body.burst = { down: rateOf('pkcBDown'), up: rateOf('pkcBUp'), thrDown: rateOf('pkcTDown'), thrUp: rateOf('pkcTUp'), time: num('pkcBTime') };
       c.btn.disabled = true;
