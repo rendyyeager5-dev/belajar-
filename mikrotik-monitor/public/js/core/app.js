@@ -945,14 +945,11 @@ async function refreshStatus() {
     const ep = routerEpoch;
     const s = await getJSON('/api/status');
     if (ep !== routerEpoch) return; // jawaban dari router sebelumnya, abaikan
-    $('#ovTarget').textContent = `${s.host}:${s.port} ${s.ssl ? '(SSL)' : ''}`;
-    $('#footTarget').textContent = `${s.host}:${s.port}`;
 
     if (s.connected) {
       dot.className = 'dot dot--ok';
       text.textContent = 'terhubung';
       $('#ovIdentity').textContent = s.identity || '—';
-      $('#ovError').textContent = '';
       const r = s.resource || {};
       const set = (id, v) => { const el = $(id); if (el) el.textContent = (v === undefined || v === null || v === '') ? '—' : v; };
       const ver = $('#ovVersion');
@@ -989,7 +986,6 @@ async function refreshStatus() {
     } else {
       dot.className = 'dot dot--bad';
       text.textContent = 'gagal terhubung';
-      $('#ovError').textContent = s.error ? ('Error: ' + s.error) : '';
     }
   } catch (err) {
     dot.className = 'dot dot--bad';
@@ -1846,9 +1842,6 @@ async function loadVpnPanel() {
       · <span style="color:${se && se.active ? 'var(--accent)' : 'var(--danger)'};font-weight:600;">SoftEther ${se && se.active ? 'aktif' : 'nonaktif'}</span>
       · ${se ? (se.sstpReady ? 'SSTP:443' : 'SSTP:—') : 'SSTP:—'} · ${se ? (se.l2tpReady ? 'L2TP/IPsec' : 'L2TP:—') : 'L2TP:—'}
       · ${ov ? (ov.userCount || 0) : 0} akun OpenVPN`;
-    $('#vpnEndpoint').textContent = `${st.endpoint || '—'}:${st.port || '—'}`;
-    $('#vpnIsolirPort').textContent = String(st.isolirPort || '—');
-    $('#vpnPubKey').textContent = st.serverPublicKey || '—';
     const tbody = $('#vpnRoutersBody');
     if (!vpnState.routers.length) {
       tbody.innerHTML = '<tr><td colspan="6" class="muted">Belum ada router yang bisa Anda lihat.</td></tr>';
@@ -2689,7 +2682,7 @@ async function loadDashRouters() {
 function resetDashboardState() {
   routerEpoch++; liveBase.clear();
   ['#ovIdentity', '#ovCpu', '#ovCpuName', '#ovCpuCount', '#ovCpuFreq', '#ovArch', '#ovPlatform', '#ovBoard', '#ovMemUsed', '#ovMem',
-    '#ovDiskUsed', '#ovDisk', '#ovBuild', '#ovChecked', '#ovTarget', '#footTarget', '#ovPppCount', '#ovIfUp', '#ovIfDown'].forEach((q) => { const e = $(q); if (e) e.textContent = '—'; });
+    '#ovDiskUsed', '#ovDisk', '#ovBuild', '#ovChecked', '#ovPppCount', '#ovIfUp', '#ovIfDown'].forEach((q) => { const e = $(q); if (e) e.textContent = '—'; });
   const up = $('#ovUptime'); if (up) up.textContent = '—';
   const ver = $('#ovVersion'); if (ver) { ver.hidden = true; ver.textContent = ''; }
   ['#ovCpuBar', '#ovMemBar', '#ovDiskBar'].forEach((q) => setMeter(q, null));
@@ -2725,7 +2718,7 @@ $('#ovRouterSelect').addEventListener('change', async () => {
   if (!ok) {
     sel.value = prev;
     startPolling(); // koneksi lama masih aktif
-    setTimeout(() => { const e = $('#ovError'); if (e) e.textContent = 'Gagal pindah router: ' + (err || 'tidak bisa terhubung'); }, 600);
+    if (window.pulseToast) window.pulseToast('Gagal pindah router: ' + (err || 'tidak bisa terhubung'), 'error');
     return;
   }
   startPolling();

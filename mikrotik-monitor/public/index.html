@@ -438,13 +438,6 @@
             </div>
           </div>
         </div>
-
-        <div class="status-sec">Router</div>
-        <div class="card stat">
-          <span class="stat-label">Target</span>
-          <span class="stat-value stat-value--sm" id="ovTarget">—</span>
-          <p class="muted" id="ovError"></p>
-        </div>
       </div>
       <div class="status-foot"><span>Build: <b id="ovBuild">—</b></span><span>Terakhir dicek: <b id="ovChecked">—</b></span></div>
     </div>
@@ -704,9 +697,8 @@
     <div id="routersGroups" class="rt-groups">
       <p class="muted">Memuat data…</p>
     </div>
-    <p class="muted" style="margin:10px 0 18px;">Kartu dikelompokkan per wilayah. Sandi hanya ditampilkan setelah ditekan. Kredensial MikroTik disimpan di server Pulse.</p>
-
-    <p class="muted">
+    <p class="muted" style="margin:10px 0 18px;">
+      Kartu dikelompokkan per wilayah. Sandi hanya ditampilkan setelah ditekan, dan kredensial MikroTik disimpan di server Pulse.
       Catatan keamanan: password router disimpan di <code>data/routers.json</code> di server (mirip
       <code>data/settings.json</code>), bukan dienkripsi. Jangan expose folder <code>data/</code> ke publik,
       dan batasi akses server ke orang yang terpercaya saja.
@@ -742,7 +734,6 @@
         </table>
       </div>
       <p class="muted" style="margin-top:10px;">Tombol <b>OpenVPN</b> membuat akun + skrip <code>.rsc</code> untuk RouterOS 6/7 (TCP 1194). <b>Buat WireGuard</b> tetap tersedia untuk RouterOS 7, dan <b>SSTP</b>/<b>L2TP</b> untuk jalur SoftEther. Skrip berisi tunnel + profil isolir + redirect HTTP dan <b>tidak</b> diterapkan otomatis - tempel di WinBox &gt; New Terminal.</p>
-      <p class="muted">Endpoint: <b id="vpnEndpoint">—</b> · Port isolir: <b id="vpnIsolirPort">—</b> · Public key server: <code id="vpnPubKey" style="word-break:break-all;">—</code></p>
     </div>
   </section>
 
@@ -850,14 +841,13 @@
 
 <footer>
   <span>Pulse Monitor v4.3</span>
-  <span id="footTarget">—</span>
 </footer>
 
 </div><!-- /#app -->
 
 <script src="js/core/safe.js?v=1"></script>
 <script src="js/core/dialog.js?v=1"></script>
-<script src="js/core/app.js?v=32"></script>
+<script src="js/core/app.js?v=33"></script>
 <script src="js/core/mobile.js?v=21"></script>
 <script src="js/pelanggan/customers.js?v=14"></script>
 <script src="js/core/ui.js?v=15"></script>
