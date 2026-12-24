@@ -940,7 +940,24 @@ function isPrivateHost(host) {
 }
 
 // Peer VPN Pulse untuk sebuah router (dibaca dari store modul VPN).
-function pulsePeerFor(routerId) {
+// Router yang terhubung ke NAS mandiri memakai kunci akun VPN milik NAS.
+function routerVpnAccountKey(routerOrId) {
+  const routers = loadRouters();
+  const router = typeof routerOrId === 'string' ? routers.find((r) => r.id === routerOrId) : routerOrId;
+  const fallback = (router && router.id) || (typeof routerOrId === 'string' ? routerOrId : '');
+  if (router && router.nasId) {
+    try {
+      const file = path.join(DATA_DIR, 'nas.json');
+      const d = JSON.parse(fs.readFileSync(file, 'utf8'));
+      const items = Array.isArray(d) ? d : (d && Array.isArray(d.items) ? d.items : []);
+      const nas = items.find((n) => n && n.id === router.nasId);
+      if (nas) return String(nas.accountKey || nas.id || fallback);
+    } catch (e) { /* pakai id router */ }
+  }
+  return fallback;
+}
+function pulsePeerFor(routerOrId) {
+  const routerId = routerVpnAccountKey(routerOrId);
   try {
     const file = path.join(DATA_DIR, 'wireguard-peers.json');
     const d = JSON.parse(fs.readFileSync(file, 'utf8'));
@@ -1041,7 +1058,7 @@ app.get('/api/routers/status', async (req, res) => {
 });
 
 app.post('/api/routers', async (req, res) => {
-  const { label, host, user, password, port, ssl, acsUrl, acsUser, acsPassword, region, enabled, ttlPppoe, portalIsolir, isolirProfile, description, connectionMode, nasVpn, vpnType } = req.body || {};
+  const { label, host, user, password, port, ssl, acsUrl, acsUser, acsPassword, region, enabled, ttlPppoe, portalIsolir, isolirProfile, description, connectionMode, nasVpn, vpnType, nasId } = req.body || {};
   if (!label || !String(label).trim() || !user || !String(user).trim()) {
     return res.status(400).json({ ok: false, error: 'Nama perangkat dan username wajib diisi.' });
   }
@@ -1061,8 +1078,60 @@ app.post('/api/routers', async (req, res) => {
   }
   if (mode === 'vpn') {
     if (!region || !String(region).trim()) return res.status(400).json({ ok: false, error: 'Pilih wilayah router.' });
-    if (!nasKind) return res.status(400).json({ ok: false, error: 'Pilih NAS VPN untuk mode koneksi VPN.' });
     const vpnApi = req.app.locals.pulseVpn;
+    const nasIdClean = nasId ? String(nasId).trim() : '';
+    if (nasIdClean) {
+      // NAS mandiri: akun VPN sudah diprovisi saat NAS dibuat. Router cukup memakai
+      // alamat tunnel NAS tersebut (satu NAS untuk satu router).
+      if (!vpnApi || typeof vpnApi.getNas !== 'function') {
+        return res.status(500).json({ ok: false, error: 'Modul VPN server belum siap. Muat ulang server Pulse.' });
+      }
+      const nas = vpnApi.getNas(nasIdClean);
+      const routersNow = loadRouters();
+      if (!nas) return res.status(400).json({ ok: false, error: 'NAS yang dipilih tidak ditemukan. Muat ulang daftar NAS.' });
+      if (!regionAllowed(req.user, nas.region)) return res.status(403).json({ ok: false, error: 'NAS berada di wilayah yang tidak bisa diakses akun Anda.' });
+      if (!nas.address) return res.status(400).json({ ok: false, error: 'NAS ini belum memiliki alamat tunnel. Buat NAS baru atau migrasikan ulang.' });
+      const usedBy = routersNow.find((r) => r.nasId === nas.id);
+      if (usedBy) return res.status(409).json({ ok: false, error: `NAS "${nas.name || nas.id}" sudah dipakai router ${usedBy.label || usedBy.host}. Satu NAS hanya untuk satu router.` });
+      const proto = String(nas.protocol || 'openvpn').toLowerCase();
+      const draft = {
+        id: crypto.randomUUID(),
+        label: String(label).trim(),
+        region: String(region).trim(),
+        host: String(nas.address),
+        user: String(user).trim(),
+        password: password || '',
+        port: parseInt(port, 10) || (ssl ? 8729 : 8728),
+        ssl: !!ssl,
+        enabled: enabled === undefined ? true : !!enabled,
+        vpnRequired: true,
+        vpnType: proto,
+        nasVpn: proto,
+        nasId: nas.id,
+        connectionMode: 'vpn',
+        description: description === undefined ? '' : String(description).trim().slice(0, 240),
+        isolirProfile: isolirProfile === undefined ? '' : String(isolirProfile).trim().slice(0, 80),
+      };
+      const router = {
+        ...draft,
+        ttlPppoe: ttlPppoe === undefined ? '' : String(ttlPppoe).trim().slice(0, 40),
+        portalIsolir: portalIsolir === undefined ? '' : String(portalIsolir).trim().slice(0, 240),
+        acsUrl: acsUrl ? String(acsUrl).trim() : '',
+        acsUser: acsUser ? String(acsUser).trim() : '',
+        acsPassword: acsPassword || '',
+        createdAt: new Date().toISOString(),
+      };
+      routersNow.push(router);
+      saveRouters(routersNow);
+      let vpnOut = null;
+      try {
+        const built = await vpnApi.scriptForRouter(router, proto, '');
+        if (built) vpnOut = { ...built, kindName: nas.type || 'VPN', vpnType: proto, nasId: nas.id };
+      } catch (e) { /* skrip bisa diambil dari halaman NAS */ }
+      audit(req, 'Tambah router', `${router.label} (NAS ${nas.name || nas.id} · ${router.host})`);
+      return res.json({ ok: true, data: publicRouter(router), vpn: vpnOut });
+    }
+    if (!nasKind) return res.status(400).json({ ok: false, error: 'Pilih NAS untuk mode koneksi VPN.' });
     if (!vpnApi || typeof vpnApi.provisionRouterVpn !== 'function') {
       return res.status(500).json({ ok: false, error: 'Modul VPN server belum siap. Muat ulang server Pulse.' });
     }
@@ -1220,7 +1289,7 @@ app.put('/api/routers/:id', async (req, res) => {
   const idx = routers.findIndex((r) => r.id === req.params.id);
   if (idx === -1) return res.status(404).json({ ok: false, error: 'Router tidak ditemukan.' });
 
-  const { label, host, user, password, port, ssl, acsUrl, acsUser, acsPassword, region, enabled, ttlPppoe, portalIsolir, isolirProfile, description, connectionMode, nasVpn, vpnType } = req.body || {};
+  const { label, host, user, password, port, ssl, acsUrl, acsUser, acsPassword, region, enabled, ttlPppoe, portalIsolir, isolirProfile, description, connectionMode, nasVpn, vpnType, nasId } = req.body || {};
   const existing = routers[idx];
   const nasKindIn = String(nasVpn || vpnType || existing.vpnType || existing.nasVpn || '').toLowerCase();
   const mode = String(connectionMode || existing.connectionMode || (isPrivateHost(existing.host) ? 'vpn' : 'public')).toLowerCase() === 'vpn' ? 'vpn' : 'public';
@@ -1247,23 +1316,47 @@ app.put('/api/routers/:id', async (req, res) => {
   let vpnOut = null;
   let vpnTypeClean = existing.vpnType || '';
   let connectionModeClean = mode;
+  let nasIdClean = existing.nasId || '';
   if (mode === 'vpn') {
     if (!regionClean) return res.status(400).json({ ok: false, error: 'Pilih wilayah router.' });
-    if (!nasKindIn) return res.status(400).json({ ok: false, error: 'Pilih NAS VPN untuk mode koneksi VPN.' });
     const vpnApi = req.app.locals.pulseVpn;
-    if (!vpnApi || typeof vpnApi.provisionRouterVpn !== 'function') {
-      return res.status(500).json({ ok: false, error: 'Modul VPN server belum siap. Muat ulang server Pulse.' });
+    // nasId eksplisit dari form ('' = pakai alur lama tanpa NAS); undefined = pertahankan yang ada.
+    if (nasId !== undefined) nasIdClean = nasId ? String(nasId).trim() : '';
+    if (nasIdClean) {
+      if (!vpnApi || typeof vpnApi.getNas !== 'function') {
+        return res.status(500).json({ ok: false, error: 'Modul VPN server belum siap. Muat ulang server Pulse.' });
+      }
+      const nas = vpnApi.getNas(nasIdClean);
+      if (!nas) return res.status(400).json({ ok: false, error: 'NAS yang dipilih tidak ditemukan. Muat ulang daftar NAS.' });
+      if (!regionAllowed(req.user, nas.region)) return res.status(403).json({ ok: false, error: 'NAS berada di wilayah yang tidak bisa diakses akun Anda.' });
+      if (!nas.address) return res.status(400).json({ ok: false, error: 'NAS ini belum memiliki alamat tunnel. Buat NAS baru atau migrasikan ulang.' });
+      const usedBy = routers.find((r) => r.id !== existing.id && r.nasId === nas.id);
+      if (usedBy) return res.status(409).json({ ok: false, error: `NAS "${nas.name || nas.id}" sudah dipakai router ${usedBy.label || usedBy.host}. Satu NAS hanya untuk satu router.` });
+      const proto = String(nas.protocol || 'openvpn').toLowerCase();
+      hostClean = String(nas.address);
+      vpnTypeClean = proto;
+      try {
+        const built = await vpnApi.scriptForRouter({ ...existing, nasId: nas.id, label: String(label).trim(), region: regionClean, host: hostClean, vpnRequired: true, vpnType: proto }, proto, '');
+        if (built) vpnOut = { ...built, kindName: nas.type || 'VPN', vpnType: proto, nasId: nas.id };
+      } catch (e) { /* skrip bisa diambil dari halaman NAS */ }
+    } else {
+      if (!nasKindIn) return res.status(400).json({ ok: false, error: 'Pilih NAS untuk mode koneksi VPN.' });
+      if (!vpnApi || typeof vpnApi.provisionRouterVpn !== 'function') {
+        return res.status(500).json({ ok: false, error: 'Modul VPN server belum siap. Muat ulang server Pulse.' });
+      }
+      try {
+        vpnOut = await vpnApi.provisionRouterVpn({
+          id: existing.id, label: String(label).trim(), region: regionClean,
+          isolirProfile: isolirProfile === undefined ? (existing.isolirProfile || '') : String(isolirProfile).trim().slice(0, 80),
+        }, nasKindIn);
+        hostClean = vpnOut.host;
+        vpnTypeClean = vpnOut.vpnType || nasKindIn;
+      } catch (e) {
+        return res.status(500).json({ ok: false, error: (e && e.message) || 'Gagal menyiapkan akun VPN router.' });
+      }
     }
-    try {
-      vpnOut = await vpnApi.provisionRouterVpn({
-        id: existing.id, label: String(label).trim(), region: regionClean,
-        isolirProfile: isolirProfile === undefined ? (existing.isolirProfile || '') : String(isolirProfile).trim().slice(0, 80),
-      }, nasKindIn);
-      hostClean = vpnOut.host;
-      vpnTypeClean = vpnOut.vpnType || nasKindIn;
-    } catch (e) {
-      return res.status(500).json({ ok: false, error: (e && e.message) || 'Gagal menyiapkan akun VPN router.' });
-    }
+  } else {
+    nasIdClean = '';
   }
   const updated = {
     ...existing,
@@ -1278,6 +1371,7 @@ app.put('/api/routers/:id', async (req, res) => {
     connectionMode: connectionModeClean,
     vpnType: vpnTypeClean,
     nasVpn: mode === 'vpn' ? vpnTypeClean : '',
+    nasId: mode === 'vpn' ? nasIdClean : '',
     description: description === undefined ? (existing.description || '') : String(description).trim().slice(0, 240),
     ttlPppoe: ttlPppoe === undefined ? (existing.ttlPppoe || '') : String(ttlPppoe).trim().slice(0, 40),
     portalIsolir: portalIsolir === undefined ? (existing.portalIsolir || '') : String(portalIsolir).trim().slice(0, 240),
@@ -1394,7 +1488,7 @@ app.post('/api/routers/:id/connect', async (req, res) => {
   }
   // Router ber-IP privat wajib lewat tunnel VPN Pulse. Peer harus dibuat dulu dari
   // panel VPN, lalu skrip RouterOS ditempel di router, baru bisa dihubungkan.
-  if (router.vpnRequired && !pulsePeerFor(router.id)) {
+  if (router.vpnRequired && !pulsePeerFor(router)) {
     return res.status(400).json({ ok: false, error: 'Router memakai IP privat. Buat peer VPN Pulse di halaman MikroTik → VPN, tempel skrip di router, lalu hubungkan kembali.' });
   }
 

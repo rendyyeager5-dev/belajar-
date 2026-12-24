@@ -30,7 +30,6 @@
     { tab: 'interfaces', label: 'Interfaces', nav: 'Interface',  icon: 'network',   admin: true },
     { tab: 'traffic',    label: 'Traffic',    nav: 'Traffic',    icon: 'chart',  admin: true },
     { tab: 'acs',        label: 'ONT / ACS',  nav: '',           icon: 'router', admin: true },
-    { tab: 'notif',      label: 'Notifikasi', nav: '',           icon: 'bell',   admin: true },
     { tab: 'routers',    label: 'Router',     nav: '',           icon: 'server', admin: true },
     { tab: 'nas',        label: 'NAS',        nav: '',           icon: 'network', admin: true },
     { tab: 'account',    label: 'Akun',       nav: 'Akun',       icon: 'user' },
@@ -43,7 +42,7 @@
       { tab: 'pppoe', label: 'Semua Pelanggan' },
       { tab: 'paket', label: 'Paket Internet' },
       { tab: 'interfaces', label: 'Interfaces', admin: true },
-      { tab: 'psb', label: 'PSB (Pendaftaran)' },
+      { tab: 'psb', label: 'Calon Pelanggan' },
       { tab: 'anomali', label: 'Anomali Login', admin: true } ] },
     { tab: 'traffic', label: 'Traffic', icon: 'chart', admin: true },
     { tab: 'acs', label: 'ONT / ACS', icon: 'router', admin: true },
@@ -68,7 +67,6 @@
       { tab: 'tg-devices', label: 'Devices', admin: true } ] },
     { label: 'Pengaturan', icon: 'gear', children: [
       { tab: 'pengaturan', label: 'Pengaturan', admin: true },
-      { tab: 'notif', label: 'Notifikasi', admin: true },
       { tab: 'areas', label: 'Daerah' },
       { tab: 'integrations', label: 'Integrasi & API', admin: true },
       { tab: 'account', label: 'Akun Saya' },
@@ -109,10 +107,6 @@
         <div class="m-label">MENU UTAMA</div>
         <nav class="m-menu" id="mMenu">
           ${menuHtml()}
-        </nav>
-        <div class="m-label">ROUTER</div>
-        <nav class="m-menu">
-          <button type="button" class="m-item" id="mdSwitch">${ICON.swap}<span>Ganti Router</span></button>
         </nav>
       </div>
       <button type="button" class="m-logout" id="mdLogout">${ICON.out}<span>Keluar</span></button>`;
@@ -159,7 +153,6 @@
       open(false);
       window.scrollTo({ top: 0 });
     });
-    $('#mdSwitch').addEventListener('click', () => { open(false); $('#switchRouterBtn').click(); });
     $('#mdLogout').addEventListener('click', () => { open(false); $('#logoutBtn').click(); });
 
     // dropdown profil di avatar header (Profil/Akun, Ganti Router, Keluar)
@@ -169,7 +162,6 @@
     menu.innerHTML = `
       <div class="m-pm-head"><b id="pmName">—</b><small id="pmRole">—</small><small id="pmContact"></small></div>
       <button type="button" class="m-pm-item" data-pm="account">${ICON.user}<span>Profil &amp; Akun</span></button>
-      <button type="button" class="m-pm-item" data-pm="switch">${ICON.swap}<span>Ganti Router</span></button>
       <button type="button" class="m-pm-item m-pm-danger" data-pm="logout">${ICON.out}<span>Keluar</span></button>`;
     document.body.appendChild(menu);
     const pm = (on) => { menu.hidden = !on; if (chip) chip.setAttribute('aria-expanded', String(on)); };
@@ -192,7 +184,6 @@
       const b = e.target.closest('[data-pm]'); if (!b) return;
       pm(false);
       if (b.dataset.pm === 'account') { const t = document.querySelector('.tab[data-tab="account"]'); if (t) t.click(); window.scrollTo({ top: 0 }); }
-      else if (b.dataset.pm === 'switch') $('#switchRouterBtn').click();
       else if (b.dataset.pm === 'logout') $('#logoutBtn').click();
     });
     document.addEventListener('click', (e) => { if (!menu.hidden && !menu.contains(e.target)) pm(false); });

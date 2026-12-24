@@ -90,6 +90,7 @@
     <div class="card-head loose"><h2>Calon Pelanggan &amp; PSB</h2><span class="muted">Pendaftaran, penugasan teknisi, progres, sampai aktivasi layanan</span></div>
     <div class="ops-toolbar">
       <button type="button" class="pk-add" id="psbAdd">${ic('plus', 18)}Tambah PSB</button>
+      <a class="btn-collapse" href="/paket" target="_blank" rel="noopener" style="text-decoration:none;display:inline-flex;align-items:center;gap:6px" title="Buka Web Pendaftaran (/paket)">${ic('pin', 16)}Web Pendaftaran</a>
       <button type="button" class="btn-collapse" id="psbReload">Muat ulang</button>
       <span class="muted" id="psbMsg"></span>
     </div>
@@ -754,7 +755,7 @@
   function init() {
     if (!$('#panel-account') || !$('nav.tabs')) return;
 
-    addTab('psb', 'PSB', psbHtml, psbLoad);
+    addTab('psb', 'Calon Pelanggan', psbHtml, psbLoad);
     addTab('tickets', 'Tiket', tkHtml, tkLoad);
     addTab('business', 'Mitra ISP', bzHtml, bzLoad);
     addTab('hotspot', 'Hotspot', hsHtml, hsLoad);

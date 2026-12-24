@@ -18,6 +18,29 @@ module.exports = function setup(ctx) {
   const norm = (x) => String(x || '').trim().toLowerCase();
   const fail = (res, e, code = 500) => res.status(code).json({ ok: false, error: (e && e.message) || String(e) });
   const isScoped = (req) => !!req.user && (req.user.role !== 'admin' || (req.user.regions || []).length > 0);
+  // Deteksi versi RouterOS dari /system/resource/print. Sejak 7.18 PPP profile memakai
+  // Queue Type Rx dan Tx terpisah (di API tetap satu properti `queue-type` berformat rx/tx).
+  function parseRosVersion(v) {
+    const m = /^(\d+)\.(\d+)(?:\.(\d+))?/.exec(String(v || '').trim());
+    if (!m) return null;
+    return { major: +m[1], minor: +m[2], patch: +(m[3] || 0), text: `${m[1]}.${m[2]}${m[3] !== undefined ? '.' + m[3] : ''}` };
+  }
+  const isDualQueueVersion = (v) => { const x = parseRosVersion(v); return !!x && (x.major > 7 || (x.major === 7 && x.minor >= 18)); };
+  // Bentuk nilai queue-type untuk ditulis ke satu router sesuai versi RouterOS-nya.
+  // ROS 7.18+: rx/tx (mis. "SFq - PKT/default-small"). ROS lama: satu nilai.
+  function queueTypeFor(pk, dual) {
+    const rx = text(pk.queueTypeRx, 64);
+    const tx = text(pk.queueTypeTx, 64);
+    const legacy = text(pk.queueType, 64);
+    if (dual) {
+      if (rx || tx) return `${rx || 'default'}/${tx || 'default'}`;
+      return legacy;
+    }
+    if (rx) return rx;
+    if (tx) return tx;
+    if (legacy.includes('/')) return legacy.split('/')[0].trim() || legacy;
+    return legacy;
+  }
   const load = () => { const l = rd(FILE, []); return Array.isArray(l) ? l : []; };
   const save = (l) => wr(FILE, l);
   const regionsAll = () => (rd('regions.json', []) || []);
@@ -49,6 +72,13 @@ module.exports = function setup(ctx) {
     const same = pk.down.v === pk.up.v && pk.down.u === pk.up.u;
     return (same ? n(pk.down) : `${n(pk.down)}-${n(pk.up)}`) + (pk.speedType === 'burst' ? '-Burst' : '');
   }
+  // Nama IP pool otomatis dari billing: POOL-<nama paket> (spasi diganti tanda hubung).
+  function autoPoolName(name) {
+    return ('POOL-' + String(name || '').trim().replace(/\s+/g, '-')).slice(0, 64);
+  }
+  // Validasi rentang IP pool IPv4 RouterOS: "10.10.0.2-10.10.0.254" atau beberapa dipisah koma.
+  const POOL_RANGE_RE = /^\s*\d{1,3}(?:\.\d{1,3}){3}(?:-\d{1,3}(?:\.\d{1,3}){3})?(?:\s*,\s*\d{1,3}(?:\.\d{1,3}){3}(?:-\d{1,3}(?:\.\d{1,3}){3})?)*\s*$/;
+  const validPoolRange = (s) => POOL_RANGE_RE.test(String(s || '')) && String(s).split(/[.,-]/).every((n) => { const v = Number(String(n).trim()); return String(n).trim() === '' || (Number.isInteger(v) && v >= 0 && v <= 255); });
   // "10M/10M 20M/20M 8M/8M 8/8" -> objek (null jika tidak dikenali)
   function parseOne(tok) {
     const m = /^(\d+(?:\.\d+)?)([kKmMgG]?)$/.exec(tok || ''); if (!m) return null;
@@ -125,7 +155,20 @@ module.exports = function setup(ctx) {
     // Bila field tidak dikirim, nilai lama dipertahankan supaya edit lain tidak menghapusnya.
     o.parentQueue = b.parentQueue === undefined ? (cur ? text(cur.parentQueue, 64) : '') : text(b.parentQueue, 64);
     o.ranges = text(b.ranges, 200); o.queueType = text(b.queueType, 64); o.insertQueue = text(b.insertQueue, 64);
-    if (/[\s"]/.test(o.local) || BAD_NAME.test(o.pool) || BAD_NAME.test(o.parentQueue) || BAD_NAME.test(o.queueType) || BAD_NAME.test(o.insertQueue) || BAD_NAME.test(o.ranges)) {
+    const qRx = b.queueTypeRx === undefined ? (cur ? text(cur.queueTypeRx, 64) : '') : text(b.queueTypeRx, 64);
+    const qTx = b.queueTypeTx === undefined ? (cur ? text(cur.queueTypeTx, 64) : '') : text(b.queueTypeTx, 64);
+    o.queueTypeRx = qRx; o.queueTypeTx = qTx;
+    if (b.queueType === undefined) {
+      // Klien lama hanya mengirim queueType (mungkin sudah berformat rx/tx).
+      if (!o.queueType && cur) o.queueType = text(cur.queueType, 64);
+      if (o.queueType && !o.queueTypeRx && !o.queueTypeTx && !cur) {
+        if (o.queueType.includes('/')) { const p = o.queueType.split('/'); o.queueTypeRx = p[0].trim(); o.queueTypeTx = p.slice(1).join('/').trim(); }
+        else o.queueTypeRx = o.queueType;
+      }
+    } else if (b.queueType === '' && (qRx || qTx)) {
+      o.queueType = qRx && qTx ? `${qRx}/${qTx}` : (qRx || qTx);
+    }
+    if (/[\s"]/.test(o.local) || BAD_NAME.test(o.pool) || BAD_NAME.test(o.parentQueue) || BAD_NAME.test(o.queueType) || BAD_NAME.test(o.queueTypeRx) || BAD_NAME.test(o.queueTypeTx) || BAD_NAME.test(o.insertQueue) || BAD_NAME.test(o.ranges)) {
       return { error: 'Local address / IP pool / range / parent queue / queue type tidak valid.' };
     }
     // Router yang berlaku untuk paket (ceklis di form). Kosong = semua router wilayah (data lama).
@@ -155,28 +198,105 @@ module.exports = function setup(ctx) {
     const set = new Set(want);
     return all.filter((r) => set.has(r.id));
   };
-  async function syncProfile(pk, { forceRate }) {
-    const rate = buildRateLimit(pk);
+  async function readRosVersion(conn) {
+    try {
+      const r = await rosWrite(conn, '/system/resource/print', ['=.proplist=version'], 10000);
+      return (r && r[0] && r[0].version) || '';
+    } catch (e) { return ''; }
+  }
+  const normRate = (s) => String(s || '').trim().toLowerCase().replace(/\s+/g, '');
+  function desiredProfileFields(pk, dual) {
+    return {
+      'rate-limit': buildRateLimit(pk),
+      'local-address': text(pk.local, 45),
+      'remote-address': text(pk.pool, 64) || text(pk.ranges, 200),
+      'parent-queue': text(pk.parentQueue, 64),
+      'queue-type': queueTypeFor(pk, dual),
+      'insert-queue-before': text(pk.insertQueue, 64),
+    };
+  }
+  function oldCatalogValue(old, key) {
+    if (!old) return '';
+    if (key === 'local-address') return text(old.local, 45);
+    if (key === 'remote-address') return text(old.pool, 64) || text(old.ranges, 200);
+    if (key === 'parent-queue') return text(old.parentQueue, 64);
+    if (key === 'queue-type') {
+      if (old.queueTypeRx || old.queueTypeTx) return `${old.queueTypeRx || 'default'}/${old.queueTypeTx || 'default'}`;
+      return text(old.queueType, 64);
+    }
+    if (key === 'insert-queue-before') return text(old.insertQueue, 64);
+    if (key === 'rate-limit') return buildRateLimit(old);
+    return '';
+  }
+  function sameQueueType(cur, want, dual) {
+    const c = String(cur || '').trim(), w = String(want || '').trim();
+    if (!w) return !c;
+    if (c === w || c.toLowerCase() === w.toLowerCase()) return true;
+    if (dual && !w.includes('/') && c.toLowerCase().startsWith(w.toLowerCase() + '/')) return true;
+    if (dual && w.includes('/')) {
+      const [wr, wt] = w.split('/');
+      const [cr, ct] = c.split('/');
+      return (cr || '').toLowerCase() === (wr || '').toLowerCase() && (ct || '').toLowerCase() === (wt || '').toLowerCase();
+    }
+    return false;
+  }
+  async function syncProfile(pk, { old, ensurePool } = {}) {
     const rows = await mapWithConcurrency(routersFor(pk.region, pk.routerIds), 3, async (r) => {
       let conn;
       try {
         conn = await connectWithCreds({ host: r.host, user: r.user, password: r.password || '', port: r.port, ssl: !!r.ssl });
-        const found = await rosWrite(conn, '/ppp/profile/print', ['?name=' + pk.profileName, '=.proplist=.id,rate-limit'], 15000);
+        const version = await readRosVersion(conn);
+        const dual = isDualQueueVersion(version);
+        let poolStatus = '';
+        if (ensurePool && pk.pool) {
+          const existing = await rosWrite(conn, '/ip/pool/print', ['?name=' + pk.pool, '=.proplist=.id,name,ranges'], 15000);
+          if (!existing.length) {
+            await rosWrite(conn, '/ip/pool/add', ['=name=' + pk.pool, '=ranges=' + text(pk.ranges, 200)], 15000);
+            poolStatus = 'dibuat';
+          } else {
+            poolStatus = 'sudah ada';
+          }
+        }
+        const found = await rosWrite(conn, '/ppp/profile/print', ['?name=' + pk.profileName, '=.proplist=.id,name,rate-limit,local-address,remote-address,parent-queue,queue-type,insert-queue-before'], 15000);
+        const want = desiredProfileFields(pk, dual);
         if (!found.length) {
-          const p = ['=name=' + pk.profileName, '=rate-limit=' + rate];
-          if (pk.local) p.push('=local-address=' + pk.local);
-          if (pk.pool) p.push('=remote-address=' + pk.pool);
-          else if (pk.ranges) p.push('=remote-address=' + pk.ranges);
-          if (pk.parentQueue) p.push('=parent-queue=' + pk.parentQueue);
-          if (pk.queueType) p.push('=queue-type=' + pk.queueType);
+          const p = ['=name=' + pk.profileName, '=rate-limit=' + want['rate-limit']];
+          if (want['local-address']) p.push('=local-address=' + want['local-address']);
+          if (want['remote-address']) p.push('=remote-address=' + want['remote-address']);
+          if (want['parent-queue']) p.push('=parent-queue=' + want['parent-queue']);
+          if (want['queue-type']) p.push('=queue-type=' + want['queue-type']);
+          if (want['insert-queue-before']) p.push('=insert-queue-before=' + want['insert-queue-before']);
           await rosWrite(conn, '/ppp/profile/add', p, 15000);
-          return { router: r.label, status: 'dibuat' };
+          return { router: r.label, status: 'dibuat', version, queueMode: dual ? 'dual' : 'single', pool: poolStatus };
         }
-        if (forceRate && (found[0]['rate-limit'] || '') !== rate) {
-          await rosWrite(conn, '/ppp/profile/set', ['=.id=' + found[0]['.id'], '=rate-limit=' + rate], 15000);
-          return { router: r.label, status: 'diperbarui' };
+        const cur = found[0];
+        const params = ['=.id=' + cur['.id']];
+        const changed = [];
+        for (const k of ['rate-limit', 'local-address', 'remote-address', 'parent-queue', 'queue-type', 'insert-queue-before']) {
+          const wantV = want[k];
+          const curV = String(cur[k] == null ? '' : cur[k]).trim();
+          if (wantV) {
+            const same = k === 'rate-limit' ? normRate(curV) === normRate(wantV)
+              : k === 'queue-type' ? sameQueueType(curV, wantV, dual)
+              : curV === wantV;
+            if (same) continue;
+            params.push(`=${k}=${wantV}`);
+            changed.push(k);
+          } else if (oldCatalogValue(old, k)) {
+            // Dikosongkan lewat Edit Paket -> kembalikan ke default router.
+            if (k === 'rate-limit') continue;
+            if (!curV || curV.toLowerCase() === 'none') continue;
+            if (k === 'parent-queue' || k === 'insert-queue-before') params.push(`=${k}=none`);
+            else if (k === 'queue-type') params.push('=queue-type=default');
+            else params.push(`=${k}=`);
+            changed.push(k);
+          }
         }
-        return { router: r.label, status: 'sudah ada' };
+        if (changed.length) {
+          await rosWrite(conn, '/ppp/profile/set', params, 15000);
+          return { router: r.label, status: 'diperbarui', changes: changed, version, queueMode: dual ? 'dual' : 'single', pool: poolStatus };
+        }
+        return { router: r.label, status: 'sudah ada', version, queueMode: dual ? 'dual' : 'single', pool: poolStatus };
       } catch (e) { return { router: r.label, status: 'gagal', error: (e && e.message) || String(e) }; }
       finally { if (conn) safeClose(conn); }
     });
@@ -208,7 +328,8 @@ module.exports = function setup(ctx) {
     res.json({ ok: true, regions, data: list.map(pub) });
   });
 
-  // Pilihan IP Pool, Parent Queue, dan Queue Type dibaca langsung dari router wilayah (form katalog)
+  // Pilihan IP Pool, Parent Queue, dan Queue Type dibaca langsung dari router wilayah (form katalog).
+  // Versi RouterOS tiap router dideteksi untuk menentukan mode Queue Type (single vs Rx/Tx sejak 7.18).
   app.get('/api/catalog/options', async (req, res) => {
     try {
       const region = text(req.query.region, 80);
@@ -218,37 +339,95 @@ module.exports = function setup(ctx) {
       if (!reg) return fail(res, 'Wilayah tidak ditemukan.', 404);
       const selIds = req.query.routerIds !== undefined ? String(req.query.routerIds || '').split(',').map((x) => x.trim()).filter(Boolean) : null;
       const routers = selIds && selIds.length ? routersFor(reg.name, selIds) : routersOf(reg.name);
-      if (!routers.length) return res.json({ ok: true, region: reg.name, router: null, pools: [], queues: [], queueTypes: [], errors: [selIds && selIds.length ? 'Router yang dicentang tidak aktif di wilayah ini.' : 'Belum ada router aktif di wilayah ini.'] });
-      const errors = [];
-      for (const r of routers) {
-        let conn;
+      if (!routers.length) return res.json({ ok: true, region: reg.name, router: null, pools: [], queues: [], queueTypes: [], versions: [], queueMode: 'single', errors: [selIds && selIds.length ? 'Router yang dicentang tidak aktif di wilayah ini.' : 'Belum ada router aktif di wilayah ini.'] });
+      const results = await mapWithConcurrency(routers, 3, async (r) => {
+        let conn; const errors = []; const pools = []; const queues = []; const queueTypes = []; let version = '';
         try {
           conn = await connectWithCreds({ host: r.host, user: r.user, password: r.password || '', port: r.port, ssl: !!r.ssl });
           const run = async (label, cmd, params) => {
             try { return await rosWrite(conn, cmd, params, 15000); }
-            catch (e) { try { return await rosWrite(conn, cmd, [], 15000); } catch (e2) { errors.push(`${label}: ${(e2 && e2.message) || e2}`); return []; } }
+            catch (e) { try { return await rosWrite(conn, cmd, [], 15000); } catch (e2) { errors.push(`${label} (${r.label}): ${(e2 && e2.message) || e2}`); return []; } }
           };
+          const sys = await run('Versi RouterOS', '/system/resource/print', ['=.proplist=version']);
+          version = (sys[0] && sys[0].version) || '';
           const poolsRaw = await run('IP pool', '/ip/pool/print', ['=.proplist=name,ranges']);
           const tree = await run('Queue Tree', '/queue/tree/print', ['=.proplist=name']);
           const simple = await run('Simple Queue', '/queue/simple/print', ['=.proplist=name,dynamic']);
           const qTypes = await run('Queue Type', '/queue/type/print', ['=.proplist=name']);
           const seen = new Set();
-          const queues = [];
           tree.filter((x) => x.name).forEach((x) => { if (!seen.has(x.name)) { seen.add(x.name); queues.push({ name: x.name, type: 'Queue Tree' }); } });
           simple.filter((x) => x.dynamic !== 'true' && x.name).forEach((x) => { if (!seen.has(x.name)) { seen.add(x.name); queues.push({ name: x.name, type: 'Simple Queue' }); } });
-          return res.json({
-            ok: true, region: reg.name,
-            router: { id: r.id, label: r.label },
-            pools: poolsRaw.filter((x) => x.name).map((x) => ({ name: x.name, ranges: x.ranges || '' })),
-            queues,
-            queueTypes: qTypes.map((x) => x.name).filter(Boolean),
-            errors,
-          });
+          poolsRaw.filter((x) => x.name).forEach((x) => pools.push({ name: x.name, ranges: x.ranges || '' }));
+          qTypes.map((x) => x.name).filter(Boolean).forEach((x) => queueTypes.push(x));
+          return { ok: true, id: r.id, label: r.label, version, dual: isDualQueueVersion(version), pools, queues, queueTypes, errors };
         } catch (e) {
           errors.push(`${r.label}: ${(e && e.message) || e}`);
+          return { ok: false, id: r.id, label: r.label, version, dual: isDualQueueVersion(version), pools, queues, queueTypes, errors };
         } finally { if (conn) { try { safeClose(conn); } catch (e) { /* abaikan */ } } }
-      }
-      res.json({ ok: true, region: reg.name, router: null, pools: [], queues: [], queueTypes: [], errors });
+      });
+      const poolMap = new Map(); const queueMap = new Map(); const qtSet = new Set(); const errors = [];
+      const versions = [];
+      results.forEach((x) => {
+        versions.push({ id: x.id, label: x.label, version: x.version || '', dual: !!x.dual });
+        (x.errors || []).forEach((e) => errors.push(e));
+        x.pools.forEach((p) => { if (!poolMap.has(p.name)) poolMap.set(p.name, p); });
+        x.queues.forEach((q) => { if (!queueMap.has(q.name)) queueMap.set(q.name, q); });
+        x.queueTypes.forEach((q) => qtSet.add(q));
+      });
+      const dualCount = results.filter((x) => x.dual).length;
+      const queueMode = dualCount === 0 ? 'single' : (dualCount === results.length ? 'dual' : 'mixed');
+      const firstOk = results.find((x) => x.ok);
+      res.json({
+        ok: true, region: reg.name,
+        router: firstOk ? { id: firstOk.id, label: firstOk.label } : null,
+        pools: [...poolMap.values()],
+        queues: [...queueMap.values()],
+        queueTypes: [...qtSet],
+        versions,
+        queueMode,
+        errors,
+      });
+    } catch (e) { fail(res, e); }
+  });
+
+  // Status PPP profile di tiap router yang terlihat (untuk badge Tersinkron & info local/pool/range di kartu paket)
+  const statusCache = new Map();
+  app.get('/api/catalog/status', async (req, res) => {
+    try {
+      const routers = visibleRouters(req); const now = Date.now();
+      const results = await mapWithConcurrency(routers, 3, async (r) => {
+        const hit = statusCache.get(r.id);
+        if (hit && now - hit.t < 30000 && !req.query.fresh) return { r, ...hit.v };
+        let conn;
+        try {
+          conn = await connectWithCreds({ host: r.host, user: r.user, password: r.password || '', port: r.port, ssl: !!r.ssl });
+          const version = await readRosVersion(conn);
+          const rows = await rosWrite(conn, '/ppp/profile/print', ['=.proplist=name,local-address,remote-address,rate-limit,parent-queue,queue-type,insert-queue-before'], 20000);
+          const profiles = {};
+          rows.forEach((x) => {
+            if (!x.name) return;
+            profiles[x.name] = {
+              local: x['local-address'] || '', remote: x['remote-address'] || '', rateLimit: x['rate-limit'] || '',
+              parentQueue: x['parent-queue'] || '', queueType: x['queue-type'] || '', insertQueue: x['insert-queue-before'] || '',
+            };
+          });
+          const poolRanges = {};
+          try {
+            const pr = await rosWrite(conn, '/ip/pool/print', ['=.proplist=name,ranges'], 15000);
+            pr.forEach((x) => { if (x.name) poolRanges[x.name] = x.ranges || ''; });
+          } catch (e) { /* pool opsional */ }
+          const v = { ok: true, version, dual: isDualQueueVersion(version), profiles, poolRanges };
+          statusCache.set(r.id, { t: now, v });
+          return { r, ...v };
+        } catch (e) {
+          return { r, ok: false, version: '', dual: false, profiles: {}, poolRanges: {}, error: (e && e.message) || String(e) };
+        } finally { if (conn) safeClose(conn); }
+      });
+      const list = results.map(({ r, ok, version, dual, profiles, poolRanges, error }) => ({
+        id: r.id, label: r.label, region: r.region, ok: !!ok, version: version || '', dual: !!dual,
+        profiles: profiles || {}, poolRanges: poolRanges || {}, error: error || '',
+      }));
+      res.json({ ok: true, routers: list, errors: list.filter((x) => !x.ok).map((x) => `${x.label}: ${x.error}`) });
     } catch (e) { fail(res, e); }
   });
 
@@ -259,10 +438,26 @@ module.exports = function setup(ctx) {
     if (!canSee(req, o.region)) return fail(res, 'Wilayah ini di luar akses akun Anda.', 403);
     const list = load();
     const c = conflict(list, o); if (c) return fail(res, c, 400);
+    // Buat IP pool baru dari billing: POOL-<nama paket> memakai rentang Range IP.
+    const createPool = flag((req.body || {}).createPool);
+    if (createPool) {
+      const poolName = autoPoolName(o.name);
+      if (BAD_NAME.test(poolName) || !poolName || poolName.length > 64) return fail(res, 'Nama IP pool otomatis tidak valid.', 400);
+      if (!o.ranges) return fail(res, 'Range IP wajib diisi untuk membuat IP pool otomatis.', 400);
+      if (!validPoolRange(o.ranges)) return fail(res, 'Format Range IP tidak valid. Contoh: 10.20.0.10-10.20.0.200', 400);
+      o.pool = poolName;
+    }
     const pk = { id: crypto.randomUUID(), ...o, createdAt: new Date().toISOString(), updatedAt: new Date().toISOString() };
     try {
       list.push(pk); save(list); savePrice(pk, pk.price);
-      const sync = await syncProfile(pk, { forceRate: false });
+      const sync = await syncProfile(pk, { ensurePool: createPool });
+      if (createPool) {
+        const made = sync.filter((x) => x.pool === 'dibuat').length;
+        const notes = [`IP pool "${pk.pool}" ${made ? `dibuat di ${made} router` : 'sudah tersedia/tidak dibuat baru'}.`];
+        const bad = syncTxt(sync);
+        audit(req, 'Tambah paket katalog', `${pk.name} (profile ${pk.profileName}, pool ${pk.pool}, wilayah ${pk.region})`);
+        return res.json({ ok: true, data: pub(pk), sync, poolName: pk.pool, warning: (bad ? bad + ' ' : '') + notes.join(' ') });
+      }
       audit(req, 'Tambah paket katalog', `${pk.name} (profile ${pk.profileName}, wilayah ${pk.region})`);
       res.json({ ok: true, data: pub(pk), sync, warning: syncTxt(sync) });
     } catch (e) { fail(res, e); }
@@ -282,8 +477,7 @@ module.exports = function setup(ctx) {
     const pk = { ...old, ...o, id: old.id, updatedAt: new Date().toISOString() };
     try {
       list[i] = pk; save(list); savePrice(pk, pk.price);
-      const rateChanged = buildRateLimit(old) !== buildRateLimit(pk) || old.profileName !== pk.profileName;
-      const sync = await syncProfile(pk, { forceRate: rateChanged });
+      const sync = await syncProfile(pk, { old });
       audit(req, 'Edit paket katalog', `${pk.name} (profile ${pk.profileName}, wilayah ${pk.region})`);
       const note = old.profileName !== pk.profileName ? `Profile lama "${old.profileName}" di MikroTik tidak diubah/dihapus (masih dipakai pelanggan lama). ` : '';
       res.json({ ok: true, data: pub(pk), sync, warning: note + syncTxt(sync) });

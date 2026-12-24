@@ -33,6 +33,7 @@ module.exports = function setup(ctx) {
   const SE_USERS_FILE = 'softether-users.json';
   const OVPN_FILE = 'openvpn.json';
   const OVPN_USERS_FILE = 'openvpn-users.json';
+  const NAS_FILE = 'nas.json';
   const OVPN_DIR = '/etc/openvpn/pulse';
   const OVPN_USERS_TXT = path.join(OVPN_DIR, 'users.txt');
   const OVPN_CCD_DIR = path.join(OVPN_DIR, 'ccd');
@@ -200,6 +201,29 @@ PostDown = iptables -D FORWARD -i %i -j ACCEPT; iptables -D FORWARD -o %i -j ACC
     return Array.isArray(d && d.peers) ? d.peers : [];
   }
   function savePeers(peers) { wr(PEER_FILE, { updatedAt: nowIso(), peers }); }
+
+  // --------------------------------------------------- Penyimpanan NAS
+  // NAS sekarang entitas mandiri (bukan turunan router): dibuat dulu di halaman
+  // NAS, akun VPN-nya diprovisi saat NAS dibuat, lalu router MikroTik memilih NAS.
+  function nasRecords() {
+    const d = rd(NAS_FILE, { items: [] });
+    if (Array.isArray(d)) return d;
+    return Array.isArray(d && d.items) ? d.items : [];
+  }
+  function saveNasRecords(items) { wr(NAS_FILE, { updatedAt: nowIso(), items }); }
+  const nasKey = (n) => String((n && (n.accountKey || n.id)) || '');
+  function getNas(id) {
+    const key = String(id || '');
+    if (!key) return null;
+    return nasRecords().find((n) => n && n.id === key) || null;
+  }
+  function accountKeyForRouter(router) {
+    if (router && router.nasId) {
+      const n = getNas(router.nasId);
+      if (n) return nasKey(n);
+    }
+    return router && router.id;
+  }
 
   let wgScopeCache = '';
   function wgScope() {
@@ -945,54 +969,153 @@ PostDown = iptables -D FORWARD -i %i -j ACCEPT; iptables -D FORWARD -o %i -j ACC
   }
 
   // --------------------------------------------------- Daftar NAS VPN
-  // NAS = akun VPN per router/wilayah yang bisa dipakai router MikroTik
-  // untuk tunnel Pulse (satu kartu per router, prioritas OpenVPN > WireGuard > SoftEther).
+  // NAS = entitas mandiri yang menyimpan akun VPN (default OpenVPN) + wilayah.
+  // Router MikroTik baru memilih salah satu NAS saat dibuat.
   async function nasList(req) {
     const c = config();
     const ovSt = await ovpnStatus().catch(() => ({}));
     const wgSt = await serverStatus().catch(() => null);
     const seSt = await seStatus().catch(() => null);
-    const ovUsers = ovpnUsers();
-    const seMap = seUsers();
     const peers = readPeers();
     let dump = null;
     try { dump = await wgDumpAny(); } catch (e) { dump = null; }
-    const routers = typeof visibleRouters === 'function' ? visibleRouters(req, { includeDisabled: true }) : loadRouters();
-    const out = [];
-    for (const r of routers) {
-      const ov = ovUsers[r.id];
-      const se = seMap[r.id];
-      const peer = peers.find((p) => p.routerId === r.id);
-      const base = {
-        routerId: r.id, name: r.label || r.host, host: r.host || '', region: r.region || '',
-        routerEnabled: r.enabled !== false, mode: 'VPN', endpoint: c.endpoint, isolirPort: c.isolirPort,
-        version: (peer && peer.version) || '',
-        wireguardSupported: peer ? peer.wireguardSupported !== false : null,
-        isolirProfile: (peer && peer.isolirProfile) || r.isolirProfile || '',
-        isolirInfo: peer ? { profile: peer.isolirProfile || '', version: peer.version || '', generatedAt: peer.generatedAt || '' } : null,
+    const routers = typeof loadRouters === 'function' ? loadRouters() : [];
+    const items = nasRecords().filter((n) => n && (!req || !req.user || regionAllowed(req.user, n.region)));
+    return items.map((n) => {
+      const key = nasKey(n);
+      const proto = String(n.protocol || 'openvpn').toLowerCase();
+      const peer = proto === 'wireguard' ? peers.find((p) => p.routerId === key) : null;
+      const linked = routers.filter((r) => r.nasId === n.id || (n.legacyRouterId && r.id === n.legacyRouterId));
+      const active = proto === 'wireguard' ? !!(wgSt && wgSt.active)
+        : (proto === 'softether' ? !!(seSt && seSt.active) : !!ovSt.active);
+      const online = proto === 'wireguard' && peer && dump ? !!peerStatus(peer, dump).online : active;
+      return {
+        ...n,
+        id: n.id,
+        name: n.name || n.id,
+        description: n.description || '',
+        connectionMode: 'vpn',
+        region: n.region || '',
+        protocol: proto,
+        kind: n.kind || proto,
+        type: n.type || (proto === 'wireguard' ? 'WireGuard' : (proto === 'softether' ? 'SoftEther' : 'OpenVPN')),
+        serverIp: n.serverIp || c.endpoint,
+        endpoint: c.endpoint,
+        port: n.port || (proto === 'wireguard' ? c.port : (proto === 'openvpn' ? OVPN_PORT : 443)),
+        tunnelIp: n.tunnelIp || (proto === 'wireguard' ? WG_SERVER_IP : (proto === 'softether' ? SE_SERVER_IP : OVPN_SERVER_IP)),
+        network: n.network || (proto === 'wireguard' ? WG_NET : (proto === 'softether' ? SE_NET : OVPN_NET)),
+        address: (peer && peer.address) || n.address || '',
+        username: n.username || '',
+        secret: (peer && peer.privateKey) || n.secret || '',
+        publicKey: (peer && peer.publicKey) || n.publicKey || '',
+        active,
+        online,
+        serviceActive: active,
+        linkedRouters: linked.map((r) => ({ id: r.id, label: r.label, host: r.host || '', region: r.region || '', enabled: r.enabled !== false })),
+        routerId: linked.length ? linked[0].id : null,
+        createdAt: n.createdAt || '',
+        updatedAt: n.updatedAt || '',
       };
-      if (ov) {
-        out.push({ ...base, id: r.id + '|openvpn', kind: 'openvpn', type: 'OpenVPN', protocol: 'tcp',
-          serverIp: c.endpoint, tunnelIp: OVPN_SERVER_IP, port: OVPN_PORT, network: OVPN_NET,
-          username: ov.username || '', address: ov.address || '', secret: ov.password || '',
-          createdAt: ov.createdAt || '', active: !!ovSt.active, online: false });
-      }
-      if (peer) {
-        out.push({ ...base, id: r.id + '|wireguard', kind: 'wireguard', type: 'WireGuard', protocol: 'udp',
-          serverIp: c.endpoint, tunnelIp: WG_SERVER_IP, port: c.port, network: WG_NET,
-          username: 'peer-' + String(r.label || r.host || '').toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, ''),
-          address: peer.address || '', secret: peer.privateKey || '', publicKey: peer.publicKey || '',
-          createdAt: peer.createdAt || '', active: !!(wgSt && wgSt.active),
-          online: !!(peer && dump && peerStatus(peer, dump).online) });
-      }
-      if (se) {
-        out.push({ ...base, id: r.id + '|softether', kind: 'softether', type: 'SoftEther', protocol: 'tcp',
-          serverIp: c.endpoint, tunnelIp: SE_SERVER_IP, port: 443, network: SE_NET,
-          username: se.username || '', address: '', secret: se.password || '',
-          createdAt: se.createdAt || '', active: !!(seSt && seSt.active), online: false });
-      }
+    });
+  }
+
+  // Provisi / pastikan akun VPN milik NAS (OpenVPN default; WireGuard/SoftEther utk migrasi).
+  async function provisionNasAccount(nas, protocol) {
+    const proto = String(protocol || nas.protocol || 'openvpn').toLowerCase();
+    const key = nas.accountKey || nas.id;
+    nas.protocol = proto === 'wireguard' ? 'wireguard' : (proto === 'softether' ? 'softether' : 'openvpn');
+    nas.accountKey = key;
+    const c = config();
+    if (nas.protocol === 'openvpn') {
+      const st = await ovpnStatus();
+      if (!st.installed) throw new Error('OpenVPN belum terpasang di server ini.');
+      if (!st.active) throw new Error('Layanan OpenVPN belum aktif. Hubungi admin server.');
+      const user = await ovpnEnsureUser({ id: key, label: nas.name || 'NAS', host: '' });
+      Object.assign(nas, {
+        kind: 'openvpn', type: 'OpenVPN', protocol: 'openvpn',
+        serverIp: c.endpoint, port: OVPN_PORT, tunnelIp: OVPN_SERVER_IP, network: OVPN_NET,
+        username: user.username || '', secret: user.password || '', address: user.address || '',
+      });
+      return nas;
     }
-    return out;
+    if (nas.protocol === 'wireguard') {
+      const st = await ensureServer();
+      if (!st.active) throw new Error('VPN server WireGuard belum aktif. Siapkan VPN server terlebih dahulu.');
+      let peers = readPeers();
+      let peer = peers.find((p) => p.routerId === key);
+      if (!peer) {
+        let privateKey, publicKey;
+        if (wgOnHost()) {
+          privateKey = run('wg', ['genkey']);
+          publicKey = run('wg', ['pubkey'], { input: privateKey + '\n' });
+        } else {
+          const kg = await hostAgent('POST', '/vpn/wireguard/keygen', {});
+          if (!kg || !kg.ok || !kg.data || !kg.data.privateKey) throw new Error((kg && kg.error) || 'Gagal membuat kunci WireGuard di server.');
+          privateKey = String(kg.data.privateKey).trim();
+          publicKey = String(kg.data.publicKey || '').trim();
+        }
+        peer = {
+          routerId: key, routerLabel: nas.name || 'NAS', region: nas.region || '',
+          address: allocateAddress(peers), privateKey, publicKey, createdAt: nowIso(),
+        };
+        peers.push(peer);
+        savePeers(peers);
+      }
+      await applyPeers();
+      peer = readPeers().find((p) => p.routerId === key) || peer;
+      const slug = String(nas.name || 'nas').toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '');
+      Object.assign(nas, {
+        kind: 'wireguard', type: 'WireGuard', protocol: 'wireguard',
+        serverIp: c.endpoint, port: c.port, tunnelIp: WG_SERVER_IP, network: WG_NET,
+        username: 'peer-' + (slug || 'nas'), address: peer.address || '',
+        secret: peer.privateKey || '', publicKey: peer.publicKey || '',
+      });
+      return nas;
+    }
+    if (nas.protocol === 'softether') {
+      const st = await seStatus();
+      if (!st.installed) throw new Error('SoftEther belum terpasang di server ini.');
+      if (!st.active) throw new Error('Layanan SoftEther belum aktif. Hubungi admin server.');
+      const user = await seEnsureUser({ id: key, label: nas.name || 'NAS', host: '' });
+      Object.assign(nas, {
+        kind: 'softether', type: 'SoftEther', protocol: 'softether',
+        serverIp: c.endpoint, port: 443, tunnelIp: SE_SERVER_IP, network: SE_NET,
+        username: user.username || '', secret: user.password || '', address: '',
+      });
+      return nas;
+    }
+    throw new Error('Protokol NAS tidak dikenal.');
+  }
+
+  // Bangun skrip .rsc untuk NAS (pakai router terkait bila ada, atau data NAS saja).
+  async function scriptForNas(nas, version) {
+    const proto = String(nas.protocol || 'openvpn').toLowerCase();
+    const key = nasKey(nas);
+    const routers = typeof loadRouters === 'function' ? loadRouters() : [];
+    const linked = routers.find((r) => r.nasId === nas.id)
+      || (nas.legacyRouterId ? routers.find((r) => r.id === nas.legacyRouterId) : null);
+    const base = linked || { label: nas.name || 'NAS', region: nas.region || '', host: nas.address || '', isolirProfile: '' };
+    const rctx = { ...base, id: key, label: base.label || nas.name || 'NAS' };
+    const vq = String(version || '') === '6' ? 6 : (String(version || '') === '7' ? 7 : 0);
+    const infoFor = () => ({ version: vq ? vq + '.x' : '', major: vq, board: '', profiles: [] });
+    if (proto === 'openvpn') {
+      const ov = ovpnUsers()[key];
+      if (!ov) return null;
+      return Object.assign(buildOvpnScript(rctx, infoFor(), ov), { vpnType: 'openvpn', address: ov.address || '' });
+    }
+    if (proto === 'wireguard') {
+      const peer = readPeers().find((p) => p.routerId === key);
+      if (!peer) return null;
+      const serverKey = await getServerPublicKey();
+      if (!serverKey) throw new Error('Public key VPN server tidak ditemukan.');
+      return Object.assign(buildScript(rctx, Object.assign(infoFor(), { serverPublicKey: serverKey }), peer), { vpnType: 'wireguard', address: peer.address || '' });
+    }
+    if (proto === 'softether') {
+      const se = seUsers()[key];
+      if (!se) return null;
+      return Object.assign(buildSeScript(rctx, infoFor(), se, 'sstp'), { vpnType: 'softether', address: '' });
+    }
+    return null;
   }
 
   // Provision akun VPN + skrip awal untuk router baru (tanpa perlu konek ke router).
@@ -1048,8 +1171,9 @@ PostDown = iptables -D FORWARD -i %i -j ACCEPT; iptables -D FORWARD -o %i -j ACC
   // Skrip untuk router yang sudah punya akun VPN (tanpa konek ke router).
   async function scriptForRouter(router, kind, version) {
     const k = String(kind || '').toLowerCase();
-    const ov = ovpnUsers()[router.id];
-    const peer = readPeers().find((p) => p.routerId === router.id);
+    const accKey = accountKeyForRouter(router);
+    const ov = ovpnUsers()[accKey];
+    const peer = readPeers().find((p) => p.routerId === accKey);
     const vq = String(version || '') === '6' ? 6 : (String(version || '') === '7' ? 7 : 0);
     const baseInfo = (major) => ({ version: major + '.x', major, board: '', profiles: [] });
     if (k === 'wireguard') {
@@ -1078,6 +1202,180 @@ PostDown = iptables -D FORWARD -i %i -j ACCEPT; iptables -D FORWARD -o %i -j ACC
   }
 
   // ---------------------------------------------------------------- routes
+
+  // ----- NAS mandiri: CRUD -----
+  app.get('/api/nas', async (req, res) => {
+    try { res.json({ ok: true, data: await nasList(req) }); }
+    catch (e) { fail(res, e, 500); }
+  });
+
+  app.post('/api/nas', async (req, res) => {
+    try {
+      if (req.user && req.user.role === 'operator') return fail(res, 'Operator tidak bisa menambah NAS.', 403);
+      const b = req.body || {};
+      const name = String(b.name || '').trim().slice(0, 120);
+      const description = String(b.description == null ? '' : b.description).trim().slice(0, 240);
+      const region = String(b.region || '').trim().slice(0, 120);
+      const protoIn = String(b.protocol || 'openvpn').toLowerCase();
+      const protocol = protoIn === 'wireguard' || protoIn === 'wg' ? 'wireguard' : (protoIn === 'softether' ? 'softether' : 'openvpn');
+      if (!name) return fail(res, 'Nama NAS wajib diisi.');
+      if (!region) return fail(res, 'Wilayah NAS wajib dipilih.');
+      if (!regionAllowed(req.user, region)) return fail(res, 'Wilayah di luar akses akun Anda.', 403);
+      const items = nasRecords();
+      if (items.some((n) => String(n.name || '').trim().toLowerCase() === name.toLowerCase() && String(n.region || '').trim().toLowerCase() === region.toLowerCase())) {
+        return fail(res, 'Nama NAS sudah dipakai di wilayah ini.');
+      }
+      const id = 'nas_' + crypto.randomBytes(6).toString('hex');
+      const nas = {
+        id, name, description, connectionMode: 'vpn', region,
+        protocol, accountKey: id, createdAt: nowIso(), updatedAt: nowIso(),
+      };
+      await provisionNasAccount(nas, protocol);
+      nas.updatedAt = nowIso();
+      const fresh = nasRecords();
+      fresh.push(nas);
+      saveNasRecords(fresh);
+      audit(req, 'Tambah NAS', `${name} (${nas.type || protocol} · ${region})`);
+      const list = await nasList(req);
+      res.json({ ok: true, data: list.find((x) => x.id === id) || nas });
+    } catch (e) {
+      const msg = (e && e.message) || String(e);
+      fail(res, msg, /wajib|tidak valid|sudah dipakai/i.test(msg) ? 400 : 500);
+    }
+  });
+
+  app.post('/api/nas/migrate', async (req, res) => {
+    try {
+      if (req.user && req.user.role === 'operator') return fail(res, 'Operator tidak bisa memigrasikan NAS.', 403);
+      const c = config();
+      const routers = visibleRouters(req, { includeDisabled: true });
+      const items = nasRecords();
+      const seen = new Set(items.map((n) => `${nasKey(n)}|${String(n.protocol || 'openvpn').toLowerCase()}`));
+      const ov = ovpnUsers();
+      const se = seUsers();
+      const peers = readPeers();
+      let added = 0;
+      for (const r of routers) {
+        const baseName = String(r.label || r.host || 'Router').trim();
+        const add = (proto, type, extra) => {
+          const key = `${r.id}|${proto}`;
+          if (seen.has(key)) return;
+          seen.add(key);
+          const id = 'nas_' + crypto.randomBytes(6).toString('hex');
+          items.push({
+            id,
+            name: `${baseName} (${type})`,
+            description: 'Migrasi akun VPN router lama',
+            connectionMode: 'vpn',
+            region: r.region || '',
+            protocol: proto, kind: proto, type,
+            accountKey: r.id, legacyRouterId: r.id,
+            serverIp: c.endpoint,
+            createdAt: nowIso(), updatedAt: nowIso(),
+            ...extra,
+          });
+          added++;
+        };
+        if (ov[r.id]) {
+          add('openvpn', 'OpenVPN', {
+            port: OVPN_PORT, tunnelIp: OVPN_SERVER_IP, network: OVPN_NET,
+            username: ov[r.id].username || '', secret: ov[r.id].password || '', address: ov[r.id].address || '',
+          });
+        }
+        const peer = peers.find((p) => p.routerId === r.id);
+        if (peer) {
+          const slug = String(r.label || r.host || 'router').toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '');
+          add('wireguard', 'WireGuard', {
+            port: c.port, tunnelIp: WG_SERVER_IP, network: WG_NET,
+            username: 'peer-' + slug, secret: peer.privateKey || '', publicKey: peer.publicKey || '',
+            address: peer.address || '',
+          });
+        }
+        if (se[r.id]) {
+          add('softether', 'SoftEther', {
+            port: 443, tunnelIp: SE_SERVER_IP, network: SE_NET,
+            username: se[r.id].username || '', secret: se[r.id].password || '', address: '',
+          });
+        }
+      }
+      if (added) saveNasRecords(items);
+      audit(req, 'Migrasi NAS', `${added} NAS dari router lama`);
+      res.json({ ok: true, added, data: await nasList(req) });
+    } catch (e) { fail(res, e, 500); }
+  });
+
+  app.put('/api/nas/:id', async (req, res) => {
+    try {
+      if (req.user && req.user.role === 'operator') return fail(res, 'Operator tidak bisa mengubah NAS.', 403);
+      const items = nasRecords();
+      const idx = items.findIndex((n) => n.id === req.params.id);
+      if (idx === -1) return fail(res, 'NAS tidak ditemukan.', 404);
+      const cur = items[idx];
+      if (!regionAllowed(req.user, cur.region)) return fail(res, 'NAS ini di luar wilayah akun Anda.', 404);
+      const b = req.body || {};
+      const name = b.name === undefined ? String(cur.name || '') : String(b.name || '').trim().slice(0, 120);
+      const description = b.description === undefined ? String(cur.description || '') : String(b.description || '').trim().slice(0, 240);
+      const region = b.region === undefined ? String(cur.region || '') : String(b.region || '').trim().slice(0, 120);
+      if (!name) return fail(res, 'Nama NAS wajib diisi.');
+      if (!region) return fail(res, 'Wilayah NAS wajib dipilih.');
+      if (!regionAllowed(req.user, region)) return fail(res, 'Wilayah di luar akses akun Anda.', 403);
+      if (items.some((n, i) => i !== idx && String(n.name || '').trim().toLowerCase() === name.toLowerCase() && String(n.region || '').trim().toLowerCase() === region.toLowerCase())) {
+        return fail(res, 'Nama NAS sudah dipakai di wilayah ini.');
+      }
+      items[idx] = { ...cur, name, description, region, updatedAt: nowIso() };
+      saveNasRecords(items);
+      audit(req, 'Edit NAS', `${name} (${region})`);
+      const list = await nasList(req);
+      res.json({ ok: true, data: list.find((x) => x.id === cur.id) || items[idx] });
+    } catch (e) { fail(res, e, 500); }
+  });
+
+  app.delete('/api/nas/:id', async (req, res) => {
+    try {
+      if (req.user && req.user.role === 'operator') return fail(res, 'Operator tidak bisa menghapus NAS.', 403);
+      const items = nasRecords();
+      const nas = items.find((n) => n.id === req.params.id);
+      if (!nas) return fail(res, 'NAS tidak ditemukan.', 404);
+      if (!regionAllowed(req.user, nas.region)) return fail(res, 'NAS ini di luar wilayah akun Anda.', 404);
+      const routers = typeof loadRouters === 'function' ? loadRouters() : [];
+      const linked = routers.filter((r) => r.nasId === nas.id || (nas.legacyRouterId && r.id === nas.legacyRouterId));
+      if (linked.length) {
+        return fail(res, `NAS "${nas.name}" masih terhubung ke router ${linked.map((r) => r.label || r.host).join(', ')}. Hapus atau ubah router tersebut terlebih dahulu.`, 400);
+      }
+      const key = nasKey(nas);
+      const proto = String(nas.protocol || 'openvpn').toLowerCase();
+      const next = items.filter((n) => n.id !== nas.id);
+      const stillUsed = next.some((n) => nasKey(n) === key);
+      if (!stillUsed) {
+        if (proto === 'wireguard') {
+          const peers = readPeers();
+          const filtered = peers.filter((p) => p.routerId !== key);
+          if (filtered.length !== peers.length) {
+            savePeers(filtered);
+            await applyPeers().catch(() => {});
+          }
+        } else if (proto === 'softether') {
+          try { await seDeleteUser(key); } catch (e) { /* akun lama tidak ada di host */ }
+        } else {
+          try { await ovpnDeleteUser(key); } catch (e) { /* akun lama tidak ada di host */ }
+        }
+      }
+      saveNasRecords(next);
+      audit(req, 'Hapus NAS', `${nas.name || nas.id} (${nas.region || ''})`);
+      res.json({ ok: true });
+    } catch (e) { fail(res, e, 500); }
+  });
+
+  app.get('/api/nas/:id/script', async (req, res) => {
+    try {
+      const nas = getNas(req.params.id);
+      if (!nas) return fail(res, 'NAS tidak ditemukan.', 404);
+      if (!regionAllowed(req.user, nas.region)) return fail(res, 'NAS ini di luar wilayah akun Anda.', 404);
+      const built = await scriptForNas(nas, req.query.version);
+      if (!built) return fail(res, 'Akun VPN NAS belum tersedia. Hapus dan buat ulang NAS bila perlu.', 404);
+      res.json({ ok: true, data: built });
+    } catch (e) { fail(res, e, 500); }
+  });
 
   app.get('/api/vpn/nas', async (req, res) => {
     try { res.json({ ok: true, data: await nasList(req) }); }
@@ -1136,10 +1434,11 @@ PostDown = iptables -D FORWARD -i %i -j ACCEPT; iptables -D FORWARD -o %i -j ACC
       const ovpnMap = ovpnUsers();
       const routers = visibleRouters(req, { includeDisabled: true });
       const data = routers.map((r) => {
-        const p = peers.find((x) => x.routerId === r.id);
+        const accKey = accountKeyForRouter(r);
+        const p = peers.find((x) => x.routerId === accKey);
         const st = p ? peerStatus(p, dump) : null;
-        const se = seMap[r.id];
-        const ov = ovpnMap[r.id];
+        const se = seMap[accKey];
+        const ov = ovpnMap[accKey];
         return {
           id: r.id, label: r.label, region: r.region || '', host: r.host, enabled: r.enabled !== false,
           isolirProfile: r.isolirProfile || '',
@@ -1159,13 +1458,14 @@ PostDown = iptables -D FORWARD -i %i -j ACCEPT; iptables -D FORWARD -o %i -j ACC
     try {
       const router = visibleRouters(req, { includeDisabled: true }).find((r) => r.id === req.params.id);
       if (!canManageRouter(req, router)) return fail(res, 'Router tidak ditemukan atau di luar akses akun Anda.', 404);
+      const accKey = accountKeyForRouter(router);
       const st = await ensureServer();
       if (!st.active) throw new Error('VPN server belum aktif. Tekan "Siapkan VPN Server" terlebih dahulu.');
       const reset = !!(req.body && req.body.reset);
       let peers = readPeers();
-      let peer = peers.find((p) => p.routerId === router.id);
+      let peer = peers.find((p) => p.routerId === accKey);
       if (peer && reset) {
-        peers = peers.filter((p) => p.routerId !== router.id);
+        peers = peers.filter((p) => p.routerId !== accKey);
         savePeers(peers);
         peer = null;
       }
@@ -1181,7 +1481,7 @@ PostDown = iptables -D FORWARD -i %i -j ACCEPT; iptables -D FORWARD -o %i -j ACC
           publicKey = String(kg.data.publicKey || '').trim();
         }
         peer = {
-          routerId: router.id, routerLabel: router.label, region: router.region || '',
+          routerId: accKey, routerLabel: router.label, region: router.region || '',
           address: allocateAddress(peers), privateKey, publicKey,
           createdAt: nowIso(),
         };
@@ -1191,13 +1491,13 @@ PostDown = iptables -D FORWARD -i %i -j ACCEPT; iptables -D FORWARD -o %i -j ACC
       // Sinkronkan peer ke host agent dulu: alamat dialokasikan global oleh
       // registry (bisa berbeda dari perkiraan lokal bila tenant lain sudah memakai).
       await applyPeers();
-      peer = readPeers().find((p) => p.routerId === router.id) || peer;
+      peer = readPeers().find((p) => p.routerId === accKey) || peer;
       const info = await routerInfo(router);
       const serverKey = await getServerPublicKey();
       if (!serverKey) throw new Error('Public key VPN server tidak ditemukan. Jalankan ulang "Siapkan VPN Server".');
       const built = buildScript(router, Object.assign({}, info, { serverPublicKey: serverKey }), peer);
       // Simpan info terakhir agar daftar router tidak perlu konek ulang ke router.
-      peers = readPeers().map((p) => p.routerId === router.id ? Object.assign(p, {
+      peers = readPeers().map((p) => p.routerId === accKey ? Object.assign(p, {
         routerLabel: router.label, region: router.region || '',
         version: built.version, wireguardSupported: built.wireguardSupported,
         isolirProfile: built.isolirProfile, generatedAt: nowIso(),
@@ -1213,7 +1513,7 @@ PostDown = iptables -D FORWARD -i %i -j ACCEPT; iptables -D FORWARD -o %i -j ACC
     try {
       const router = visibleRouters(req, { includeDisabled: true }).find((r) => r.id === req.params.id);
       if (!canManageRouter(req, router)) return fail(res, 'Router tidak ditemukan atau di luar akses akun Anda.', 404);
-      const peer = readPeers().find((p) => p.routerId === router.id);
+      const peer = readPeers().find((p) => p.routerId === accountKeyForRouter(router));
       if (!peer) return fail(res, 'Belum ada konfigurasi VPN untuk router ini. Tekan "Buat / Perbarui VPN" dulu.', 404);
       const vq = req.query.version === '6' ? 6 : (req.query.version === '7' ? 7 : 0);
       const info0 = await routerInfo(router);
@@ -1229,7 +1529,7 @@ PostDown = iptables -D FORWARD -i %i -j ACCEPT; iptables -D FORWARD -o %i -j ACC
     try {
       const router = visibleRouters(req, { includeDisabled: true }).find((r) => r.id === req.params.id);
       if (!canManageRouter(req, router)) return fail(res, 'Router tidak ditemukan atau di luar akses akun Anda.', 404);
-      const peer = readPeers().find((p) => p.routerId === router.id);
+      const peer = readPeers().find((p) => p.routerId === accountKeyForRouter(router));
       if (!peer) return fail(res, 'Belum ada konfigurasi VPN untuk router ini.', 404);
       if (peer.wireguardSupported === false) {
         const c = config();
@@ -1275,7 +1575,7 @@ PostDown = iptables -D FORWARD -i %i -j ACCEPT; iptables -D FORWARD -o %i -j ACC
       const st = await seStatus();
       if (!st.installed) throw new Error('SoftEther belum terpasang di server ini.');
       if (!st.active) throw new Error('Layanan SoftEther belum aktif. Hubungi admin server.');
-      const user = await seEnsureUser(router);
+      const user = await seEnsureUser({ id: accountKeyForRouter(router), label: router.label || router.host, host: router.host });
       const info = await routerInfo(router);
       const built = buildSeScript(router, info, user, kind);
       audit(req, `Buat skrip ${built.kindName}`, `${router.label} (${user.username})`);
@@ -1295,7 +1595,7 @@ PostDown = iptables -D FORWARD -i %i -j ACCEPT; iptables -D FORWARD -o %i -j ACC
     try {
       const router = visibleRouters(req, { includeDisabled: true }).find((r) => r.id === req.params.id);
       if (!canManageRouter(req, router)) return fail(res, 'Router tidak ditemukan atau di luar akses akun Anda.', 404);
-      const user = seUsers()[router.id];
+      const user = seUsers()[accountKeyForRouter(router)];
       if (!user) return fail(res, 'Belum ada akun SoftEther untuk router ini. Tekan SSTP atau L2TP dulu.', 404);
       const kind = String(req.query.kind || 'sstp').toLowerCase() === 'l2tp' ? 'l2tp' : 'sstp';
       const vq = req.query.version === '6' ? 6 : (req.query.version === '7' ? 7 : 0);
@@ -1312,6 +1612,7 @@ PostDown = iptables -D FORWARD -i %i -j ACCEPT; iptables -D FORWARD -o %i -j ACC
     try {
       const router = visibleRouters(req, { includeDisabled: true }).find((r) => r.id === req.params.id);
       if (!canManageRouter(req, router)) return fail(res, 'Router tidak ditemukan atau di luar akses akun Anda.', 404);
+      if (router.nasId) return fail(res, 'Akun VPN router ini dikelola sebagai NAS. Kelola melalui halaman NAS.', 400);
       const removed = await seDeleteUser(router.id);
       audit(req, 'Hapus akun SoftEther', router.label);
       res.json({ ok: true, removed, data: await seStatus() });
@@ -1338,7 +1639,7 @@ PostDown = iptables -D FORWARD -i %i -j ACCEPT; iptables -D FORWARD -o %i -j ACC
       const st = await ovpnStatus();
       if (!st.installed) throw new Error('OpenVPN belum terpasang di server ini.');
       if (!st.active) throw new Error('Layanan OpenVPN belum aktif. Hubungi admin server.');
-      const user = await ovpnEnsureUser(router);
+      const user = await ovpnEnsureUser({ id: accountKeyForRouter(router), label: router.label || router.host, host: router.host });
       const info = await routerInfo(router);
       const built = buildOvpnScript(router, info, user);
       audit(req, 'Buat skrip OpenVPN', `${router.label} (${user.username})`);
@@ -1358,7 +1659,7 @@ PostDown = iptables -D FORWARD -i %i -j ACCEPT; iptables -D FORWARD -o %i -j ACC
     try {
       const router = visibleRouters(req, { includeDisabled: true }).find((r) => r.id === req.params.id);
       if (!canManageRouter(req, router)) return fail(res, 'Router tidak ditemukan atau di luar akses akun Anda.', 404);
-      const user = ovpnUsers()[router.id];
+      const user = ovpnUsers()[accountKeyForRouter(router)];
       if (!user) return fail(res, 'Belum ada akun OpenVPN untuk router ini. Tekan tombol OpenVPN dulu.', 404);
       const vq = req.query.version === '6' ? 6 : (req.query.version === '7' ? 7 : 0);
       const info0 = await routerInfo(router);
@@ -1374,6 +1675,7 @@ PostDown = iptables -D FORWARD -i %i -j ACCEPT; iptables -D FORWARD -o %i -j ACC
     try {
       const router = visibleRouters(req, { includeDisabled: true }).find((r) => r.id === req.params.id);
       if (!canManageRouter(req, router)) return fail(res, 'Router tidak ditemukan atau di luar akses akun Anda.', 404);
+      if (router.nasId) return fail(res, 'Akun VPN router ini dikelola sebagai NAS. Kelola melalui halaman NAS.', 400);
       const removed = await ovpnDeleteUser(router.id);
       audit(req, 'Hapus akun OpenVPN', router.label);
       res.json({ ok: true, removed, data: await ovpnStatus() });
@@ -1394,9 +1696,28 @@ PostDown = iptables -D FORWARD -i %i -j ACCEPT; iptables -D FORWARD -o %i -j ACC
   });
 
   // Dipakai server.js saat router dihapus agar peer tidak tertinggal.
+  // Jika akun VPN router lama sudah dimigrasikan menjadi NAS, akun TIDAK dihapus:
+  // cukup lepaskan kaitannya agar NAS tetap bisa dipakai router baru.
   async function removeRouter(routerId) {
     try {
       let changed = false;
+      const items = nasRecords();
+      let detached = false;
+      const nextItems = items.map((n) => {
+        if (n && n.legacyRouterId === routerId) {
+          detached = true;
+          const copy = { ...n, updatedAt: nowIso() };
+          delete copy.legacyRouterId;
+          return copy;
+        }
+        return n;
+      });
+      if (detached) {
+        saveNasRecords(nextItems);
+        changed = true;
+      }
+      const shared = nextItems.some((n) => nasKey(n) === routerId);
+      if (shared) return changed;
       const peers = readPeers();
       const next = peers.filter((p) => p.routerId !== routerId);
       if (next.length !== peers.length) {
@@ -1409,5 +1730,8 @@ PostDown = iptables -D FORWARD -i %i -j ACCEPT; iptables -D FORWARD -o %i -j ACC
       return changed;
     } catch (e) { return false; }
   }
-  app.locals.pulseVpn = { removeRouter, serverStatus, ensureServer, nasList, provisionRouterVpn, scriptForRouter };
+  app.locals.pulseVpn = {
+    removeRouter, serverStatus, ensureServer, nasList, provisionRouterVpn, scriptForRouter,
+    getNas, scriptForNas, provisionNasAccount,
+  };
 };

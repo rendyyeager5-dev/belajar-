@@ -238,6 +238,15 @@
     btn.addEventListener('click', () => openInfo(title, html));
     row.appendChild(btn);
     el.replaceWith(row);
+    // Tombol Informasi selalu diletakkan di bagian atas kartu/panel, bukan di bawah konten.
+    const host = row.closest('.card, .as-card') || row.closest('section.panel');
+    if (host && host !== row.parentElement) {
+      const head = [...host.children].find((c) => c.matches('.card-head, .ops-toolbar, .as-head, .as-tabs, header'));
+      if (head) head.after(row); else host.prepend(row);
+    } else if (host) {
+      const head = [...host.children].find((c) => c.matches('.card-head, .ops-toolbar, .as-head, .as-tabs, header') && c !== row);
+      if (head) head.after(row);
+    }
   }
   function scan(root) {
     if (!root || root.nodeType !== 1) return;
