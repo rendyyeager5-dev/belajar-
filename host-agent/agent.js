@@ -29,6 +29,7 @@ const SE_CFG = path.join(PULSE_DATA, 'softether.json');
 const VPNCMD = '/opt/softether-cli/vpncmd';
 const SE_HUB = 'PULSE';
 const OVPN_BINS = ['/usr/sbin/openvpn', '/usr/bin/openvpn', '/sbin/openvpn'];
+let vpnStatusCache = { at: 0, data: null };
 
 // --- WireGuard (server wg0) ---
 const WG_DIR = '/etc/wireguard';
@@ -217,6 +218,23 @@ function svcActive(name) {
   } catch (e) { return false; }
 }
 function ovpnInstalled() { return OVPN_BINS.some((b) => fs.existsSync(b)); }
+// Daftar sesi OpenVPN nyata dari status.log (diperbarui OpenVPN tiap 30 dtk).
+function ovpnSessions() {
+  const out = [];
+  try {
+    const raw = fs.readFileSync('/etc/openvpn/pulse/status.log', 'utf8');
+    const lines = raw.split(/\r?\n/);
+    for (const line of lines) {
+      if (/^ROUTING TABLE/i.test(line)) break;
+      const m = /^([^,]+),([^,]+),(\d+),(\d+),(.+)$/.exec(line.trim());
+      if (!m) continue;
+      const commonName = m[1].trim();
+      if (!commonName || /^common name$/i.test(commonName) || commonName === 'UNDEF') continue;
+      out.push({ commonName, realAddress: m[2].trim(), bytesReceived: Number(m[3]) || 0, bytesSent: Number(m[4]) || 0, connectedSince: m[5].trim() });
+    }
+  } catch (e) { /* status belum ada */ }
+  return out;
+}
 
 const OVPN_USER_RE = /^[A-Za-z0-9_.-]{1,48}$/;
 const ovpnIpNumber = (ip) => {
@@ -362,11 +380,24 @@ function softEtherStatus() {
   const active = svcActive('softether-vpnserver');
   let sstpReady = false;
   let l2tpReady = false;
-  if (installed) {
+  const sessions = [];
+  if (installed && active) {
     try { sstpReady = /TCP 443/.test(vpncmd(['/CMD', 'ListenerList'])); } catch (e) { /* belum siap */ }
     try { l2tpReady = /L2TP over IPsec Server Function Enabled\s+\|Yes/.test(vpncmd(['/CMD', 'IPsecGet'])); } catch (e) { /* belum siap */ }
+    try {
+      const out = vpncmd([`/ADMINHUB:${SE_HUB}`, '/CMD', 'SessionList']);
+      const seen = new Set();
+      for (const line of out.split(/\r?\n/)) {
+        const m = /^User Name\s*\|(.+)$/.exec(line.trim());
+        if (!m) continue;
+        const uname = m[1].trim();
+        if (!uname || uname === 'SecureNAT' || uname === 'Local Bridge' || seen.has(uname)) continue;
+        seen.add(uname);
+        sessions.push({ username: uname });
+      }
+    } catch (e) { /* belum siap */ }
   }
-  return { installed, active, sstpReady, l2tpReady };
+  return { installed, active, sstpReady, l2tpReady, sessions };
 }
 
 function sleepMs(ms) {
@@ -713,6 +744,9 @@ const server = http.createServer(async (req, res) => {
       return json(res, 200, { ok: true, data: list });
     }
     if (req.method === 'GET' && p === '/vpn/status') {
+      // Cache singkat agar banyak permintaan beruntun dari panel tetap cepat.
+      const nowMs = Date.now();
+      if (vpnStatusCache.data && nowMs - vpnStatusCache.at < 1500) return json(res, 200, { ok: true, data: vpnStatusCache.data });
       const ovMeta = { userCount: 0, nextIp: '' };
       try {
         const store = readJson(OVPN_STORE, { users: {} });
@@ -740,14 +774,13 @@ const server = http.createServer(async (req, res) => {
           if (!used.has(ip)) { wgMeta.nextIp = ip; break; }
         }
       } catch (e) { /* abaikan */ }
-      return json(res, 200, {
-        ok: true,
-        data: {
-          openvpn: { installed: ovpnInstalled(), active: svcActive('openvpn@pulse'), ccd: fs.existsSync(OVPN_CCD_DIR), network: OVPN_NET, userCount: ovMeta.userCount, nextIp: ovMeta.nextIp },
-          softether: softEtherStatus(),
-          wireguard: Object.assign(wgStatus(), wgMeta),
-        },
-      });
+      const data = {
+        openvpn: { installed: ovpnInstalled(), active: svcActive('openvpn@pulse'), ccd: fs.existsSync(OVPN_CCD_DIR), network: OVPN_NET, userCount: ovMeta.userCount, nextIp: ovMeta.nextIp, sessions: ovpnSessions() },
+        softether: softEtherStatus(),
+        wireguard: Object.assign(wgStatus(), wgMeta),
+      };
+      vpnStatusCache = { at: nowMs, data };
+      return json(res, 200, { ok: true, data });
     }
     if (req.method === 'POST' && p === '/vpn/wireguard/ensure') {
       const body = await readBody(req);

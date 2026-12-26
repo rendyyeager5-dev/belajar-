@@ -318,8 +318,13 @@ module.exports = function setup(ctx) {
   };
   // Teks bawaan per event (dipakai saat template masih kosong)
   const DEFAULT_EVENT_TPL = {
-    expired: '🚨 PEMBERITAHUAN PENTING 🚨\n\nKepada Yth. {name},\n\nLayanan internet Anda saat ini dalam status ISOLIR.\n\nDetail Layanan:\n- Username: {username}\n- Paket: {package}\n- Invoice: {invoice_id}\n- Periode: {period}\n- Tagihan: {full_amount}\n\n⚠️ SEGERA lakukan pembayaran untuk mengaktifkan kembali layanan Anda.\n\nBNI A/N RENDY 2020214925\nDANA A/N RENDY 083136653249\n\nLink Pembayaran:\n{payment_link}\n\nTerima kasih,\nMITRA KITA BRILIAN',
+    expired: '🚨 PEMBERITAHUAN PENTING 🚨\n\nKepada Yth. {name},\n\nLayanan internet Anda saat ini dalam status ISOLIR.\n\nDetail Layanan:\n- Username: {username}\n- Paket: {package}\n- Invoice: {invoice_id}\n- Periode: {period}\n- Tagihan: {full_amount}\n\n⚠️ SEGERA lakukan pembayaran untuk mengaktifkan kembali layanan Anda.\n\nLink Pembayaran:\n{payment_link}\n\nTerima kasih,\n{company_name}',
+    bill: 'Kepada Yth. {name},\n\nDengan hormat,\n\nBerikut tagihan internet Anda:\n\nID Tagihan: {invoice_id}\nUsername: {username}\nPaket Internet: {package}\nPeriode: {period}\nJumlah Tagihan: {full_amount}\nJatuh Tempo: {due_date}\n\nLink Pembayaran:\n{payment_link}\n\nMohon melakukan pembayaran sebelum tanggal jatuh tempo. Terima kasih.\n\n{company_name}',
     otp: 'KODE OTP Anda Adalah : {otp}',
+    register: 'Selamat datang di {company_name}!\n\nTerima kasih telah mendaftar layanan internet bersama kami.\n\nNama: {name}\nPaket: {package}\nTarif Bulanan: {package_price}\nJatuh Tempo Setiap Bulan: Tanggal {billing_day}\nBiaya Pasang: {install_fee}\n\nTerima kasih telah bergabung bersama kami.',
+    paid: 'Terima kasih {name}, pembayaran tagihan Anda telah kami terima.\n\nID Tagihan: {invoice_id}\nPeriode: {period}\nJumlah: {full_amount}\n\nLayanan internet Anda kembali aktif. Terima kasih.\n\n{company_name}',
+    ticket: 'Halo {name}, tiket gangguan Anda sudah kami terima.\n\nDetail: {customer_note}\n\nTim teknisi kami akan segera menindaklanjuti. Terima kasih.\n\n{company_name}',
+    ticketGroup: 'Tiket gangguan baru dari {name} ({phone}).\n\nDetail: {customer_note}\n\n{company_name}',
   };
   const newEvent = (key) => ({
     enabled: false, vendorPreset: 'custom', endpoint: '', authHeader: 'Authorization', authPrefix: '', apiKey: '',
@@ -343,8 +348,9 @@ module.exports = function setup(ctx) {
     username: 'johndoe', customer_note: 'Catatan', otp: '123456', wilayah_name: 'Jakarta Selatan',
     package: 'Paket 20 Mbps', package_price: 'Rp 150.000', invoice_id: 'INV-0001', period: 'Oktober 2026', full_amount: 'Rp 150.000',
     payment_link: 'https://contoh.id/bayar/INV-0001', install_date: '01-10-2026', billing_type: 'Prabayar', billing_day: '5',
-    install_fee: '250.000', logistic: '0', app_email: 'john@email.com', apk: 'https://contoh.id/apk', company: 'ISP Anda',
+    install_fee: '250.000', logistic: '0', app_email: 'john@email.com', apk: 'https://contoh.id/apk', company: 'ISP Anda', company_name: 'ISP Anda', due_date: '10-10-2026',
   };
+  const companyName = () => { try { const st = rd('app-settings.json', {}) || {}; return String((st.company && st.company.name) || (st.app && st.app.name) || '').trim(); } catch (e) { return ''; } };
   const fill = (tpl, vars) => String(tpl == null ? '' : tpl).replace(/\{(\w+)\}/g, (m, k) => (vars[k] === undefined ? m : vars[k]));
   const rnd = (a, b) => Math.round(a + Math.random() * Math.max(0, b - a)) * 1000;
 
@@ -372,7 +378,21 @@ module.exports = function setup(ctx) {
     return text;
   }
 
-  app.get('/api/wa/external/meta', (req, res) => res.json({ ok: true, events: EVENTS.map(([key, label]) => ({ key, label })), presets: PRESETS, sample: SAMPLE }));
+  app.get('/api/wa/external/meta', (req, res) => res.json({ ok: true, events: EVENTS.map(([key, label]) => ({ key, label })), presets: PRESETS, sample: { ...SAMPLE, company_name: companyName() || SAMPLE.company_name } }));
+  // Status gateway WhatsApp yang siap dipakai (dipakai modal Generate Invoice). Vendor aktif untuk event tagihan
+  // atau gateway wilayah lama. Tidak membocorkan API key / endpoint.
+  const eventReady = (e) => !!(e && e.enabled && String(e.endpoint || '').trim());
+  function pickVendorEvent(events) {
+    const list = loadVendors();
+    for (const ev of events) for (const v of list) { const cfg = v.events[ev]; if (eventReady(cfg)) return { vendor: v, event: ev, cfg }; }
+    return null;
+  }
+  app.get('/api/wa/send-status', (req, res) => {
+    const evs = ['bill', 'expired'];
+    const vendors = loadVendors().map((v) => ({ id: v.id, name: v.name, label: v.label || '', events: evs.filter((k) => eventReady(v.events[k])) })).filter((v) => v.events.length);
+    const regions = loadRegions().filter((r) => regionAllowed(req.user, r.name) && r.wa && r.wa.apiUrl && r.wa.enabled !== false).map((r) => r.name);
+    res.json({ ok: true, vendors, regions });
+  });
   app.get('/api/wa/external', (req, res) => res.json({ ok: true, data: loadVendors().map(pubVendor) }));
   app.post('/api/wa/external', (req, res) => {
     const { name, label } = req.body || {};
@@ -1284,5 +1304,26 @@ module.exports = function setup(ctx) {
     res.json({ ok: true, data: publicUser(t) });
   });
 
-  return { audit, sendWaEvent: async (vendorId, event, vars) => { const v = loadVendors().find((x) => x.id === vendorId); if (!v || !v.events[event] || !v.events[event].enabled) throw new Error('Vendor/event tidak aktif.'); return sendEvent(v.events[event], vars); }, waDelayMs: rnd };
+  // ---------- Gateway WhatsApp untuk modul lain (invoice, reminder, keuangan) ----------
+  // Gateway wilayah lama (regions.json) terbaca lebih dulu oleh pemanggil; vendor WhatsApp External API jadi cadangan.
+  hooks.waConfig = (region) => {
+    try {
+      const r = regionByName(region);
+      if (r && r.wa && r.wa.enabled !== false && r.wa.apiUrl) return r.wa;
+    } catch (e) { /* abaikan */ }
+    return null;
+  };
+  const vendorVars = (phone, extra) => {
+    const co = companyName();
+    return { ...SAMPLE, company: co || SAMPLE.company, company_name: co || SAMPLE.company_name, phone: phone || SAMPLE.phone, ...(extra || {}) };
+  };
+  hooks.waVendorReady = (events) => !!pickVendorEvent(events || ['bill', 'expired']);
+  hooks.sendWaVendor = async (events, phone, vars) => {
+    const hit = pickVendorEvent(events || ['bill', 'expired']);
+    if (!hit) return null;
+    await sendEvent(hit.cfg, vendorVars(phone, vars));
+    return { vendor: hit.vendor.name, label: hit.vendor.label || '', event: hit.event };
+  };
+
+  return { audit, sendWaEvent: async (vendorId, event, vars) => { const v = loadVendors().find((x) => x.id === vendorId); if (!v || !v.events[event] || !v.events[event].enabled) throw new Error('Vendor/event tidak aktif.'); return sendEvent(v.events[event], vendorVars((vars && vars.phone) || '', vars)); }, waDelayMs: rnd };
 };

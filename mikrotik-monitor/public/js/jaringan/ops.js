@@ -54,11 +54,14 @@
     p.innerHTML = html;
     $('#panel-account').parentNode.appendChild(p);
     b.addEventListener('click', () => {
-      document.querySelectorAll('.mod-overlay').forEach((el) => el.remove());
-      $$('.tab').forEach((t) => t.classList.remove('active'));
-      $$('.panel').forEach((x) => x.classList.remove('active'));
-      b.classList.add('active'); p.classList.add('active');
-      const crumb = $('#crumbCurrent'); if (crumb) crumb.textContent = label;
+      if (typeof window.pulseActivateTab === 'function') window.pulseActivateTab(b);
+      else {
+        document.querySelectorAll('.mod-overlay').forEach((el) => el.remove());
+        $$('.tab').forEach((t) => t.classList.remove('active'));
+        $$('.panel').forEach((x) => x.classList.remove('active'));
+        b.classList.add('active'); p.classList.add('active');
+        const crumb = $('#crumbCurrent'); if (crumb) crumb.textContent = label;
+      }
       document.dispatchEvent(new Event('pulse:tab'));
       if (onShow) onShow();
     });

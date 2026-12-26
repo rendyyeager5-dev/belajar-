@@ -58,10 +58,13 @@
     p.innerHTML = html;
     $('#panel-account').parentNode.appendChild(p);
     b.addEventListener('click', () => {
-      $$('.tab').forEach((t) => t.classList.remove('active'));
-      $$('.panel').forEach((x) => x.classList.remove('active'));
-      b.classList.add('active'); p.classList.add('active');
-      const crumb = $('#crumbCurrent'); if (crumb) crumb.textContent = label;
+      if (typeof window.pulseActivateTab === 'function') window.pulseActivateTab(b);
+      else {
+        $$('.tab').forEach((t) => t.classList.remove('active'));
+        $$('.panel').forEach((x) => x.classList.remove('active'));
+        b.classList.add('active'); p.classList.add('active');
+        const crumb = $('#crumbCurrent'); if (crumb) crumb.textContent = label;
+      }
       document.dispatchEvent(new Event('pulse:tab'));
       if (onShow) onShow();
     });
@@ -423,7 +426,7 @@
 
   // ---------- Generate ----------
   async function generateModal() {
-    const [cu, pr, ar] = await Promise.all([j('/api/ppp/customers?scope=all'), j('/api/ppp/profiles'), j('/api/areas')]);
+    const [cu, pr, ar, ws] = await Promise.all([j('/api/ppp/customers?scope=all'), j('/api/ppp/profiles'), j('/api/areas'), j('/api/wa/send-status')]);
     const customers = cu.ok ? (cu.data || []) : [];
     const pm = pr.priceMap || null;
     // Samakan dengan harga di server: harga wilayah pelanggan > harga umum, tanpa cadangan profile router
@@ -433,7 +436,13 @@
       return 0;
     };
     const areas = (ar.data || []).map((a) => a.name);
-    const waReady = (I.regions || []).filter((r) => r.wa && r.wa.apiUrl && r.wa.enabled !== false);
+    // Gateway WhatsApp siap dipakai: vendor WhatsApp External API (event tagihan) atau gateway wilayah lama.
+    const waSt = ws && ws.ok ? ws : {};
+    // Server sudah menyaring gateway wilayah sesuai hak akses akun; daftar wilayah lama (I.regions) jadi cadangan.
+    const regionReady = Array.isArray(waSt.regions) ? waSt.regions
+      : (I.regions || []).filter((r) => r.wa && r.wa.apiUrl && r.wa.enabled !== false).map((r) => r.name);
+    const waVendors = Array.isArray(waSt.vendors) ? waSt.vendors : [];
+    const waReady = [...regionReady.map((n) => 'wilayah ' + n), ...waVendors.map((v) => 'vendor ' + v.name + (v.label ? ' (' + v.label + ')' : ''))];
     const waTotal = (I.regions || []).length;
     const now = new Date(); const years = [now.getFullYear() - 1, now.getFullYear(), now.getFullYear() + 1];
     const G = { mode: 'all', picked: new Set(), q: '', region: '', area: '', descEdited: false };
@@ -450,7 +459,7 @@
         <label class="mod-lbl" id="ivGDueWrap" hidden>Jatuh tempo<input type="date" id="ivGDueDate" value="${todayIso()}"/></label>
         <label class="mod-lbl">Deskripsi tagihan<input type="text" id="ivGDesc" maxlength="200" autocomplete="off"/><small class="mod-note">Otomatis mengikuti perubahan periode.</small></label>
         <label class="pk-sw"><input type="checkbox" id="ivGBc" ${waReady.length ? 'checked' : 'disabled'}/><i></i>Broadcast tagihan via WhatsApp</label>
-        <small class="mod-note" id="ivGBcHint">${waReady.length ? `Gateway WhatsApp aktif untuk ${waReady.length} dari ${waTotal} wilayah; wilayah lain akan dilewati.` : 'Gateway WhatsApp belum diatur di wilayah mana pun, jadi broadcast dinonaktifkan. Atur di Pengaturan › Devices.'}</small>
+        <small class="mod-note" id="ivGBcHint">${waReady.length ? `Tagihan akan dikirim lewat ${waReady.join(', ')}. Pelanggan tanpa nomor WhatsApp valid atau tanpa gateway dilewati.` : 'Gateway WhatsApp belum aktif. Atur vendor di Pengaturan › WhatsApp External API atau gateway di Pengaturan › Devices.'}</small>
         <div class="iv-prev"><b>Preview</b><div id="ivGPrev"></div></div>
       </div>
       <div class="iv-gen-r" id="ivGRight" hidden>
@@ -516,6 +525,7 @@
     }
     function applyMode() {
       $$('#ivGMode button', m.ov).forEach((b) => b.classList.toggle('on', b.dataset.m === G.mode));
+      const dlg = $('.mod-dialog', m.ov); if (dlg) dlg.classList.toggle('iv-narrow', G.mode !== 'selected');
       q('#ivGRight').hidden = G.mode !== 'selected';
       q('#ivGModeHint').textContent = G.mode === 'all' ? 'Generate untuk semua pelanggan aktif.' : 'Pilih pelanggan secara spesifik di sebelah kanan.';
       const t = q('#ivGType');

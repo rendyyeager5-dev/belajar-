@@ -213,7 +213,7 @@ app.get('/sso/owner', (req, res) => {
 // Gerbang ini menjaga SEMUA endpoint /api/* (termasuk /api/routers, /api/login MikroTik, /api/settings, dst)
 // supaya cuma bisa diakses oleh browser yang sudah login sebagai akun web Pulse.
 // Endpoint di bawah ini dikecualikan karena dipakai justru untuk proses login/setup akun itu sendiri.
-const PUBLIC_AUTH_PATHS = new Set(['/api/auth/session', '/api/auth/login', '/api/auth/setup', '/api/auth/logout', '/api/app-branding', '/api/public/status', '/api/public/ext/summary', '/api/public/packages', '/api/public/psb', '/api/public/psb/check']);
+const PUBLIC_AUTH_PATHS = new Set(['/api/auth/session', '/api/auth/login', '/api/auth/setup', '/api/auth/logout', '/api/auth/captcha', '/api/auth/captcha/verify', '/api/auth/register', '/api/app-branding', '/api/public/status', '/api/public/ext/summary', '/api/public/packages', '/api/public/psb', '/api/public/psb/check']);
 app.use((req, res, next) => {
   if (!req.path.startsWith('/api/')) return next();
   if (PUBLIC_AUTH_PATHS.has(req.path) || req.path.startsWith('/api/payments/callback/')) return next();
@@ -645,7 +645,7 @@ function otpauthUrl(username, secret) {
 
 function publicUser(u) {
   const e = effectiveUser(u);
-  return { id: u.id, username: u.username, createdAt: u.createdAt, role: e.role, regions: e.regions, email: e.email, phone: e.phone, owner: e.owner, twoFactorEnabled: !!u.twoFactorEnabled };
+  return { id: u.id, username: u.username, createdAt: u.createdAt, role: e.role, regions: e.regions, email: e.email, phone: e.phone, owner: e.owner, pending: !!u.pending, twoFactorEnabled: !!u.twoFactorEnabled };
 }
 
 function parseRegions(input) {
@@ -674,6 +674,114 @@ function checkContact(body, required) {
   if (phone && !PHONE_RE.test(phone)) return { error: 'Nomor WhatsApp tidak valid (contoh: 08123456789).' };
   return { email, phone };
 }
+
+// ---- Captcha & pendaftaran akun mandiri ----
+// Tantangan aritmetika sederhana berupa gambar SVG + token verifikasi sekali pakai.
+const captchaChallenges = new Map();
+const captchaVerified = new Map();
+function pruneCaptchaMaps() {
+  const now = Date.now();
+  for (const [k, v] of captchaChallenges) if (!v || v.exp < now) captchaChallenges.delete(k);
+  for (const [k, v] of captchaVerified) {
+    const exp = v && typeof v === 'object' ? v.exp : v;
+    if (!exp || exp < now) captchaVerified.delete(k);
+  }
+}
+function makeCaptcha() {
+  pruneCaptchaMaps();
+  const a = crypto.randomInt(2, 10), b = crypto.randomInt(1, 10);
+  const plus = crypto.randomInt(0, 2) === 0;
+  let x = plus ? a + b : a - b;
+  let y = plus ? 0 : 0;
+  let q = `${a} + ${b}`;
+  if (!plus) {
+    const hi = Math.max(a, b), lo = Math.min(a, b);
+    q = `${hi} - ${lo}`;
+    x = hi - lo;
+  }
+  const id = crypto.randomBytes(12).toString('hex');
+  const rot = crypto.randomInt(-12, 13);
+  const lines = Array.from({ length: 6 }, () => {
+    const x1 = crypto.randomInt(0, 190), y1 = crypto.randomInt(0, 58), x2 = crypto.randomInt(0, 190), y2 = crypto.randomInt(0, 58);
+    return `<line x1="${x1}" y1="${y1}" x2="${x2}" y2="${y2}" stroke="#93c5fd" stroke-width="1.2" opacity=".7"/>`;
+  }).join('');
+  const dots = Array.from({ length: 14 }, () => `<circle cx="${crypto.randomInt(4, 186)}" cy="${crypto.randomInt(4, 54)}" r="${crypto.randomInt(1, 3)}" fill="#c7d2fe" opacity=".8"/>`).join('');
+  const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="190" height="58" viewBox="0 0 190 58"><rect width="190" height="58" rx="10" fill="#eef2ff"/>${lines}${dots}<text x="95" y="39" text-anchor="middle" font-family="Arial,Helvetica,sans-serif" font-size="29" font-weight="700" fill="#1e3a8a" transform="rotate(${rot} 95 29)">${q} = ?</text></svg>`;
+  captchaChallenges.set(id, { answer: String(x), exp: Date.now() + 5 * 60 * 1000, tries: 0 });
+  return { id, image: 'data:image/svg+xml;base64,' + Buffer.from(svg).toString('base64'), expiresIn: 300 };
+}
+function peekCaptchaToken(token) {
+  pruneCaptchaMaps();
+  const t = String(token || '').trim();
+  if (!t) return false;
+  const v = captchaVerified.get(t);
+  const exp = v && typeof v === 'object' ? v.exp : v;
+  return !!(exp && exp >= Date.now());
+}
+function consumeCaptchaToken(token) {
+  if (!peekCaptchaToken(token)) return false;
+  captchaVerified.delete(String(token).trim());
+  return true;
+}
+function touchCaptchaToken(token, max) {
+  const t = String(token || '').trim();
+  const v = captchaVerified.get(t);
+  if (!v || typeof v !== 'object') return false;
+  v.tries = (v.tries || 0) + 1;
+  if (v.tries >= (max || 8)) { captchaVerified.delete(t); return false; }
+  return true;
+}
+app.get('/api/auth/captcha', (req, res) => {
+  const c = makeCaptcha();
+  res.set('Cache-Control', 'no-store');
+  res.json({ ok: true, id: c.id, image: c.image, expiresIn: c.expiresIn });
+});
+app.post('/api/auth/captcha/verify', (req, res) => {
+  pruneCaptchaMaps();
+  const { id, answer } = req.body || {};
+  const ch = captchaChallenges.get(String(id || ''));
+  if (!ch) return res.status(400).json({ ok: false, error: 'Captcha kedaluwarsa. Muat ulang captcha.' });
+  if (ch.exp < Date.now()) { captchaChallenges.delete(String(id)); return res.status(400).json({ ok: false, error: 'Captcha kedaluwarsa. Muat ulang captcha.' }); }
+  ch.tries = (ch.tries || 0) + 1;
+  if (String(answer || '').trim() !== ch.answer) {
+    if (ch.tries >= 5) captchaChallenges.delete(String(id));
+    return res.status(400).json({ ok: false, error: ch.tries >= 5 ? 'Terlalu banyak percobaan. Muat ulang captcha.' : 'Jawaban captcha salah.' });
+  }
+  captchaChallenges.delete(String(id));
+  const token = crypto.randomBytes(24).toString('hex');
+  captchaVerified.set(token, { exp: Date.now() + 5 * 60 * 1000, tries: 0 });
+  res.json({ ok: true, token });
+});
+// Pendaftaran akun baru: akun tersimpan dengan status menunggu persetujuan admin/owner.
+app.post('/api/auth/register', (req, res) => {
+  if (!peekCaptchaToken(req.body && req.body.captchaToken)) {
+    return res.status(400).json({ ok: false, error: 'Verifikasi keamanan belum selesai atau kedaluwarsa. Ulangi captcha.', captchaRequired: true });
+  }
+  const username = String((req.body && req.body.username) || '').trim();
+  const email = String((req.body && req.body.email) || '').trim().toLowerCase();
+  const password = String((req.body && req.body.password) || '');
+  const phoneRaw = (req.body && req.body.phone) || '';
+  if (!/^[A-Za-z0-9_.-]{3,32}$/.test(username)) return res.status(400).json({ ok: false, error: 'Username 3-32 karakter, hanya huruf, angka, titik, garis bawah, atau strip.' });
+  if (!EMAIL_RE.test(email)) return res.status(400).json({ ok: false, error: 'Format email tidak valid.' });
+  if (password.length < 6) return res.status(400).json({ ok: false, error: 'Password minimal 6 karakter.' });
+  const phone = phoneRaw ? normPhone(phoneRaw) : '';
+  if (phone && !PHONE_RE.test(phone)) return res.status(400).json({ ok: false, error: 'Nomor WhatsApp tidak valid (contoh: 08123456789).' });
+  const users = loadUsers();
+  if (users.some((u) => String(u.username || '').toLowerCase() === username.toLowerCase())) return res.status(400).json({ ok: false, error: 'Username sudah dipakai.' });
+  if (users.some((u) => u.email && String(u.email).toLowerCase() === email)) return res.status(400).json({ ok: false, error: 'Email sudah dipakai akun lain.' });
+  if (!consumeCaptchaToken(req.body && req.body.captchaToken)) {
+    return res.status(400).json({ ok: false, error: 'Verifikasi keamanan sudah kedaluwarsa. Ulangi captcha.', captchaRequired: true });
+  }
+  const { salt, hash } = hashPassword(password);
+  const user = {
+    id: crypto.randomUUID(), username, salt, hash, role: 'operator', regions: [], email, phone,
+    pending: true, createdAt: new Date().toISOString(),
+  };
+  users.push(user);
+  saveUsers(users);
+  try { audit(req, 'Pendaftaran akun', username + ' (menunggu persetujuan)'); } catch (e) { /* abaikan */ }
+  res.json({ ok: true, pending: true, message: 'Pendaftaran berhasil. Akun menunggu persetujuan admin/owner sebelum bisa login.' });
+});
 
 // Cek status login akun web + apakah perlu setup akun admin pertama (kalau belum ada akun sama sekali)
 app.get('/api/auth/session', (req, res) => {
@@ -717,21 +825,33 @@ app.post('/api/auth/setup', (req, res) => {
 });
 
 app.post('/api/auth/login', (req, res) => {
-  const { username, password, code } = req.body || {};
+  const { username, password, code, captchaToken } = req.body || {};
   if (!username || !password) {
     return res.status(400).json({ ok: false, error: 'Username dan password wajib diisi.' });
+  }
+  if (!peekCaptchaToken(captchaToken)) {
+    return res.status(400).json({ ok: false, error: 'Verifikasi keamanan belum selesai atau kedaluwarsa. Ulangi captcha.', captchaRequired: true });
   }
   const users = loadUsers();
   const ident = String(username).trim().toLowerCase();
   const user = users.find((u) => u.username.toLowerCase() === ident || (u.email && String(u.email).toLowerCase() === ident));
   if (!user || !verifyPassword(password, user.salt, user.hash)) {
-    return res.status(401).json({ ok: false, error: 'Username atau password salah.' });
+    consumeCaptchaToken(captchaToken);
+    return res.status(401).json({ ok: false, error: 'Email/username atau password salah.' });
+  }
+  if (user.pending) {
+    consumeCaptchaToken(captchaToken);
+    return res.status(403).json({ ok: false, error: 'Akun Anda masih menunggu persetujuan admin/owner.' });
   }
   if (user.twoFactorEnabled) {
     if (!code) return res.status(401).json({ ok: false, error: '2fa_required', twoFactorRequired: true });
     if (!verifyTotp(user.twoFactorSecret, code)) {
-      return res.status(401).json({ ok: false, error: 'Kode 2FA salah atau kedaluwarsa.', twoFactorRequired: true });
+      const stillOk = touchCaptchaToken(captchaToken, 8);
+      return res.status(401).json({ ok: false, error: stillOk ? 'Kode 2FA salah atau kedaluwarsa.' : 'Terlalu banyak percobaan. Ulangi captcha.', twoFactorRequired: true, captchaRequired: !stillOk });
     }
+  }
+  if (!consumeCaptchaToken(captchaToken)) {
+    return res.status(400).json({ ok: false, error: 'Verifikasi keamanan kedaluwarsa. Ulangi captcha.', captchaRequired: true });
   }
   // Jangan mewarisi koneksi MikroTik/router dari akun sebelumnya di browser
   // yang sama. Tanpa ini, akun wilayah bisa melihat router/angka pelanggan
@@ -857,6 +977,71 @@ app.post('/api/auth/users', (req, res) => {
   saveUsers(users);
   audit(req, 'Tambah akun', user.username);
   res.json({ ok: true, data: publicUser(user) });
+});
+
+app.put('/api/auth/users/:id', (req, res) => {
+  const users = loadUsers();
+  const target = users.find((u) => u.id === req.params.id);
+  if (!target || (isRegionAdmin(req.user) && !operatorOfMine(req.user, target))) return res.status(404).json({ ok: false, error: 'Akun tidak ditemukan.' });
+  const { role, regions, regionAdmin, password } = req.body || {};
+  const newPassword = password ? String(password) : '';
+  if (newPassword && newPassword.length < 6) {
+    return res.status(400).json({ ok: false, error: 'Password baru minimal 6 karakter.' });
+  }
+  const applyPassword = () => {
+    if (!newPassword) return;
+    const h = hashPassword(newPassword);
+    target.salt = h.salt;
+    target.hash = h.hash;
+    if (!req.session.user || req.session.user.id !== target.id) {
+      target.sessionVersion = Number(target.sessionVersion || 1) + 1;
+    }
+  };
+  const contact = checkContact(req.body, !target.owner);
+  if (contact.error) return res.status(400).json({ ok: false, error: contact.error });
+  if (contact.email && users.some((u) => u.id !== target.id && u.email && String(u.email).toLowerCase() === contact.email)) {
+    return res.status(400).json({ ok: false, error: 'Email sudah dipakai akun lain.' });
+  }
+  if (target.owner) {
+    target.email = contact.email;
+    target.phone = contact.phone;
+    applyPassword();
+    saveUsers(users);
+    audit(req, 'Edit akun', target.username + (newPassword ? ' (reset password)' : ''));
+    return res.json({ ok: true, data: publicUser(target) });
+  }
+  const roleVal = role === 'operator' ? 'operator' : 'admin';
+  const regionList = parseRegions(regions);
+  if (isRegionAdmin(req.user)) {
+    if (roleVal !== 'operator' || regionAdmin === true) return res.status(403).json({ ok: false, error: 'Admin wilayah hanya boleh mengubah operator.' });
+    if (!regionList.every((r) => regionAllowed(req.user, r))) return res.status(403).json({ ok: false, error: 'Wilayah operator harus berada di dalam wilayah Anda.' });
+  }
+  if (roleVal === 'operator' && !regionList.length) return res.status(400).json({ ok: false, error: 'Akun operator wajib punya minimal satu wilayah.' });
+  if (roleVal === 'admin' && regionAdmin === true && !regionList.length) return res.status(400).json({ ok: false, error: 'Admin wilayah wajib punya minimal satu wilayah.' });
+  target.role = roleVal;
+  target.regions = regionList;
+  target.email = contact.email;
+  target.phone = contact.phone;
+  applyPassword();
+  saveUsers(users);
+  audit(req, 'Edit akun', target.username + (newPassword ? ' (reset password)' : ''));
+  res.json({ ok: true, data: publicUser(target) });
+});
+
+app.post('/api/auth/users/:id/approve', (req, res) => {
+  if (isRegionAdmin(req.user)) return res.status(403).json({ ok: false, error: 'Hanya owner/admin penuh yang bisa menyetujui akun baru.' });
+  const users = loadUsers();
+  const target = users.find((u) => u.id === req.params.id);
+  if (!target) return res.status(404).json({ ok: false, error: 'Akun tidak ditemukan.' });
+  const regionList = parseRegions((req.body && req.body.regions) || target.regions);
+  const roleVal = req.body && req.body.role === 'admin' ? 'admin' : 'operator';
+  if (roleVal === 'operator' && !regionList.length) return res.status(400).json({ ok: false, error: 'Tentukan minimal satu wilayah untuk akun operator ini.' });
+  target.pending = false;
+  target.role = roleVal;
+  target.regions = regionList;
+  saveUsers(users);
+  audit(req, 'Setujui akun', target.username);
+  res.json({ ok: true, data: publicUser(target) });
 });
 
 app.delete('/api/auth/users/:id', (req, res) => {
@@ -1123,11 +1308,9 @@ app.post('/api/routers', async (req, res) => {
       };
       routersNow.push(router);
       saveRouters(routersNow);
-      let vpnOut = null;
-      try {
-        const built = await vpnApi.scriptForRouter(router, proto, '');
-        if (built) vpnOut = { ...built, kindName: nas.type || 'VPN', vpnType: proto, nasId: nas.id };
-      } catch (e) { /* skrip bisa diambil dari halaman NAS */ }
+      // NAS sudah menyimpan akun VPN yang siap dipakai router. Jangan kirim skrip lagi
+      // ke form tambah router supaya admin tidak ditawari menempel ulang skrip.
+      const vpnOut = null;
       audit(req, 'Tambah router', `${router.label} (NAS ${nas.name || nas.id} · ${router.host})`);
       return res.json({ ok: true, data: publicRouter(router), vpn: vpnOut });
     }
@@ -1335,10 +1518,7 @@ app.put('/api/routers/:id', async (req, res) => {
       const proto = String(nas.protocol || 'openvpn').toLowerCase();
       hostClean = String(nas.address);
       vpnTypeClean = proto;
-      try {
-        const built = await vpnApi.scriptForRouter({ ...existing, nasId: nas.id, label: String(label).trim(), region: regionClean, host: hostClean, vpnRequired: true, vpnType: proto }, proto, '');
-        if (built) vpnOut = { ...built, kindName: nas.type || 'VPN', vpnType: proto, nasId: nas.id };
-      } catch (e) { /* skrip bisa diambil dari halaman NAS */ }
+      // Router memakai NAS yang sudah ada: tidak perlu menampilkan skrip VPN lagi.
     } else {
       if (!nasKindIn) return res.status(400).json({ ok: false, error: 'Pilih NAS untuk mode koneksi VPN.' });
       if (!vpnApi || typeof vpnApi.provisionRouterVpn !== 'function') {

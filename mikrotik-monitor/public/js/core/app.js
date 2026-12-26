@@ -238,20 +238,135 @@ function hideSplash() {
   try { if (window.PulseSplash && typeof window.PulseSplash.hide === 'function') window.PulseSplash.hide(); } catch (e) { /* splash opsional */ }
 }
 
+// ---- Captcha (login & pendaftaran) ----
+const authCaptcha = {
+  login: { id: '', token: '', verifying: false, timer: null },
+  reg: { id: '', token: '', verifying: false, timer: null },
+};
+let authMode = 'login';
+
+function updateAuthButtons() {
+  const loginBtn = $('#appAuthSubmit');
+  if (loginBtn && !loginBtn.dataset.busy) loginBtn.disabled = !appAuthNeedsSetup && !authCaptcha.login.token;
+  const regBtn = $('#authRegisterSubmit');
+  if (regBtn && !regBtn.dataset.busy) regBtn.disabled = !authCaptcha.reg.token;
+}
+
+async function loadCaptcha(kind) {
+  const st = authCaptcha[kind];
+  clearTimeout(st.timer);
+  st.id = ''; st.token = ''; st.verifying = false;
+  const okEl = $('#' + kind + 'CaptchaOk');
+  const errEl = $('#' + kind + 'CaptchaErr');
+  const img = $('#' + kind + 'CaptchaImg');
+  const inp = $('#' + kind + 'CaptchaInput');
+  if (okEl) okEl.hidden = true;
+  if (errEl) errEl.textContent = '';
+  if (inp) { inp.value = ''; inp.disabled = false; inp.classList.remove('is-ok', 'is-bad'); }
+  if (!img) return;
+  img.style.opacity = '0.4';
+  try {
+    const r = await fetch('/api/auth/captcha', { cache: 'no-store' }).then((x) => x.json());
+    if (r && r.ok) { st.id = r.id; img.src = r.image; }
+    else if (errEl) errEl.textContent = 'Gagal memuat captcha.';
+  } catch (e) {
+    if (errEl) errEl.textContent = 'Gagal memuat captcha.';
+  } finally { img.style.opacity = ''; }
+  updateAuthButtons();
+}
+
+function scheduleCaptchaVerify(kind) {
+  const st = authCaptcha[kind];
+  if (st.token) return;
+  clearTimeout(st.timer);
+  const inp = $('#' + kind + 'CaptchaInput');
+  const errEl = $('#' + kind + 'CaptchaErr');
+  if (!inp) return;
+  inp.classList.remove('is-bad');
+  if (errEl) errEl.textContent = '';
+  if (!inp.value.trim()) return;
+  st.timer = setTimeout(() => verifyCaptcha(kind), 550);
+}
+
+async function verifyCaptcha(kind) {
+  const st = authCaptcha[kind];
+  if (st.token || st.verifying || !st.id) return;
+  const inp = $('#' + kind + 'CaptchaInput');
+  const errEl = $('#' + kind + 'CaptchaErr');
+  const okEl = $('#' + kind + 'CaptchaOk');
+  const val = inp ? inp.value.trim() : '';
+  if (!val) return;
+  st.verifying = true;
+  try {
+    const r = await fetch('/api/auth/captcha/verify', {
+      method: 'POST', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ id: st.id, answer: val }),
+    }).then((x) => x.json());
+    if (r && r.ok) {
+      st.token = r.token;
+      if (inp) { inp.disabled = true; inp.classList.add('is-ok'); }
+      if (okEl) okEl.hidden = false;
+      if (errEl) errEl.textContent = '';
+    } else {
+      if (errEl) errEl.textContent = (r && r.error) || 'Jawaban captcha salah.';
+      if (inp) inp.classList.add('is-bad');
+    }
+  } catch (e) {
+    if (errEl) errEl.textContent = 'Tidak bisa memverifikasi captcha.';
+  } finally {
+    st.verifying = false;
+    updateAuthButtons();
+  }
+}
+
+function setAuthMode(mode) {
+  if (appAuthNeedsSetup) mode = 'login';
+  authMode = mode;
+  const lp = $('#authLoginPane'), rp = $('#authRegisterPane'), fp = $('#authForgotPane');
+  if (lp) lp.hidden = mode !== 'login';
+  if (rp) rp.hidden = mode !== 'register';
+  if (fp) fp.hidden = mode !== 'forgot';
+  const sw = $('#authSwitchToRegister');
+  if (sw) sw.hidden = mode !== 'login' || appAuthNeedsSetup;
+  const setText = (sel, txt) => { const el = $(sel); if (el) el.textContent = txt; };
+  if (appAuthNeedsSetup) {
+    setText('#appAuthSub', 'buat akun admin');
+    setText('#appAuthTitle', 'Buat Akun Admin');
+    setText('#appAuthLead', 'Akun pertama otomatis menjadi owner (email & WhatsApp tidak wajib)');
+    setText('#appAuthSubmit', 'Buat Akun');
+  } else if (mode === 'register') {
+    setText('#appAuthSub', 'daftar akun');
+    setText('#appAuthTitle', 'Daftar Akun Baru');
+    setText('#appAuthLead', 'Isi data berikut, lalu tunggu persetujuan owner/admin.');
+    if (!authCaptcha.reg.id) loadCaptcha('reg');
+  } else if (mode === 'forgot') {
+    setText('#appAuthSub', 'bantuan masuk');
+    setText('#appAuthTitle', 'Lupa Password');
+    setText('#appAuthLead', 'Langkah reset password akun Anda');
+  } else {
+    setText('#appAuthSub', 'masuk akun');
+    setText('#appAuthTitle', 'Login ke Billing Radius');
+    setText('#appAuthLead', 'Masuk dengan akun terdaftar untuk melanjutkan');
+    setText('#appAuthSubmit', 'Login');
+    if (!appAuthNeedsSetup && !authCaptcha.login.id) loadCaptcha('login');
+  }
+  updateAuthButtons();
+}
+
 function showAppAuth(needsSetup) {
   hideSplash();
   appAuthNeedsSetup = !!needsSetup;
   $('#appAuthOverlay').classList.remove('hidden');
   $('#app').classList.add('app-hidden');
-  $('#appAuthSetupNotice').hidden = !appAuthNeedsSetup;
-  $('#appAuthSub').textContent = appAuthNeedsSetup ? 'buat akun admin' : 'masuk akun';
-  $('#appAuthTitle').textContent = appAuthNeedsSetup ? 'Buat Akun Admin' : 'Login ke ' + ((window.PulseBrand && window.PulseBrand.name) || 'Pulse');
-  $('#appAuthLead').textContent = appAuthNeedsSetup ? 'Akun pertama otomatis menjadi owner (email & WhatsApp tidak wajib)' : 'Masukkan username dan password untuk melanjutkan';
-  $('#appAuthSubmit').textContent = appAuthNeedsSetup ? 'Buat Akun' : 'Masuk';
+  const sn = $('#appAuthSetupNotice'); if (sn) sn.hidden = !appAuthNeedsSetup;
+  const captchaBox = $('#loginCaptchaBox'); if (captchaBox) captchaBox.hidden = appAuthNeedsSetup;
+  const rememberRow = $('#appAuthRemember') ? $('#appAuthRemember').closest('.auth-row') : null;
+  if (rememberRow) rememberRow.hidden = appAuthNeedsSetup;
   try {
     const saved = localStorage.getItem('pulse.username');
     if (saved && !$('#appAuthUsername').value) { $('#appAuthUsername').value = saved; $('#appAuthRemember').checked = true; }
   } catch (e) { /* localStorage tidak tersedia */ }
+  setAuthMode('login');
 }
 
 $('#appAuthEye').addEventListener('click', () => {
@@ -259,6 +374,66 @@ $('#appAuthEye').addEventListener('click', () => {
   const show = inp.type === 'password';
   inp.type = show ? 'text' : 'password';
   $('#appAuthEye').setAttribute('aria-label', show ? 'Sembunyikan password' : 'Tampilkan password');
+});
+$$('.pw-eye[data-pw-eye]').forEach((btn) => btn.addEventListener('click', () => {
+  const inp = document.getElementById(btn.dataset.pwEye);
+  if (!inp) return;
+  const show = inp.type === 'password';
+  inp.type = show ? 'text' : 'password';
+  btn.setAttribute('aria-label', show ? 'Sembunyikan password' : 'Tampilkan password');
+}));
+['login', 'reg'].forEach((kind) => {
+  const inp = $('#' + kind + 'CaptchaInput');
+  if (inp) inp.addEventListener('input', () => scheduleCaptchaVerify(kind));
+  const rf = $('#' + kind + 'CaptchaRefresh');
+  if (rf) rf.addEventListener('click', () => loadCaptcha(kind));
+});
+if ($('#authRegisterBtn')) $('#authRegisterBtn').addEventListener('click', () => setAuthMode('register'));
+if ($('#authLoginBack')) $('#authLoginBack').addEventListener('click', () => setAuthMode('login'));
+if ($('#appAuthForgotBtn')) $('#appAuthForgotBtn').addEventListener('click', () => setAuthMode('forgot'));
+if ($('#authForgotBack')) $('#authForgotBack').addEventListener('click', () => setAuthMode('login'));
+
+$('#authRegisterSubmit').addEventListener('click', async () => {
+  const btn = $('#authRegisterSubmit');
+  const msgEl = $('#authRegisterMsg');
+  msgEl.style.color = 'var(--danger)';
+  msgEl.textContent = '';
+  const username = $('#regUsername').value.trim();
+  const email = $('#regEmail').value.trim();
+  const phone = $('#regPhone').value.trim();
+  const password = $('#regPassword').value;
+  const password2 = $('#regPassword2').value;
+  if (!/^[A-Za-z0-9_.-]{3,32}$/.test(username)) { msgEl.textContent = 'Username 3-32 karakter (huruf, angka, titik, garis bawah, strip).'; $('#regUsername').focus(); return; }
+  if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) { msgEl.textContent = 'Format email tidak valid.'; $('#regEmail').focus(); return; }
+  if (password.length < 6) { msgEl.textContent = 'Password minimal 6 karakter.'; $('#regPassword').focus(); return; }
+  if (password !== password2) { msgEl.textContent = 'Konfirmasi password tidak sama.'; $('#regPassword2').focus(); return; }
+  if (!authCaptcha.reg.token) { msgEl.textContent = 'Selesaikan verifikasi captcha terlebih dahulu.'; return; }
+  btn.dataset.busy = '1'; btn.disabled = true; btn.textContent = 'Mendaftar...';
+  try {
+    const res = await fetch('/api/auth/register', {
+      method: 'POST', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ username, email, phone, password, captchaToken: authCaptcha.reg.token }),
+    });
+    const data = await res.json().catch(() => ({}));
+    if (res.ok && data.ok) {
+      msgEl.style.color = 'var(--ok, #15803d)';
+      msgEl.textContent = data.message || 'Pendaftaran berhasil. Tunggu persetujuan owner/admin.';
+      ['regUsername', 'regEmail', 'regPhone', 'regPassword', 'regPassword2'].forEach((id) => { const el = $('#' + id); if (el) el.value = ''; });
+      const loginUser = $('#appAuthUsername'); if (loginUser) loginUser.value = username;
+      authCaptcha.reg.token = ''; authCaptcha.reg.id = '';
+      const inp = $('#regCaptchaInput'); if (inp) { inp.classList.remove('is-ok'); inp.value = ''; }
+      const okEl = $('#regCaptchaOk'); if (okEl) okEl.hidden = true;
+      loadCaptcha('reg');
+      setTimeout(() => { if (authMode === 'register') { setAuthMode('login'); const e = $('#appAuthError'); if (e) { e.style.color = 'var(--ok, #15803d)'; e.textContent = data.message || 'Pendaftaran berhasil. Tunggu persetujuan owner/admin.'; } } }, 1800);
+    } else {
+      msgEl.textContent = (data && data.error) || 'Pendaftaran gagal.';
+      if (data && data.captchaRequired) loadCaptcha('reg');
+    }
+  } catch (e) {
+    msgEl.textContent = 'Tidak bisa menghubungi server aplikasi.';
+  } finally {
+    delete btn.dataset.busy; btn.textContent = 'Daftar Akun Baru'; updateAuthButtons();
+  }
 });
 
 function hideAppAuth() {
@@ -269,13 +444,20 @@ $('#appAuthForm').addEventListener('submit', async (e) => {
   e.preventDefault();
   const btn = $('#appAuthSubmit');
   const errEl = $('#appAuthError');
+  errEl.style.color = '';
   errEl.textContent = '';
+  if (!appAuthNeedsSetup && !authCaptcha.login.token) {
+    errEl.textContent = 'Selesaikan verifikasi captcha terlebih dahulu.';
+    return;
+  }
+  btn.dataset.busy = '1';
   btn.disabled = true;
 
   const payload = {
     username: $('#appAuthUsername').value.trim(),
     password: $('#appAuthPassword').value,
   };
+  if (!appAuthNeedsSetup) payload.captchaToken = authCaptcha.login.token;
   const otp = ($('#appAuth2fa') && $('#appAuth2fa').value.trim()) || '';
   if (otp) payload.code = otp;
   const endpoint = appAuthNeedsSetup ? '/api/auth/setup' : '/api/auth/login';
@@ -302,25 +484,58 @@ $('#appAuthForm').addEventListener('submit', async (e) => {
       if ($('#appAuth2faWrap')) $('#appAuth2faWrap').hidden = false;
       if ($('#appAuth2fa')) $('#appAuth2fa').focus();
       errEl.textContent = data.error === '2fa_required' ? 'Masukkan kode 2FA dari aplikasi authenticator.' : (data.error || 'Kode 2FA salah.');
+      if (data.captchaRequired) loadCaptcha('login');
     } else {
       errEl.textContent = data.error || 'Gagal masuk.';
+      if (!appAuthNeedsSetup) loadCaptcha('login');
     }
   } catch (err) {
     errEl.textContent = 'Tidak bisa menghubungi server aplikasi.';
+    if (!appAuthNeedsSetup) loadCaptcha('login');
   } finally {
-    btn.disabled = false;
-    btn.textContent = appAuthNeedsSetup ? 'Buat Akun' : 'Masuk';
+    delete btn.dataset.busy;
+    btn.textContent = appAuthNeedsSetup ? 'Buat Akun' : 'Login';
+    updateAuthButtons();
   }
 });
 
 // ---------- Auth: koneksi MikroTik (tahap 2, per router) ----------
 // Layar pilih router sudah dihapus: setelah login akun, pengguna langsung masuk
 // aplikasi dan memilih router lewat pemilih router di kartu Status Server dashboard.
+async function autoConnectFirstRouter() {
+  try {
+    const res = await fetch('/api/routers').then((r) => r.json());
+    const list = (res && res.data) || [];
+    const pick = list.find((r) => r.enabled !== false && r.id === res.active) || list.find((r) => r.enabled !== false);
+    if (!pick) {
+      const dot = $('#connStatus .dot'), txt = $('#connStatus .conn-text');
+      if (dot) dot.className = 'dot';
+      if (txt) txt.textContent = 'Belum ada router';
+      return false;
+    }
+    const dot = $('#connStatus .dot'), txt = $('#connStatus .conn-text');
+    if (dot) dot.className = 'dot dot--pending';
+    if (txt) txt.textContent = 'menghubungkan...';
+    const r = await fetch(`/api/routers/${encodeURIComponent(pick.id)}/connect`, { method: 'POST' });
+    const d = await r.json().catch(() => ({}));
+    if (r.ok && d && d.ok) return true;
+    const msg = (d && d.error) || 'Router tidak bisa dihubungi.';
+    if (dot) dot.className = 'dot dot--bad';
+    if (txt) txt.textContent = 'gagal terhubung';
+    if (window.pulseToast) window.pulseToast(msg, 'error');
+    return false;
+  } catch (e) { return false; }
+}
+
 async function checkMikrotikSession() {
   try {
     const s = await fetch('/api/session').then((r) => r.json());
     showApp();
-    if (s.authenticated) startPolling();
+    if (s.authenticated) { startPolling(); return; }
+    // Setelah login / refresh / server restart: otomatis sambung ke router aktif
+    // (atau router aktif pertama) supaya dashboard tidak kosong menunggu koneksi.
+    const ok = await autoConnectFirstRouter();
+    if (ok) startPolling();
     else await loadDashRouters();
   } catch (e) {
     showApp();
@@ -331,6 +546,8 @@ function showApp() {
   hideSplash();
   $('#appAuthOverlay').classList.add('hidden');
   $('#app').classList.remove('app-hidden');
+  // Pulihkan tab terakhir setelah refresh / login.
+  try { setTimeout(pulseRestoreTab, 0); setTimeout(pulseRestoreTab, 250); setTimeout(pulseRestoreTab, 800); } catch (e) { /* abaikan */ }
 }
 // ---------- Modal Tambah / Edit Perangkat MikroTik ----------
 async function openRouterModal(router) {
@@ -614,11 +831,22 @@ async function openRouterModal(router) {
       }).then((x) => x.json());
       if (!res.ok) { msg.textContent = res.error || 'Gagal menyimpan router.'; btn.disabled = false; btn.innerHTML = oldHtml; return; }
       close();
+      if (window.pulseToast) pulseToast(edit ? 'Perangkat diperbarui.' : 'Perangkat MikroTik ditambahkan.', 'success');
+      // Langsung sambungkan ke router yang baru disimpan agar dashboard segera terisi.
+      let connected = false, connErr = '';
+      if (res.data && res.data.id && res.data.enabled !== false) {
+        const cr = await fetch(`/api/routers/${encodeURIComponent(res.data.id)}/connect`, { method: 'POST' }).catch(() => null);
+        const cd = cr ? await cr.json().catch(() => ({})) : {};
+        connected = !!(cr && cr.ok && cd && cd.ok);
+        connErr = (cd && cd.error) || '';
+        if (!connected && connErr && window.pulseToast) pulseToast('Router tersimpan, namun belum bisa terhubung: ' + connErr, 'error');
+      }
       if (routersLoaded) loadRoutersTable();
       if (typeof loadNasPanel === 'function') loadNasPanel();
-      if (typeof loadDashRouters === 'function') loadDashRouters();
-      if (window.pulseToast) pulseToast(edit ? 'Perangkat diperbarui.' : 'Perangkat MikroTik ditambahkan.', 'success');
-      if (res.vpn && res.vpn.script) {
+      if (connected && typeof window.pulseAfterRouterConnect === 'function') window.pulseAfterRouterConnect();
+      else if (typeof loadDashRouters === 'function') loadDashRouters();
+      // Router yang memakai NAS tidak perlu skrip VPN lagi (akun sudah ada di NAS).
+      if (res.vpn && res.vpn.script && !res.vpn.nasId) {
         const label = (res.data && res.data.label) || body.label;
         vpnDownload(res.vpn.filename, res.vpn.script);
         vpnShowScript(`${label} · ${res.vpn.kindName || 'VPN'}`, res.vpn.script, res.vpn.filename);
@@ -651,20 +879,52 @@ function stopPolling() {
 }
 
 // ---------- Tabs ----------
+function pulseActivateTab(tab, opts) {
+  if (!tab || !tab.dataset.tab) return;
+  const id = tab.dataset.tab;
+  // Tutup modal/form yang masih terbuka supaya tidak "nyangkut" saat pindah halaman.
+  document.querySelectorAll('.mod-overlay').forEach((el) => el.remove());
+  document.body.classList.remove('modal-open');
+  $$('.tab').forEach((t) => t.classList.remove('active'));
+  $$('.panel').forEach((p) => p.classList.remove('active'));
+  tab.classList.add('active');
+  const panel = $('#panel-' + id);
+  if (panel) panel.classList.add('active');
+  const crumb = $('#crumbCurrent');
+  if (crumb) crumb.textContent = tab.textContent.replace(/^\d+\s*·\s*/, '');
+  if (!opts || opts.persist !== false) {
+    try { localStorage.setItem('pulse.tab', id); } catch (e) { /* abaikan */ }
+    if (location.hash !== '#' + id) {
+      try { history.replaceState(null, '', '#' + id); } catch (e) { location.hash = id; }
+    }
+  }
+}
+function pulseRestoreTab() {
+  let id = '';
+  try {
+    id = decodeURIComponent(String(location.hash || '').replace(/^#/, ''));
+    if (!id) id = localStorage.getItem('pulse.tab') || '';
+  } catch (e) { /* abaikan */ }
+  if (!id) id = 'overview';
+  let tab = null;
+  try { tab = document.querySelector('.tab[data-tab="' + String(id).replace(/"/g, '\\"') + '"]'); } catch (e) { tab = null; }
+  if (!tab) {
+    // Tab dinamis (modul) mungkin belum selesai dibuat; coba lagi sebentar.
+    if (id !== 'overview' && !pulseRestoreTab._retry) {
+      pulseRestoreTab._retry = true;
+      setTimeout(() => { pulseRestoreTab._retry = false; pulseRestoreTab(); }, 400);
+    }
+    return false;
+  }
+  if (getComputedStyle(tab).display === 'none') return false;
+  if (!tab.classList.contains('active')) tab.click();
+  return true;
+}
+window.addEventListener('hashchange', () => { if ($('#appAuthOverlay') && $('#appAuthOverlay').classList.contains('hidden')) pulseRestoreTab(); });
 $$('.tab').forEach((tab) => {
   // Link navigasi (mis. /monitor) tidak punya data-tab: biarkan browser pindah halaman.
   if (!tab.dataset.tab) return;
-  tab.addEventListener('click', () => {
-    // Tutup modal/form yang masih terbuka supaya tidak "nyangkut" saat pindah halaman.
-    document.querySelectorAll('.mod-overlay').forEach((el) => el.remove());
-    document.body.classList.remove('modal-open');
-    $$('.tab').forEach((t) => t.classList.remove('active'));
-    $$('.panel').forEach((p) => p.classList.remove('active'));
-    tab.classList.add('active');
-    $('#panel-' + tab.dataset.tab).classList.add('active');
-    const crumb = $('#crumbCurrent');
-    if (crumb) crumb.textContent = tab.textContent.replace(/^\d+\s*·\s*/, '');
-  });
+  tab.addEventListener('click', () => pulseActivateTab(tab));
 });
 
 // ---------- Helpers ----------
@@ -1297,7 +1557,7 @@ function vpnDownload(filename, script) {
 const nasState = { list: [], loaded: false, loading: false, region: '', status: '', q: '' };
 
 function nasRegionOf(n) { return String((n && n.region) || '').trim() || 'Tanpa wilayah'; }
-function nasIsOnline(n) { return !!(n && (n.online || n.active)); }
+function nasIsOnline(n) { return !!(n && n.online); }
 function nasById(id) { return (nasState.list || []).find((x) => x.id === id) || null; }
 
 async function loadNasPanel() {
@@ -1831,14 +2091,14 @@ async function loadUsersTable() {
     const admins = users.filter(fullAdmin).length;
     tbody.innerHTML = users.map((u) => `
       <tr>
-        <td data-label="Username">${esc(u.username)}</td>
+        <td data-label="Username">${esc(u.username)}${u.pending ? ' <span class="badge badge--warn">Menunggu</span>' : ''}</td>
         <td data-label="Email">${u.email ? esc(u.email) : '<span class="muted">—</span>'}</td>
         <td data-label="WhatsApp">${u.phone ? esc(u.phone) : '<span class="muted">—</span>'}</td>
-        <td data-label="Peran"><span class="badge ${u.role === 'admin' ? 'badge--up' : 'badge--unmatched'}">${u.owner ? 'Owner' : (u.role === 'admin' ? ((u.regions || []).length ? 'Admin Wilayah' : 'Admin') : 'Operator')}</span></td>
+        <td data-label="Peran"><span class="badge ${u.pending ? 'badge--warn' : (u.role === 'admin' ? 'badge--up' : 'badge--unmatched')}">${u.pending ? 'Menunggu persetujuan' : (u.owner ? 'Owner' : (u.role === 'admin' ? ((u.regions || []).length ? 'Admin Wilayah' : 'Admin') : 'Operator'))}</span></td>
         <td data-label="Wilayah">${(u.regions || []).length ? esc(u.regions.join(', ')) : '<span class="muted">Semua wilayah</span>'}</td>
         <td data-label="Dibuat">${esc(fmtDate(u.createdAt))}</td>
         <td data-label="">
-          <div class="acc-actions"><button type="button" class="btn-mini" style="color:var(--accent);" data-edit-user="${esc(u.id)}" data-role="${esc(u.role)}" data-email="${esc(u.email || '')}" data-phone="${esc(u.phone || '')}" data-owner="${u.owner ? 1 : 0}" data-regions="${esc((u.regions || []).join(', '))}">Edit</button>
+          <div class="acc-actions">${u.pending && !u.owner && !window.pulseUser.regionAdmin ? `<button type="button" class="btn-mini" style="color:#15803d;" data-approve-user="${esc(u.id)}" data-username="${esc(u.username)}" data-regions="${esc((u.regions || []).join(', '))}">Setujui</button>` : ''}<button type="button" class="btn-mini" style="color:var(--accent);" data-edit-user="${esc(u.id)}" data-role="${esc(u.role)}" data-email="${esc(u.email || '')}" data-phone="${esc(u.phone || '')}" data-owner="${u.owner ? 1 : 0}" data-regions="${esc((u.regions || []).join(', '))}" data-username="${esc(u.username)}">Edit</button>
           <button type="button" class="btn-mini" data-del-user="${esc(u.id)}" ${users.length <= 1 || u.owner || (fullAdmin(u) && admins <= 1) ? `disabled title="${u.owner ? 'Akun owner tidak bisa dihapus' : 'Tidak bisa menghapus admin terakhir'}"` : ''}>Hapus</button></div>
         </td>
       </tr>
@@ -1854,6 +2114,31 @@ $('#newUserRole').addEventListener('change', () => {
 
 $('#usersTableBody').addEventListener('click', async (e) => {
   if (e.target.closest('[data-reload-users]')) { loadUsersTable(); return; }
+  const approveBtn = e.target.closest('button[data-approve-user]');
+  if (approveBtn) {
+    const uname = approveBtn.dataset.username || '';
+    const defRegions = approveBtn.dataset.regions || '';
+    let regions = defRegions;
+    if (!regions) {
+      if (typeof pulsePrompt !== 'function') return;
+      const input = await pulsePrompt('Wilayah untuk akun operator (pisahkan dengan koma)', '', { title: 'Setujui akun ' + uname, placeholder: 'Contoh: JATIPANCUR, ANCARAN' });
+      if (input === null) return;
+      regions = String(input || '').trim();
+    }
+    if (!regions) { if (window.pulseToast) pulseToast('Tentukan minimal satu wilayah untuk operator.', 'error'); return; }
+    approveBtn.disabled = true;
+    try {
+      const r = await fetch(`/api/auth/users/${encodeURIComponent(approveBtn.dataset.approveUser)}/approve`, {
+        method: 'POST', headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ role: 'operator', regions }),
+      });
+      const d = await r.json().catch(() => ({}));
+      if (!r.ok || !d.ok) { if (window.pulseToast) pulseToast(d.error || 'Gagal menyetujui akun.', 'error'); approveBtn.disabled = false; return; }
+      if (window.pulseToast) pulseToast('Akun ' + uname + ' disetujui.', 'success');
+      loadUsersTable();
+    } catch (err) { approveBtn.disabled = false; if (window.pulseToast) pulseToast('Tidak bisa menghubungi server aplikasi.', 'error'); }
+    return;
+  }
   const edit = e.target.closest('button[data-edit-user]');
   if (edit) {
     const isOwner = edit.dataset.owner === '1';
@@ -1869,6 +2154,7 @@ $('#usersTableBody').addEventListener('click', async (e) => {
             <small class="mod-note">Pisahkan dengan koma. ${isOwner ? 'Akun owner selalu memiliki akses semua wilayah.' : 'Admin: kosongkan = semua wilayah. Operator: kosongkan = menjadi Admin semua wilayah.'}</small></div>
           <label class="mod-lbl">Email${isOwner ? ' (boleh kosong)' : ''}<input type="email" id="aeuEmail" value="${esc(edit.dataset.email || '')}" autocomplete="off" placeholder="nama@perusahaan.com"/></label>
           <label class="mod-lbl">Nomor WhatsApp${isOwner ? ' (boleh kosong)' : ''}<input type="tel" id="aeuPhone" value="${esc(edit.dataset.phone || '')}" autocomplete="off" placeholder="08123456789"/></label>
+          <div class="full"><label class="mod-lbl">Reset password <span class="muted">(opsional)</span><input type="password" id="aeuPassword" autocomplete="new-password" placeholder="Kosongkan bila tidak diubah (min. 6 karakter)"/></label></div>
         </div>
         <p class="mod-msg" id="aeuMsg"></p>
       </div>
@@ -1888,17 +2174,21 @@ $('#usersTableBody').addEventListener('click', async (e) => {
       msgEl.style.color = 'var(--danger)'; msgEl.textContent = '';
       if (!isOwner && !emailIn) { msgEl.textContent = 'Email wajib diisi.'; q('#aeuEmail').focus(); return; }
       if (!isOwner && !phoneIn) { msgEl.textContent = 'Nomor WhatsApp wajib diisi.'; q('#aeuPhone').focus(); return; }
+      const newPass = q('#aeuPassword') ? q('#aeuPassword').value : '';
+      if (newPass && newPass.length < 6) { msgEl.textContent = 'Password baru minimal 6 karakter.'; q('#aeuPassword').focus(); return; }
       const saveBtn = q('#aeuSave'); saveBtn.disabled = true; saveBtn.textContent = 'Menyimpan…';
       try {
+        const payload = { role: isOwner ? 'admin' : (edit.dataset.role === 'admin' ? 'admin' : (regions.length ? 'operator' : 'admin')), regions, email: emailIn, phone: phoneIn };
+        if (newPass) payload.password = newPass;
         const res = await fetch(`/api/auth/users/${encodeURIComponent(edit.dataset.editUser)}`, {
           method: 'PUT',
           headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ role: isOwner ? 'admin' : (edit.dataset.role === 'admin' ? 'admin' : (regions.length ? 'operator' : 'admin')), regions, email: emailIn, phone: phoneIn }),
+          body: JSON.stringify(payload),
         });
         const data = await res.json();
         if (!data.ok) { msgEl.textContent = data.error || 'Gagal mengubah akun.'; saveBtn.disabled = false; saveBtn.textContent = 'Simpan Perubahan'; return; }
         close(); loadUsersTable();
-        if (window.pulseToast) pulseToast('Akun diperbarui.', 'success');
+        if (window.pulseToast) pulseToast(newPass ? 'Akun dan password diperbarui.' : 'Akun diperbarui.', 'success');
       } catch (err) {
         msgEl.textContent = 'Tidak bisa menghubungi server aplikasi.';
         saveBtn.disabled = false; saveBtn.textContent = 'Simpan Perubahan';

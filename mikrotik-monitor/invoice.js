@@ -263,12 +263,24 @@ module.exports = function setup(ctx) {
   function startBroadcast(req, invs, kind) {
     const job = { id: crypto.randomUUID(), total: invs.length, sent: 0, failed: 0, skipped: 0, errors: [], done: false };
     jobs.set(job.id, job);
+    // Template vendor WhatsApp (event "Pengingat Tagihan" lalu "Pengingat Expired") dipakai bila gateway wilayah belum diatur.
+    const vendorEvents = kind === 'expired' ? ['expired', 'bill'] : ['bill', 'expired'];
+    const hasVendor = typeof hooks.waVendorReady === 'function' && hooks.waVendorReady(vendorEvents);
     (async () => {
       for (const inv of invs) {
         const wa = regionWa(inv.region); const to = normPhone(inv.phone);
-        if (!wa || !/^628\d{7,12}$/.test(to)) { job.skipped++; continue; }
+        if ((!wa && !hasVendor) || !/^628\d{7,12}$/.test(to)) { job.skipped++; continue; }
         try {
-          await waSendRaw({ ...wa, target: to }, message(inv, kind));
+          if (wa) await waSendRaw({ ...wa, target: to }, message(inv, kind));
+          else {
+            const hv = await hooks.sendWaVendor(vendorEvents, to, {
+              id_customer: inv.username, name: inv.name || inv.username, username: inv.username, phone: to,
+              invoice_id: inv.code, period: perLabel(inv.period), full_amount: rp(inv.total), due_date: fmtDate(inv.dueDate),
+              package: inv.profile || '', package_price: rp(priceOf(inv.profile, cleanRegion(inv.region)) || inv.amount),
+              wilayah_name: inv.region || '', region: inv.region || '', payment_link: '', customer_note: inv.description || '',
+            });
+            if (!hv) { job.skipped++; continue; }
+          }
           job.sent++;
           const d = load(); const x = d.items.find((i) => i.id === inv.id); if (x) { x.sentAt = new Date().toISOString(); save(d); }
         } catch (e) { job.failed++; if (job.errors.length < 5) job.errors.push(`${inv.username}: ${e.message}`); }
@@ -416,8 +428,21 @@ module.exports = function setup(ctx) {
     if (inv.status === 'paid') return fail(res, 'Invoice sudah lunas, tidak perlu pengingat.');
     const wa = regionWa(inv.region); const to = normPhone(inv.phone);
     if (!/^628\d{7,12}$/.test(to)) return fail(res, 'Nomor WhatsApp pelanggan belum ada / tidak valid.');
-    if (!wa) return fail(res, 'WhatsApp wilayah pelanggan ini belum diatur (menu Pengaturan › Devices).');
-    try { await waSendRaw({ ...wa, target: to }, message(inv, 'remind')); }
+    const vendorEvents = ['bill', 'expired'];
+    const hasVendor = typeof hooks.waVendorReady === 'function' && hooks.waVendorReady(vendorEvents);
+    if (!wa && !hasVendor) return fail(res, 'WhatsApp belum diatur. Atur vendor di Pengaturan › WhatsApp External API atau gateway wilayah di Pengaturan › Devices.');
+    try {
+      if (wa) await waSendRaw({ ...wa, target: to }, message(inv, 'remind'));
+      else {
+        const hv = await hooks.sendWaVendor(vendorEvents, to, {
+          id_customer: inv.username, name: inv.name || inv.username, username: inv.username, phone: to,
+          invoice_id: inv.code, period: perLabel(inv.period), full_amount: rp(inv.total), due_date: fmtDate(inv.dueDate),
+          package: inv.profile || '', package_price: rp(priceOf(inv.profile, cleanRegion(inv.region)) || inv.amount),
+          wilayah_name: inv.region || '', region: inv.region || '', payment_link: '', customer_note: inv.description || '',
+        });
+        if (!hv) return fail(res, 'Vendor WhatsApp untuk pengingat tagihan belum aktif.', 400);
+      }
+    }
     catch (e) { return fail(res, e.message || e, 502); }
     const d = load(); const x = d.items.find((i) => i.id === inv.id); if (x) { x.remindedAt = new Date().toISOString(); save(d); }
     audit(req, 'Kirim pengingat invoice', `${inv.code} ${inv.username}`);

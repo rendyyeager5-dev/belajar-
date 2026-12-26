@@ -79,6 +79,7 @@ module.exports = function setup(ctx) {
         method,
         headers: { 'Content-Type': 'application/json', 'x-pulse-token': t },
         body: body === undefined ? undefined : JSON.stringify(body),
+        signal: AbortSignal.timeout(6000),
       });
       let d;
       try { d = await r.json(); } catch (e) { d = { ok: false, error: 'Balasan host agent tidak valid.' }; }
@@ -87,9 +88,28 @@ module.exports = function setup(ctx) {
       return { ok: false, error: 'Host agent tidak bisa dihubungi (layanan VPN host tidak tersedia).' };
     }
   }
-  async function agentVpnStatus() {
+  let agentStatusCache = { at: 0, data: null };
+  async function agentVpnStatus(force) {
+    if (!force && agentStatusCache.data && Date.now() - agentStatusCache.at < 2000) return agentStatusCache.data;
     const d = await hostAgent('GET', '/vpn/status');
-    return (d && d.ok && d.data) ? d.data : null;
+    const data = (d && d.ok && d.data) ? d.data : null;
+    if (data) agentStatusCache = { at: Date.now(), data };
+    return data;
+  }
+  function localOvpnSessions() {
+    try {
+      const raw = fs.readFileSync('/etc/openvpn/pulse/status.log', 'utf8');
+      const out = [];
+      for (const line of raw.split(/\r?\n/)) {
+        if (/^ROUTING TABLE/i.test(line)) break;
+        const m = /^([^,]+),([^,]+),(\d+),(\d+),(.+)$/.exec(line.trim());
+        if (!m) continue;
+        const commonName = m[1].trim();
+        if (!commonName || /^common name$/i.test(commonName) || commonName === 'UNDEF') continue;
+        out.push({ commonName, realAddress: m[2].trim(), bytesReceived: Number(m[3]) || 0, bytesSent: Number(m[4]) || 0, connectedSince: m[5].trim() });
+      }
+      return out;
+    } catch (e) { return []; }
   }
   // Di host panel (bukan container tenant) binary/layanan WireGuard bisa diakses langsung.
   let wgHostCache = null;
@@ -691,29 +711,11 @@ PostDown = iptables -D FORWARD -i %i -j ACCEPT; iptables -D FORWARD -o %i -j ACC
 
     if (v7) {
       add(`# 1) WireGuard ke server Pulse (${c.endpoint}:${c.port})`);
-      add('/interface/wireguard');
-      add(`:if ([:len [find name="pulse-wg"]] = 0) do={`);
-      add(`  add name="pulse-wg" listen-port=${c.port} private-key="${ros(peer.privateKey)}" comment="Pulse VPN"`);
-      add(`} else={`);
-      add(`  set [find name="pulse-wg"] listen-port=${c.port} private-key="${ros(peer.privateKey)}" comment="Pulse VPN"`);
-      add(`}`);
-      add('');
-      add('/ip/address');
-      add(`:if ([:len [find address="${peer.address}/24" interface="pulse-wg"]] = 0) do={`);
-      add(`  add address="${peer.address}/24" interface="pulse-wg" comment="Pulse VPN"`);
-      add(`}`);
-      add('');
-      add('/interface/wireguard/peers');
-      add(`:if ([:len [find comment="pulse-server"]] = 0) do={`);
-      add(`  add interface="pulse-wg" public-key="${ros(info.serverPublicKey)}" endpoint-address=${c.endpoint} endpoint-port=${c.port} allowed-address=${WG_NET} persistent-keepalive=25s comment="pulse-server"`);
-      add(`} else={`);
-      add(`  set [find comment="pulse-server"] interface="pulse-wg" public-key="${ros(info.serverPublicKey)}" endpoint-address=${c.endpoint} endpoint-port=${c.port} allowed-address=${WG_NET} persistent-keepalive=25s`);
-      add(`}`);
-      add('');
-      add('/ip/firewall/filter');
-      add(`:if ([:len [find comment="pulse-wg-allow"]] = 0) do={`);
-      add(`  add chain=input protocol=udp dst-port=${c.port} action=accept comment="pulse-wg-allow"`);
-      add(`}`);
+      // Semua perintah satu baris + path lengkap agar aman ditempel di terminal RouterOS.
+      add(`:local wgIf [/interface wireguard find name="pulse-wg"]; :if ([:len $wgIf] = 0) do={/interface wireguard add name="pulse-wg" listen-port=${c.port} private-key="${ros(peer.privateKey)}" comment="Pulse VPN"} else={/interface wireguard set $wgIf listen-port=${c.port} private-key="${ros(peer.privateKey)}" comment="Pulse VPN"}`);
+      add(`:local wgAddr [/ip address find address="${peer.address}/24" interface="pulse-wg"]; :if ([:len $wgAddr] = 0) do={/ip address add address="${peer.address}/24" interface="pulse-wg" comment="Pulse VPN"}`);
+      add(`:local wgPeer [/interface wireguard peers find comment="pulse-server"]; :if ([:len $wgPeer] = 0) do={/interface wireguard peers add interface="pulse-wg" public-key="${ros(info.serverPublicKey)}" endpoint-address=${c.endpoint} endpoint-port=${c.port} allowed-address=${WG_NET} persistent-keepalive=25s comment="pulse-server"} else={/interface wireguard peers set $wgPeer interface="pulse-wg" public-key="${ros(info.serverPublicKey)}" endpoint-address=${c.endpoint} endpoint-port=${c.port} allowed-address=${WG_NET} persistent-keepalive=25s}`);
+      add(`:if ([:len [/ip firewall filter find comment="pulse-wg-allow"]] = 0) do={/ip firewall filter add chain=input protocol=udp dst-port=${c.port} action=accept comment="pulse-wg-allow"}`);
       add('');
     } else {
       add(`# 1) RouterOS ${info.version || '6.x'} belum mendukung WireGuard.`);
@@ -723,34 +725,27 @@ PostDown = iptables -D FORWARD -i %i -j ACCEPT; iptables -D FORWARD -o %i -j ACC
     }
 
     add(`# 2) Profil isolir "${isoName}"`);
-    add('/ppp/profile');
-    if (exists) {
-      add(`# Profil sudah ada — pastikan address-list isolir terpasang.`);
-      add(`set [find name="${ros(isoName)}"] address-list="${ros(listName)}"`);
-    } else {
+    {
       const attrs = [`name="${ros(isoName)}"`, `rate-limit="${ros(rate)}"`, `address-list="${ros(listName)}"`, 'comment="Pulse isolir"'];
       if (local) attrs.push(`local-address=${ros(local)}`);
       if (remote) attrs.push(`remote-address="${ros(remote)}"`);
-      add(`add ${attrs.join(' ')}`);
+      add(`:local isoProf [/ppp profile find name="${ros(isoName)}"]; :if ([:len $isoProf] = 0) do={/ppp profile add ${attrs.join(' ')}} else={/ppp profile set $isoProf address-list="${ros(listName)}"}`);
     }
     add('');
 
     add('# 3) Redirect HTTP pelanggan isolir ke halaman Pulse');
-    add('/ip/firewall/nat');
-    add(`remove [find comment="pulse-isolir-http"]`);
-    add(`add chain=dstnat src-address-list="${ros(listName)}" protocol=tcp dst-port=80 action=dst-nat to-addresses=${target} to-ports=${targetPort} comment="pulse-isolir-http"`);
+    add(`/ip firewall nat remove [/ip firewall nat find comment="pulse-isolir-http"]`);
+    add(`/ip firewall nat add chain=dstnat src-address-list="${ros(listName)}" protocol=tcp dst-port=80 action=dst-nat to-addresses=${target} to-ports=${targetPort} comment="pulse-isolir-http"`);
     add('');
 
     add('# 4) Hanya halaman isolir + DNS yang diizinkan, sisanya diblokir');
-    add('/ip/firewall/filter');
-    add(`remove [find comment="pulse-isolir-allow"]`);
-    add(`remove [find comment="pulse-isolir-dns"]`);
-    add(`remove [find comment="pulse-isolir-block"]`);
-    // Urutan penting: blokir dulu di paling atas, lalu sisipkan pengecualian
-    // SEBELUM aturan blokir. Jangan dibalik, kalau tidak drop akan menelan semua.
-    add(`add chain=forward src-address-list="${ros(listName)}" action=drop comment="pulse-isolir-block" place-before=0`);
-    add(`add chain=forward src-address-list="${ros(listName)}" protocol=udp dst-port=53 action=accept comment="pulse-isolir-dns" place-before=[find comment="pulse-isolir-block"]`);
-    add(`add chain=forward src-address-list="${ros(listName)}" protocol=tcp dst-address=${target} dst-port=${targetPort} action=accept comment="pulse-isolir-allow" place-before=[find comment="pulse-isolir-block"]`);
+    add(`/ip firewall filter remove [/ip firewall filter find comment="pulse-isolir-allow"]`);
+    add(`/ip firewall filter remove [/ip firewall filter find comment="pulse-isolir-dns"]`);
+    add(`/ip firewall filter remove [/ip firewall filter find comment="pulse-isolir-block"]`);
+    // Aturan allow dipasang lebih dulu, blokir terakhir, tanpa place-before.
+    add(`/ip firewall filter add chain=forward src-address-list="${ros(listName)}" protocol=udp dst-port=53 action=accept comment="pulse-isolir-dns"`);
+    add(`/ip firewall filter add chain=forward src-address-list="${ros(listName)}" protocol=tcp dst-address=${target} dst-port=${targetPort} action=accept comment="pulse-isolir-allow"`);
+    add(`/ip firewall filter add chain=forward src-address-list="${ros(listName)}" action=drop comment="pulse-isolir-block"`);
     add('');
     add(`# Selesai. Setelah skrip ini dijalankan, pelanggan yang pindah ke profil`);
     add(`# "${isoName}" hanya bisa membuka halaman isolir sampai layanan diaktifkan.`);
@@ -803,50 +798,33 @@ PostDown = iptables -D FORWARD -i %i -j ACCEPT; iptables -D FORWARD -o %i -j ACC
     add('# ============================================================');
     add('');
     add(`# 1) Tunnel ${kindName} ke server Pulse (${c.endpoint})`);
-    add(l2tp ? '/interface l2tp-client' : '/interface sstp-client');
     if (l2tp) {
-      add(':if ([:len [find name="pulse-l2tp"]] = 0) do={');
-      add(`  add name="pulse-l2tp" connect-to=${c.endpoint} user="${ros(user.username)}" password="${ros(user.password)}" use-ipsec=yes ipsec-secret="${ros(cfg.l2tpPsk || '')}" disabled=no comment="Pulse L2TP"`);
-      add('} else={');
-      add(`  set [find name="pulse-l2tp"] connect-to=${c.endpoint} user="${ros(user.username)}" password="${ros(user.password)}" use-ipsec=yes ipsec-secret="${ros(cfg.l2tpPsk || '')}" disabled=no comment="Pulse L2TP"`);
-      add('}');
+      add(`:local vpnIf [/interface l2tp-client find name="pulse-l2tp"]; :if ([:len $vpnIf] = 0) do={/interface l2tp-client add name="pulse-l2tp" connect-to=${c.endpoint} user="${ros(user.username)}" password="${ros(user.password)}" use-ipsec=yes ipsec-secret="${ros(cfg.l2tpPsk || '')}" disabled=no comment="Pulse L2TP"} else={/interface l2tp-client set $vpnIf connect-to=${c.endpoint} user="${ros(user.username)}" password="${ros(user.password)}" use-ipsec=yes ipsec-secret="${ros(cfg.l2tpPsk || '')}" disabled=no comment="Pulse L2TP"}`);
     } else {
-      add(':if ([:len [find name="pulse-sstp"]] = 0) do={');
-      add(`  add name="pulse-sstp" connect-to=${c.endpoint}:443 user="${ros(user.username)}" password="${ros(user.password)}" verify-server-certificate=no disabled=no comment="Pulse SSTP"`);
-      add('} else={');
-      add(`  set [find name="pulse-sstp"] connect-to=${c.endpoint}:443 user="${ros(user.username)}" password="${ros(user.password)}" verify-server-certificate=no disabled=no comment="Pulse SSTP"`);
-      add('}');
+      add(`:local vpnIf [/interface sstp-client find name="pulse-sstp"]; :if ([:len $vpnIf] = 0) do={/interface sstp-client add name="pulse-sstp" connect-to=${c.endpoint} user="${ros(user.username)}" password="${ros(user.password)}" disabled=no comment="Pulse SSTP"} else={/interface sstp-client set $vpnIf connect-to=${c.endpoint} user="${ros(user.username)}" password="${ros(user.password)}" disabled=no comment="Pulse SSTP"}`);
     }
     add('# Tunggu tunnel mendapat IP dari DHCP 10.90.0.0/24.');
     add(':delay 5s');
     add('');
     add(`# 2) Profil isolir "${isoName}"`);
-    add('/ppp/profile');
-    if (exists) {
-      add('# Profil sudah ada — pastikan address-list isolir terpasang.');
-      add(`set [find name="${ros(isoName)}"] address-list="${ros(listName)}"`);
-    } else {
+    {
       const attrs = [`name="${ros(isoName)}"`, `rate-limit="${ros(rate)}"`, `address-list="${ros(listName)}"`, 'comment="Pulse isolir"'];
       if (local) attrs.push(`local-address=${ros(local)}`);
       if (remote) attrs.push(`remote-address="${ros(remote)}"`);
-      add(`add ${attrs.join(' ')}`);
+      add(`:local isoProf [/ppp profile find name="${ros(isoName)}"]; :if ([:len $isoProf] = 0) do={/ppp profile add ${attrs.join(' ')}} else={/ppp profile set $isoProf address-list="${ros(listName)}"}`);
     }
     add('');
     add('# 3) Redirect HTTP pelanggan isolir ke halaman Pulse');
-    add('/ip/firewall/nat');
-    add('remove [find comment="pulse-isolir-http"]');
-    add(`add chain=dstnat src-address-list="${ros(listName)}" protocol=tcp dst-port=80 action=dst-nat to-addresses=${target} to-ports=${targetPort} comment="pulse-isolir-http"`);
+    add(`/ip firewall nat remove [/ip firewall nat find comment="pulse-isolir-http"]`);
+    add(`/ip firewall nat add chain=dstnat src-address-list="${ros(listName)}" protocol=tcp dst-port=80 action=dst-nat to-addresses=${target} to-ports=${targetPort} comment="pulse-isolir-http"`);
     add('');
     add('# 4) Hanya halaman isolir + DNS yang diizinkan, sisanya diblokir');
-    add('/ip/firewall/filter');
-    add('remove [find comment="pulse-isolir-allow"]');
-    add('remove [find comment="pulse-isolir-dns"]');
-    add('remove [find comment="pulse-isolir-block"]');
-    // Urutan penting: blokir dulu di paling atas, lalu sisipkan pengecualian
-    // SEBELUM aturan blokir. Jangan dibalik, kalau tidak drop akan menelan semua.
-    add(`add chain=forward src-address-list="${ros(listName)}" action=drop comment="pulse-isolir-block" place-before=0`);
-    add(`add chain=forward src-address-list="${ros(listName)}" protocol=udp dst-port=53 action=accept comment="pulse-isolir-dns" place-before=[find comment="pulse-isolir-block"]`);
-    add(`add chain=forward src-address-list="${ros(listName)}" protocol=tcp dst-address=${target} dst-port=${targetPort} action=accept comment="pulse-isolir-allow" place-before=[find comment="pulse-isolir-block"]`);
+    add(`/ip firewall filter remove [/ip firewall filter find comment="pulse-isolir-allow"]`);
+    add(`/ip firewall filter remove [/ip firewall filter find comment="pulse-isolir-dns"]`);
+    add(`/ip firewall filter remove [/ip firewall filter find comment="pulse-isolir-block"]`);
+    add(`/ip firewall filter add chain=forward src-address-list="${ros(listName)}" protocol=udp dst-port=53 action=accept comment="pulse-isolir-dns"`);
+    add(`/ip firewall filter add chain=forward src-address-list="${ros(listName)}" protocol=tcp dst-address=${target} dst-port=${targetPort} action=accept comment="pulse-isolir-allow"`);
+    add(`/ip firewall filter add chain=forward src-address-list="${ros(listName)}" action=drop comment="pulse-isolir-block"`);
     add('');
     add(`# Selesai. Pelanggan yang pindah ke profil "${isoName}" hanya bisa membuka`);
     add('# halaman isolir sampai layanan diaktifkan kembali.');
@@ -897,40 +875,31 @@ PostDown = iptables -D FORWARD -i %i -j ACCEPT; iptables -D FORWARD -o %i -j ACC
     add('# ============================================================');
     add('');
     add(`# 1) Klien OpenVPN ke server Pulse (${c.endpoint}:${OVPN_PORT} TCP)`);
-    add('/interface ovpn-client');
-    add(':if ([:len [find name="pulse-ovpn"]] = 0) do={');
-    add(`  add name="pulse-ovpn" connect-to=${c.endpoint} port=${OVPN_PORT} mode=ip user="${ros(user.username)}" password="${ros(user.password)}" auth=sha1 cipher=aes256-cbc verify-server-certificate=no add-default-route=no disabled=no comment="Pulse OpenVPN"`);
-    add('} else={');
-    add(`  set [find name="pulse-ovpn"] connect-to=${c.endpoint} port=${OVPN_PORT} mode=ip user="${ros(user.username)}" password="${ros(user.password)}" auth=sha1 cipher=aes256-cbc verify-server-certificate=no add-default-route=no disabled=no comment="Pulse OpenVPN"`);
-    add('}');
+    // Satu baris per perintah + path lengkap (kompatibel RouterOS 6 & 7).
+    // verify-server-certificate tidak dipakai agar kompatibel dengan ROS 6 lama.
+    add(`:local vpnIf [/interface ovpn-client find name="pulse-ovpn"]; :if ([:len $vpnIf] = 0) do={/interface ovpn-client add name="pulse-ovpn" connect-to=${c.endpoint} port=${OVPN_PORT} mode=ip user="${ros(user.username)}" password="${ros(user.password)}" auth=sha1 cipher=aes256-cbc add-default-route=no disabled=no comment="Pulse OpenVPN"} else={/interface ovpn-client set $vpnIf connect-to=${c.endpoint} port=${OVPN_PORT} mode=ip user="${ros(user.username)}" password="${ros(user.password)}" auth=sha1 cipher=aes256-cbc add-default-route=no disabled=no comment="Pulse OpenVPN"}`);
     add('# Tunggu tunnel aktif (server tunnel ada di 10.91.0.1).');
     add(':delay 6s');
     add('');
     add(`# 2) Profil isolir "${isoName}"`);
-    add('/ppp/profile');
-    if (exists) {
-      add('# Profil sudah ada — pastikan address-list isolir terpasang.');
-      add(`set [find name="${ros(isoName)}"] address-list="${ros(listName)}"`);
-    } else {
+    {
       const attrs = [`name="${ros(isoName)}"`, `rate-limit="${ros(rate)}"`, `address-list="${ros(listName)}"`, 'comment="Pulse isolir"'];
       if (local) attrs.push(`local-address=${ros(local)}`);
       if (remote) attrs.push(`remote-address="${ros(remote)}"`);
-      add(`add ${attrs.join(' ')}`);
+      add(`:local isoProf [/ppp profile find name="${ros(isoName)}"]; :if ([:len $isoProf] = 0) do={/ppp profile add ${attrs.join(' ')}} else={/ppp profile set $isoProf address-list="${ros(listName)}"}`);
     }
     add('');
     add('# 3) Redirect HTTP pelanggan isolir ke halaman Pulse');
-    add('/ip/firewall/nat');
-    add('remove [find comment="pulse-isolir-http"]');
-    add(`add chain=dstnat src-address-list="${ros(listName)}" protocol=tcp dst-port=80 action=dst-nat to-addresses=${target} to-ports=${targetPort} comment="pulse-isolir-http"`);
+    add(`/ip firewall nat remove [/ip firewall nat find comment="pulse-isolir-http"]`);
+    add(`/ip firewall nat add chain=dstnat src-address-list="${ros(listName)}" protocol=tcp dst-port=80 action=dst-nat to-addresses=${target} to-ports=${targetPort} comment="pulse-isolir-http"`);
     add('');
     add('# 4) Hanya halaman isolir + DNS yang diizinkan, sisanya diblokir');
-    add('/ip/firewall/filter');
-    add('remove [find comment="pulse-isolir-allow"]');
-    add('remove [find comment="pulse-isolir-dns"]');
-    add('remove [find comment="pulse-isolir-block"]');
-    add(`add chain=forward src-address-list="${ros(listName)}" action=drop comment="pulse-isolir-block" place-before=0`);
-    add(`add chain=forward src-address-list="${ros(listName)}" protocol=udp dst-port=53 action=accept comment="pulse-isolir-dns" place-before=[find comment="pulse-isolir-block"]`);
-    add(`add chain=forward src-address-list="${ros(listName)}" protocol=tcp dst-address=${target} dst-port=${targetPort} action=accept comment="pulse-isolir-allow" place-before=[find comment="pulse-isolir-block"]`);
+    add(`/ip firewall filter remove [/ip firewall filter find comment="pulse-isolir-allow"]`);
+    add(`/ip firewall filter remove [/ip firewall filter find comment="pulse-isolir-dns"]`);
+    add(`/ip firewall filter remove [/ip firewall filter find comment="pulse-isolir-block"]`);
+    add(`/ip firewall filter add chain=forward src-address-list="${ros(listName)}" protocol=udp dst-port=53 action=accept comment="pulse-isolir-dns"`);
+    add(`/ip firewall filter add chain=forward src-address-list="${ros(listName)}" protocol=tcp dst-address=${target} dst-port=${targetPort} action=accept comment="pulse-isolir-allow"`);
+    add(`/ip firewall filter add chain=forward src-address-list="${ros(listName)}" action=drop comment="pulse-isolir-block"`);
     add('');
     add(`# Selesai. Pelanggan yang pindah ke profil "${isoName}" hanya bisa membuka`);
     add('# halaman isolir sampai layanan diaktifkan kembali.');
@@ -973,12 +942,25 @@ PostDown = iptables -D FORWARD -i %i -j ACCEPT; iptables -D FORWARD -o %i -j ACC
   // Router MikroTik baru memilih salah satu NAS saat dibuat.
   async function nasList(req) {
     const c = config();
-    const ovSt = await ovpnStatus().catch(() => ({}));
-    const wgSt = await serverStatus().catch(() => null);
-    const seSt = await seStatus().catch(() => null);
+    // Satu panggilan status ke host-agent (di-cache singkat) agar tambah/muat NAS cepat.
+    const ag = await agentVpnStatus();
+    let ovSt, wgSt, seSt, dump;
+    if (ag) {
+      ovSt = ag.openvpn || {};
+      wgSt = ag.wireguard || null;
+      seSt = ag.softether || null;
+      dump = normalizeAgentDump(ag.wireguard && ag.wireguard.dump);
+    } else {
+      [ovSt, wgSt, seSt, dump] = await Promise.all([
+        ovpnStatus().catch(() => ({})),
+        serverStatus().catch(() => null),
+        seStatus().catch(() => null),
+        wgDumpAny().catch(() => null),
+      ]);
+    }
+    const ovOnline = new Set(((ag && ag.openvpn && ag.openvpn.sessions) || localOvpnSessions()).map((s) => String(s.commonName || '').toLowerCase()).filter(Boolean));
+    const seOnline = new Set(((ag && ag.softether && ag.softether.sessions) || []).map((s) => String(s.username || '').toLowerCase()).filter(Boolean));
     const peers = readPeers();
-    let dump = null;
-    try { dump = await wgDumpAny(); } catch (e) { dump = null; }
     const routers = typeof loadRouters === 'function' ? loadRouters() : [];
     const items = nasRecords().filter((n) => n && (!req || !req.user || regionAllowed(req.user, n.region)));
     return items.map((n) => {
@@ -988,7 +970,11 @@ PostDown = iptables -D FORWARD -i %i -j ACCEPT; iptables -D FORWARD -o %i -j ACC
       const linked = routers.filter((r) => r.nasId === n.id || (n.legacyRouterId && r.id === n.legacyRouterId));
       const active = proto === 'wireguard' ? !!(wgSt && wgSt.active)
         : (proto === 'softether' ? !!(seSt && seSt.active) : !!ovSt.active);
-      const online = proto === 'wireguard' && peer && dump ? !!peerStatus(peer, dump).online : active;
+      const uname = String(n.username || '').toLowerCase();
+      // Online = tunnel VPN benar-benar terhubung (sesi OpenVPN/SoftEther aktif atau handshake WireGuard).
+      const online = proto === 'wireguard'
+        ? !!(peer && dump && peerStatus(peer, dump).online)
+        : (proto === 'softether' ? !!(uname && seOnline.has(uname)) : !!(uname && ovOnline.has(uname)));
       return {
         ...n,
         id: n.id,

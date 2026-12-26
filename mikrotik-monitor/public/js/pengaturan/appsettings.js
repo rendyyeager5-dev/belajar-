@@ -24,12 +24,13 @@
   const Brand = window.PulseBrand = { name: 'Pulse', description: '', logo: '' };
   const Policy = window.PulsePolicy = { ready: false, data: null, cbs: [], onReady(cb) { if (this.ready) cb(this.data); else this.cbs.push(cb); } };
 
+  const authTitleName = () => (!Brand.name || /^pulse$/i.test(Brand.name)) ? 'Billing Radius' : Brand.name;
   function applyBrand() {
     const name = Brand.name || 'Pulse';
     document.title = name + ' — MikroTik Monitor';
     const apple = $('meta[name="apple-mobile-web-app-title"]'); if (apple) apple.setAttribute('content', name);
     $$('.brand-name, .m-brand-name').forEach((el) => { el.textContent = name.toUpperCase(); });
-    const t = $('#appAuthTitle'); if (t && /^Login ke /.test(t.textContent)) t.textContent = 'Login ke ' + name;
+    const t = $('#appAuthTitle'); if (t && /^Login ke /.test(t.textContent)) t.textContent = 'Login ke ' + authTitleName();
     const foot = $('.auth-foot'); if (foot) foot.textContent = '© ' + new Date().getFullYear() + ' ' + name + ' · MikroTik Monitor';
     $$('.brand-mark').forEach((el) => {
       el.classList.toggle('has-logo', !!Brand.logo);
@@ -51,8 +52,10 @@
   Brand.apply = applyBrand;
   loadBrand();
   window.addEventListener('load', applyBrand);
-  new MutationObserver(() => { const t = $('#appAuthTitle'); if (t && /^Login ke Pulse$/.test(t.textContent) && Brand.name !== 'Pulse') applyBrand(); })
-    .observe(document.body, { childList: true, subtree: true, characterData: true });
+  new MutationObserver(() => {
+    const t = $('#appAuthTitle');
+    if (t && t.textContent !== 'Login ke ' + authTitleName()) applyBrand();
+  }).observe(document.body, { childList: true, subtree: true, characterData: true });
 
   let policyAt = 0;
   async function loadPolicy(force) {
@@ -143,7 +146,7 @@
         <input type="file" id="asFile" accept=".csv,text/csv,text/plain" hidden/>
         <p class="mod-note">Format CSV (judul kolom: username, password, name, phone, region, area, profile, static_ip, due). Import membuat PPPoE secret di <b>router yang sedang terhubung</b> dan selalu diperiksa dulu (pratinjau) sebelum disimpan. Export berisi pelanggan dari semua router tersimpan (tanpa password). <a href="#" id="asTpl">Unduh template CSV</a></p>
         <p class="mod-msg" id="asIeMsg"></p></div></section>`;
-    if (regAdm) { root.innerHTML = iex + '<p class="mod-note">Nama &amp; logo aplikasi serta prefix invoice hanya bisa diubah admin semua wilayah.</p>'; wireIE(root); return; }
+    if (regAdm) { root.innerHTML = iex + '<div id="asRegWrap"></div><p class="mod-note">Nama &amp; logo aplikasi serta prefix invoice hanya bisa diubah admin semua wilayah.</p>'; wireIE(root); initRegionSection(root); return; }
     root.innerHTML = `${iex}
       <section class="as-sec"><header><h3>${ic('info', 18)} Informasi Aplikasi</h3></header><div class="as-body2">
         <div class="mod-grid">
@@ -174,8 +177,9 @@
       <section class="as-sec"><header><h3>${ic('sliders', 18)} Pengaturan Sistem &amp; Kebijakan</h3><small>Konfigurasi sistem otomatis dan kebijakan operasional</small></header>
         <div class="as-body2"><div class="as-grid">${KEBIJAKAN.map((d) => cardHtml(d, po)).join('')}</div></div></section>
       <div class="mod-toolbar"><button type="button" class="btn-login" id="asSave" style="flex:0 0 auto;width:auto;padding:11px 22px">${ic('save', 16)} Simpan Semua Pengaturan</button></div>
-      <p class="mod-msg" id="asMsg"></p>`;
-    wireIE(root); wireMain(root); paintLogo(); taxExample(); paintJobs(); syncDebtCards();
+      <p class="mod-msg" id="asMsg"></p>
+      <div id="asRegWrap"></div>`;
+    wireIE(root); wireMain(root); paintLogo(); taxExample(); paintJobs(); syncDebtCards(); initRegionSection(root);
   }
 
   function paintLogo() {
@@ -345,6 +349,146 @@
   }
 
 
+  /* ================= Pengaturan per Wilayah ================= */
+  // Admin semua wilayah: semua wilayah. Admin wilayah: hanya wilayahnya. Bagian (perusahaan / pajak / kebijakan) yang tidak diaktifkan ikut global.
+  async function initRegionSection(root) {
+    const wrap = $('#asRegWrap', root); if (!wrap) return;
+    const r = await j('/api/regions');
+    const names = (r.ok && Array.isArray(r.data) ? r.data : []).map((x) => x.name);
+    wrap.innerHTML = `<section class="as-sec"><header><h3>${ic('sliders', 18)} Pengaturan per Wilayah</h3><small>Informasi perusahaan (kop invoice), pajak, dan kebijakan khusus satu wilayah. Bagian yang tidak diaktifkan ikut pengaturan global. Prefix &amp; nomor urut invoice tetap satu untuk semua.</small></header>
+      <div class="as-body2">${names.length
+        ? `<label class="mod-lbl">Wilayah<select id="asrSel"><option value="">— pilih wilayah —</option>${names.map((n) => `<option value="${esc(n)}">${esc(n)}</option>`).join('')}</select></label><div id="asrBody"></div>`
+        : '<p class="mod-note">Belum ada wilayah yang bisa Anda atur. Tambahkan wilayah di Pengaturan › Wilayah.</p>'}</div></section>`;
+    const sel = $('#asrSel', wrap); if (!sel) return;
+    const load = async (name) => {
+      const body = $('#asrBody', wrap);
+      if (!name) { body.innerHTML = ''; return; }
+      body.innerHTML = '<p class="mod-note">Memuat…</p>';
+      const d = await j('/api/app-settings/region/' + encodeURIComponent(name));
+      if (!d.ok) { body.innerHTML = `<p class="mod-msg err">${esc(d.error || 'Gagal memuat.')}</p>`; return; }
+      renderRegion(body, d);
+    };
+    sel.addEventListener('change', () => load(sel.value));
+    if (names.length === 1) { sel.value = names[0]; load(names[0]); }
+  }
+
+  function renderRegion(body, d) {
+    const o = d.override, g = d.global, e = d.effective;
+    const co = o.company || {}; const tx = o.tax || e.tax; const po = o.policy || e.policy;
+    const name = d.region; const url = '/api/app-settings/region/' + encodeURIComponent(name);
+    const sw = (id, on, label) => `<label class="as-chk"><input type="checkbox" id="${id}" ${on ? 'checked' : ''}/> ${label}</label>`;
+    const fld = (id, label, val, ph, extra) => `<label class="mod-lbl">${label}<input type="text" id="${id}" value="${esc(val || '')}" placeholder="${esc(ph || '')}" autocomplete="off" ${extra || ''}/></label>`;
+    const num = (id, label, val, min, max, step) => `<label class="mod-lbl"><b>${label}</b><input type="number" id="${id}" min="${min}" max="${max}" ${step ? `step="${step}"` : ''} value="${val}"/></label>`;
+    body.innerHTML = `
+      <div class="mod-sec">Logo Wilayah</div>
+      <div class="as-logo"><div class="as-logo-box" id="asrLogoBox"></div>
+        <div class="as-logo-act"><button type="button" class="btn-collapse" id="asrLogoBtn">${ic('up', 16)} Ganti Logo</button><button type="button" class="btn-collapse" id="asrLogoDel">${ic('trash', 16)} Hapus Logo</button></div>
+        <input type="file" id="asrLogoFile" accept="image/png,image/jpeg,image/webp" hidden/>
+        <div class="as-tip">${ic('info', 15)} Tampil di kop invoice pelanggan wilayah ${esc(name)} (PNG latar transparan, maks 2MB). Tanpa logo wilayah, invoice memakai logo aplikasi. Logo disimpan terpisah dan tidak ikut hilang saat "Kembali ke global".</div>
+        <p class="mod-msg" id="asrLogoMsg"></p></div>
+      <div class="mod-sec">Informasi Perusahaan ${sw('asr_coOn', !!o.company, 'Khusus wilayah ' + esc(name))}</div>
+      <div class="mod-grid" data-asr-box="co">
+        ${fld('asr_coName', 'Nama Perusahaan', co.name, g.company.name || 'ikut global')}
+        ${fld('asr_coAddr', 'Alamat', co.address, g.company.address || 'ikut global')}
+        ${fld('asr_coPhone', 'Telepon', co.phone, g.company.phone || 'ikut global', 'inputmode="tel"')}
+        ${fld('asr_coMail', 'Email', co.email, g.company.email || 'ikut global')}
+        ${fld('asr_coWeb', 'Website', co.website, g.company.website || 'https://')}
+      </div>
+      <p class="mod-note">Dipakai di kop invoice cetak/PDF untuk pelanggan wilayah ini. Kolom kosong ikut data global.</p>
+      <div class="mod-sec">Pajak ${sw('asr_txOn', !!o.tax, 'Khusus wilayah ' + esc(name))}</div>
+      <div class="mod-grid" data-asr-box="tx">
+        ${num('asr_ppn', 'PPN (%)', tx.ppn, 0, 100, 0.01)}${num('asr_bhp', 'BHP (%)', tx.bhp, 0, 100, 0.01)}${num('asr_uso', 'USO (%)', tx.uso, 0, 100, 0.01)}
+        <div class="mod-lbl"><b>Sudah Termasuk Pajak</b><label class="pk-sw"><input type="checkbox" id="asr_taxInc" ${tx.included ? 'checked' : ''}/><i></i></label></div>
+      </div>
+      <div class="mod-sec">Kebijakan ${sw('asr_poOn', !!o.policy, 'Khusus wilayah ' + esc(name))}</div>
+      <div class="mod-grid" data-asr-box="po">
+        <div class="full">${sw('asr_autoInvoice', po.autoInvoice, '<b>Auto Invoice</b>')}
+          <label class="as-sub">Hari sebelum jatuh tempo<input type="number" min="0" max="15" id="asr_autoInvoiceDays" value="${po.autoInvoiceDays}"/></label>
+          ${sw('asr_autoInvoiceWa', po.autoInvoiceWa, 'Kirim WhatsApp tagihan')}</div>
+        <div class="full">${sw('asr_autoIsolir', po.autoIsolir, '<b>Auto Isolir</b>')}
+          <label class="as-sub">Hari setelah jatuh tempo (0–15)<input type="number" min="0" max="15" id="asr_isolirDays" value="${po.isolirDays}"/></label></div>
+        <div>${sw('asr_prorata', po.prorata, '<b>Prorata</b>')}</div>
+        <div>${sw('asr_uniqueCode', po.uniqueCode, '<b>Kode Unik</b>')}</div>
+        <div>${sw('asr_allowDebt', po.allowDebt, '<b>Izinkan Hutang</b>')}</div>
+        <div>${sw('asr_requirePrepaid', po.requirePrepaid, '<b>Wajib Prabayar</b>')}</div>
+      </div>
+      <p class="mod-note">Auto Isolir berlaku untuk router yang wilayahnya ${esc(name)}; Auto Invoice untuk pelanggan di wilayah ini. Klik Simulasi dulu sebelum mengaktifkan Auto Isolir.</p>
+      <div class="mod-toolbar">
+        <button type="button" class="btn-login" id="asrSave" style="flex:0 0 auto;width:auto;padding:10px 20px">${ic('save', 16)} Simpan wilayah ${esc(name)}</button>
+        <button type="button" class="btn-collapse" id="asrDry">Simulasi Isolir</button>
+        <button type="button" class="btn-collapse" id="asrInv">Jalankan Auto Invoice</button>
+        <button type="button" class="btn-collapse" id="asrReset">Kembali ke global</button>
+      </div>
+      <p class="mod-msg" id="asrMsg"></p>`;
+    const sync = () => {
+      [['co', 'asr_coOn'], ['tx', 'asr_txOn'], ['po', 'asr_poOn']].forEach(([k, on]) => {
+        const box = $(`[data-asr-box="${k}"]`, body); const act = $('#' + on, body).checked;
+        $$('input,select', box).forEach((i) => { i.disabled = !act; }); box.style.opacity = act ? '' : '.55';
+      });
+      const pre = $('#asr_requirePrepaid', body), debt = $('#asr_allowDebt', body);
+      if ($('#asr_poOn', body).checked && pre.checked) debt.disabled = true;
+    };
+    ['asr_coOn', 'asr_txOn', 'asr_poOn', 'asr_requirePrepaid'].forEach((id) => $('#' + id, body).addEventListener('change', sync)); sync();
+    const msg = $('#asrMsg', body);
+    // Logo wilayah (langsung tersimpan saat diunggah; tidak menyentuh isian lain yang belum disimpan)
+    const lm = $('#asrLogoMsg', body); const lf = $('#asrLogoFile', body);
+    const paintLogo = (logo) => {
+      $('#asrLogoBox', body).innerHTML = logo ? `<img src="${esc(logo)}" alt="Logo wilayah"/>` : '<span class="mod-note">Belum ada logo wilayah. Memakai logo aplikasi.</span>';
+      $('#asrLogoDel', body).style.display = logo ? '' : 'none';
+    };
+    paintLogo(d.logo);
+    $('#asrLogoBtn', body).onclick = () => { lf.value = ''; lf.click(); };
+    lf.onchange = async () => {
+      const f = lf.files && lf.files[0]; if (!f) return;
+      if (!/^image\/(png|jpeg|webp)$/.test(f.type)) return setMsg(lm, false, 'Logo harus PNG, JPG, atau WebP.');
+      if (f.size > 2 * 1024 * 1024) return setMsg(lm, false, 'Ukuran logo maksimal 2 MB.');
+      setMsg(lm, true, 'Mengunggah…');
+      const r = await j(url + '/logo', 'POST', null, { body: f, type: f.type });
+      if (!r.ok) return setMsg(lm, false, r.error);
+      paintLogo(r.logo); setMsg(lm, true, 'Logo wilayah diganti. Dipakai di kop invoice wilayah ini.');
+    };
+    $('#asrLogoDel', body).onclick = async () => {
+      if (!(await pulseConfirm(`Logo wilayah ${name} akan dihapus. Invoice wilayah ini memakai logo aplikasi.`, { title: 'Hapus logo wilayah?', danger: true, okLabel: 'Hapus' }))) return;
+      const r = await j(url + '/logo', 'DELETE');
+      if (!r.ok) return setMsg(lm, false, r.error);
+      paintLogo(''); setMsg(lm, true, 'Logo wilayah dihapus.');
+    };
+    const ck = (id) => !!$('#' + id, body).checked; const v = (id) => $('#' + id, body).value;
+    const put = async (payload, okText) => {
+      const r = await j(url, 'PUT', payload);
+      if (!r.ok) { setMsg(msg, false, r.error); return null; }
+      renderRegion(body, r); setMsg($('#asrMsg', body), true, okText); loadPolicy(true); return r;
+    };
+    $('#asrSave', body).onclick = async () => {
+      const payload = {
+        company: ck('asr_coOn') ? { name: v('asr_coName'), address: v('asr_coAddr'), phone: v('asr_coPhone'), email: v('asr_coMail'), website: v('asr_coWeb') } : null,
+        tax: ck('asr_txOn') ? { ppn: v('asr_ppn'), bhp: v('asr_bhp'), uso: v('asr_uso'), included: ck('asr_taxInc') } : null,
+        policy: ck('asr_poOn') ? { autoInvoice: ck('asr_autoInvoice'), autoInvoiceDays: v('asr_autoInvoiceDays'), autoInvoiceWa: ck('asr_autoInvoiceWa'), autoIsolir: ck('asr_autoIsolir'), isolirDays: v('asr_isolirDays'), prorata: ck('asr_prorata'), uniqueCode: ck('asr_uniqueCode'), allowDebt: ck('asr_allowDebt'), requirePrepaid: ck('asr_requirePrepaid') } : null,
+      };
+      const wasIso = !!(e.policy && e.policy.autoIsolir);
+      if (payload.policy && payload.policy.autoIsolir && !wasIso && !(await pulseConfirm(`Auto Isolir akan memutus pelanggan di router wilayah ${name} yang lewat jatuh tempo secara otomatis. Disarankan klik "Simulasi Isolir" dulu.`, { title: 'Aktifkan Auto Isolir wilayah?', danger: true, okLabel: 'Aktifkan' }))) return;
+      setMsg(msg, true, 'Menyimpan…');
+      await put(payload, 'Pengaturan wilayah tersimpan.');
+    };
+    $('#asrReset', body).onclick = async () => {
+      if (!(await pulseConfirm(`Semua pengaturan khusus wilayah ${name} akan dihapus dan kembali mengikuti pengaturan global.`, { title: 'Kembali ke pengaturan global?', danger: true, okLabel: 'Kembalikan' }))) return;
+      await put({ company: null, tax: null, policy: null }, 'Wilayah kembali memakai pengaturan global.');
+    };
+    $('#asrDry', body).onclick = async (ev) => {
+      const b = ev.currentTarget; b.disabled = true; setMsg(msg, true, 'Memproses… (membaca router wilayah ini)');
+      const r = await j(url + '/run/isolir', 'POST', { dry: true }); b.disabled = false;
+      if (!r.ok) return setMsg(msg, false, r.error);
+      setMsg(msg, true, ''); isolirResult(r, body, url + '/run/isolir');
+    };
+    $('#asrInv', body).onclick = async (ev) => {
+      if (!(await pulseConfirm(`Memakai pengaturan wilayah ${name} yang TERSIMPAN. Invoice hanya dibuat untuk pelanggan yang jatuh temponya masuk jendela.`, { title: 'Buat invoice otomatis wilayah ini?', okLabel: 'Buat sekarang' }))) return;
+      const b = ev.currentTarget; b.disabled = true; setMsg(msg, true, 'Memproses… (membaca router wilayah ini)');
+      const r = await j(url + '/run/invoice', 'POST', {}); b.disabled = false;
+      if (!r.ok) return setMsg(msg, false, r.error);
+      setMsg(msg, true, `${r.created} invoice dibuat` + (r.skippedNoPrice ? `, ${r.skippedNoPrice} tanpa harga paket` : '') + (r.routersFailed ? `, ${r.routersFailed} router gagal dibaca` : '') + '.');
+    };
+  }
+
   /* ================= Daftarkan tab ================= */
   function addTab(id, label, onShow) {
     const nav = $('nav.tabs'); if (!nav) return;
@@ -356,10 +500,13 @@
     p.innerHTML = `<div class="as-head"><h2>Pengaturan Aplikasi</h2><p>Konfigurasi pengaturan sistem dan preferensi aplikasi</p></div><div id="asRoot"><p class="mod-note">Memuat…</p></div>`;
     $('#panel-account').parentNode.appendChild(p);
     b.addEventListener('click', () => {
-      $$('.tab').forEach((t) => t.classList.remove('active'));
-      $$('.panel').forEach((x) => x.classList.remove('active'));
-      b.classList.add('active'); p.classList.add('active');
-      const crumb = $('#crumbCurrent'); if (crumb) crumb.textContent = label;
+      if (typeof window.pulseActivateTab === 'function') window.pulseActivateTab(b);
+      else {
+        $$('.tab').forEach((t) => t.classList.remove('active'));
+        $$('.panel').forEach((x) => x.classList.remove('active'));
+        b.classList.add('active'); p.classList.add('active');
+        const crumb = $('#crumbCurrent'); if (crumb) crumb.textContent = label;
+      }
       document.dispatchEvent(new Event('pulse:tab'));
       onShow();
     });

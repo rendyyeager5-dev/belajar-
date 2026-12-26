@@ -223,9 +223,24 @@
     }
     return 'Informasi';
   }
+  const SEP = '<div class="pnc-info-sep"></div>';
   function convert(el) {
     const html = el.innerHTML;
     const text = (el.textContent || '').replace(/\s+/g, ' ').trim();
+    const host = el.closest('.card, .as-card') || el.closest('section.panel');
+    // Satu tombol "Informasi" per kartu/panel: catatan lain digabung ke tombol yang sama supaya tidak menumpuk.
+    const existing = host && [...host.children].find((c) => c.classList && c.classList.contains('pnc-info-row'));
+    if (existing) {
+      const b = existing.querySelector('.pnc-info-btn');
+      if (b) {
+        b._pncParts = (b._pncParts || []).concat(html);
+        const n = b._pncParts.length;
+        b.title = `${n} informasi — ` + (b._pncParts[0] || '').replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 150);
+        const sp = b.querySelector('span'); if (sp) sp.textContent = `Informasi (${n})`;
+      }
+      el.remove();
+      return;
+    }
     const row = document.createElement('div');
     row.className = 'pnc-info-row';
     const btn = document.createElement('button');
@@ -235,11 +250,11 @@
     btn.title = text.slice(0, 180);
     btn.setAttribute('aria-label', 'Informasi: ' + text.slice(0, 90));
     const title = titleFor(el);
-    btn.addEventListener('click', () => openInfo(title, html));
+    btn._pncParts = [html];
+    btn.addEventListener('click', () => openInfo(title, btn._pncParts.join(SEP)));
     row.appendChild(btn);
     el.replaceWith(row);
     // Tombol Informasi selalu diletakkan di bagian atas kartu/panel, bukan di bawah konten.
-    const host = row.closest('.card, .as-card') || row.closest('section.panel');
     if (host && host !== row.parentElement) {
       const head = [...host.children].find((c) => c.matches('.card-head, .ops-toolbar, .as-head, .as-tabs, header'));
       if (head) head.after(row); else host.prepend(row);

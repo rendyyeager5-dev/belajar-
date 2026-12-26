@@ -24,12 +24,12 @@
 <link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500;600;700&family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
 <link rel="stylesheet" href="css/style.css?v=11" />
 <link rel="stylesheet" href="css/customers.css?v=14" />
-<link rel="stylesheet" href="css/theme.css?v=12" />
+<link rel="stylesheet" href="css/theme.css?v=13" />
 <link rel="stylesheet" href="css/modules.css?v=19" />
 <link rel="stylesheet" href="css/ui.css?v=11" />
 <link rel="stylesheet" href="css/dialog.css?v=1" />
 <link rel="stylesheet" href="css/finance.css?v=12" />
-<link rel="stylesheet" href="css/invoice.css?v=13" />
+<link rel="stylesheet" href="css/invoice.css?v=14" />
 <link rel="stylesheet" href="css/appsettings.css?v=1" />
 <link rel="stylesheet" href="css/catalog.css?v=9" />
 <link rel="stylesheet" href="css/acs.css?v=1" />
@@ -38,7 +38,7 @@
 <link rel="stylesheet" href="css/history.css?v=1" />
 <link rel="stylesheet" href="css/olt.css?v=3" />
   <link rel="stylesheet" href="css/ops.css?v=4" />
-  <link rel="stylesheet" href="css/panel.css?v=12" />
+  <link rel="stylesheet" href="css/panel.css?v=14" />
   <!-- Splash loading (inline supaya tampil instan sebelum seluruh CSS/JS selesai dimuat) -->
   <style id="pulseSplashCss">
     #pulseSplash{position:fixed;inset:0;z-index:30000;display:flex;align-items:center;justify-content:center;padding:24px;
@@ -162,41 +162,118 @@
     </div>
     <div class="auth-outer">
       <div class="auth-head">
-        <h1 id="appAuthTitle">Login ke Pulse</h1>
-        <p id="appAuthLead">Masukkan username dan password untuk melanjutkan</p>
+        <h1 id="appAuthTitle">Login ke Billing Radius</h1>
+        <p id="appAuthLead">Masuk dengan akun terdaftar untuk melanjutkan</p>
         <span class="brand-sub" id="appAuthSub" hidden>masuk akun</span>
       </div>
-      <form class="auth-card" id="appAuthForm">
+      <form class="auth-card" id="appAuthForm" novalidate>
         <p class="muted" id="appAuthSetupNotice" hidden>
           Belum ada akun terdaftar. Buat akun admin pertama untuk mulai memakai Pulse.
         </p>
 
-        <label class="field">
-          <span id="appAuthUserLabel">Username atau Email</span>
-          <input type="text" id="appAuthUsername" placeholder="admin atau email@contoh.com" required autocomplete="username" />
-        </label>
-        <label class="field">
-          <span>Password</span>
-          <span class="pw-wrap">
-            <input type="password" id="appAuthPassword" placeholder="••••••••" required autocomplete="current-password" minlength="6" />
-            <button type="button" class="pw-eye" id="appAuthEye" aria-label="Tampilkan password" title="Tampilkan password">
-              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M2 12s3.6-7 10-7 10 7 10 7-3.6 7-10 7S2 12 2 12z"/><circle cx="12" cy="12" r="3"/></svg>
-            </button>
-          </span>
-        </label>
+        <div class="auth-pane" id="authLoginPane">
+          <label class="field">
+            <span id="appAuthUserLabel">Email</span>
+            <input type="text" id="appAuthUsername" placeholder="nama@email.com" required autocomplete="username" />
+          </label>
+          <label class="field">
+            <span>Password</span>
+            <span class="pw-wrap">
+              <input type="password" id="appAuthPassword" placeholder="••••••••" required autocomplete="current-password" minlength="6" />
+              <button type="button" class="pw-eye" id="appAuthEye" aria-label="Tampilkan password" title="Tampilkan password">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M2 12s3.6-7 10-7 10 7 10 7-3.6 7-10 7S2 12 2 12z"/><circle cx="12" cy="12" r="3"/></svg>
+              </button>
+            </span>
+          </label>
 
-        <label class="field" id="appAuth2faWrap" hidden>
-          <span>Kode 2FA (6 digit)</span>
-          <input type="text" id="appAuth2fa" inputmode="numeric" autocomplete="one-time-code" maxlength="6" pattern="[0-9]{6}" placeholder="123456" />
-        </label>
+          <label class="field" id="appAuth2faWrap" hidden>
+            <span>Kode 2FA (6 digit)</span>
+            <input type="text" id="appAuth2fa" inputmode="numeric" autocomplete="one-time-code" maxlength="6" pattern="[0-9]{6}" placeholder="123456" />
+          </label>
 
-        <label class="checkbox-field">
-          <input type="checkbox" id="appAuthRemember" />
-          <span>Ingat username saya</span>
-        </label>
+          <div class="auth-captcha" id="loginCaptchaBox">
+            <div class="auth-captcha-row">
+              <span class="auth-captcha-imgwrap">
+                <img id="loginCaptchaImg" alt="Soal verifikasi" width="152" height="46" />
+                <button type="button" class="auth-captcha-refresh" id="loginCaptchaRefresh" aria-label="Muat ulang captcha" title="Muat ulang captcha">
+                  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 12a9 9 0 1 1-2.64-6.36"/><path d="M21 3v6h-6"/></svg>
+                </button>
+              </span>
+              <input type="text" id="loginCaptchaInput" class="auth-captcha-input" inputmode="numeric" autocomplete="off" placeholder="Hasil" aria-label="Jawaban captcha" />
+            </div>
+            <div class="auth-captcha-state">
+              <span class="auth-ok" id="loginCaptchaOk" hidden><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"><path d="m5 12 4.5 4.5L19 7"/></svg>Verifikasi berhasil</span>
+              <span class="auth-captcha-err" id="loginCaptchaErr"></span>
+            </div>
+          </div>
 
-        <button type="submit" class="btn-login" id="appAuthSubmit">Masuk</button>
-        <p class="login-error" id="appAuthError"></p>
+          <div class="auth-row">
+            <label class="checkbox-field">
+              <input type="checkbox" id="appAuthRemember" />
+              <span>Ingat email saya</span>
+            </label>
+            <button type="button" class="auth-link" id="appAuthForgotBtn">Lupa Password?</button>
+          </div>
+
+          <button type="submit" class="btn-login" id="appAuthSubmit">Login</button>
+          <p class="login-error" id="appAuthError"></p>
+          <p class="auth-switch" id="authSwitchToRegister">Belum punya akun? <button type="button" class="auth-link auth-link--strong" id="authRegisterBtn">Daftar Akun Baru</button></p>
+        </div>
+
+        <div class="auth-pane" id="authRegisterPane" hidden>
+          <label class="field">
+            <span>Username</span>
+            <input type="text" id="regUsername" placeholder="min. 3 karakter" autocomplete="username" />
+          </label>
+          <label class="field">
+            <span>Email</span>
+            <input type="email" id="regEmail" placeholder="nama@email.com" autocomplete="email" />
+          </label>
+          <label class="field">
+            <span>Nomor WhatsApp <em class="auth-opt">(opsional)</em></span>
+            <input type="tel" id="regPhone" placeholder="08123456789" autocomplete="tel" />
+          </label>
+          <label class="field">
+            <span>Password</span>
+            <span class="pw-wrap">
+              <input type="password" id="regPassword" placeholder="min. 6 karakter" autocomplete="new-password" />
+              <button type="button" class="pw-eye" data-pw-eye="regPassword" aria-label="Tampilkan password"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M2 12s3.6-7 10-7 10 7 10 7-3.6 7-10 7S2 12 2 12z"/><circle cx="12" cy="12" r="3"/></svg></button>
+            </span>
+          </label>
+          <label class="field">
+            <span>Konfirmasi Password</span>
+            <span class="pw-wrap">
+              <input type="password" id="regPassword2" placeholder="ulangi password" autocomplete="new-password" />
+              <button type="button" class="pw-eye" data-pw-eye="regPassword2" aria-label="Tampilkan password"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M2 12s3.6-7 10-7 10 7 10 7-3.6 7-10 7S2 12 2 12z"/><circle cx="12" cy="12" r="3"/></svg></button>
+            </span>
+          </label>
+          <div class="auth-captcha" id="regCaptchaBox">
+            <div class="auth-captcha-row">
+              <span class="auth-captcha-imgwrap">
+                <img id="regCaptchaImg" alt="Soal verifikasi" width="152" height="46" />
+                <button type="button" class="auth-captcha-refresh" id="regCaptchaRefresh" aria-label="Muat ulang captcha" title="Muat ulang captcha">
+                  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 12a9 9 0 1 1-2.64-6.36"/><path d="M21 3v6h-6"/></svg>
+                </button>
+              </span>
+              <input type="text" id="regCaptchaInput" class="auth-captcha-input" inputmode="numeric" autocomplete="off" placeholder="Hasil" aria-label="Jawaban captcha" />
+            </div>
+            <div class="auth-captcha-state">
+              <span class="auth-ok" id="regCaptchaOk" hidden><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"><path d="m5 12 4.5 4.5L19 7"/></svg>Verifikasi berhasil</span>
+              <span class="auth-captcha-err" id="regCaptchaErr"></span>
+            </div>
+          </div>
+          <button type="button" class="btn-login" id="authRegisterSubmit">Daftar Akun Baru</button>
+          <p class="login-error" id="authRegisterMsg"></p>
+          <p class="auth-switch">Sudah punya akun? <button type="button" class="auth-link auth-link--strong" id="authLoginBack">Login</button></p>
+        </div>
+
+        <div class="auth-pane" id="authForgotPane" hidden>
+          <div class="auth-info">
+            <b>Lupa password?</b>
+            <p>Minta owner atau admin wilayah Anda untuk mereset password melalui menu <b>Akun</b>. Setelah direset, masuk kembali dengan password baru.</p>
+          </div>
+          <button type="button" class="btn-login" id="authForgotBack">Kembali ke Login</button>
+        </div>
       </form>
     </div>
   </div>
@@ -598,21 +675,21 @@
 
 <script src="js/core/safe.js?v=1"></script>
 <script src="js/core/dialog.js?v=1"></script>
-<script src="js/core/app.js?v=35"></script>
-<script src="js/core/mobile.js?v=22"></script>
+<script src="js/core/app.js?v=37"></script>
+<script src="js/core/mobile.js?v=23"></script>
 <script src="js/pelanggan/customers.js?v=14"></script>
-<script src="js/core/ui.js?v=16"></script>
-<script src="js/pengaturan/modules.js?v=35"></script>
+<script src="js/core/ui.js?v=17"></script>
+<script src="js/pengaturan/modules.js?v=36"></script>
 <script src="js/keuangan/proof.js?v=2"></script>
-<script src="js/keuangan/finance.js?v=15"></script>
-<script src="js/keuangan/invoice.js?v=23"></script>
+<script src="js/keuangan/finance.js?v=16"></script>
+<script src="js/keuangan/invoice.js?v=25"></script>
 <script src="js/core/license-banner.js?v=1"></script>
-<script src="js/pengaturan/appsettings.js?v=5"></script>
+<script src="js/pengaturan/appsettings.js?v=6"></script>
 <script src="js/pelanggan/catalog.js?v=11"></script>
 <script src="js/jaringan/acs.js?v=3"></script>
 <script src="js/pengaturan/history.js?v=1"></script>
-<script src="js/jaringan/olt.js?v=2"></script>
-  <script src="js/jaringan/ops.js?v=8"></script>
+<script src="js/jaringan/olt.js?v=3"></script>
+  <script src="js/jaringan/ops.js?v=9"></script>
   <script src="js/jaringan/portforward.js?v=1"></script>
   <script src="js/core/panel-ui.js?v=3"></script>
 </body>

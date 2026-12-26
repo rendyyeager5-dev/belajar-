@@ -67,6 +67,7 @@
       { tab: 'tg-devices', label: 'Devices', admin: true } ] },
     { label: 'Pengaturan', icon: 'gear', children: [
       { tab: 'pengaturan', label: 'Pengaturan', admin: true },
+      { tab: 'wilayah', label: 'Wilayah', admin: true },
       { tab: 'areas', label: 'Daerah' },
       { tab: 'integrations', label: 'Integrasi & API', admin: true },
       { tab: 'account', label: 'Akun Saya' },
